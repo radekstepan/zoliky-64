@@ -12,14 +12,14 @@ def bmp(rows):
 
 # ---------------- small suit pips 8x8 (ink on card white) ----------------
 SMALL_PIP = {
-    0: bmp([  # hearts
+    0: bmp([  # hearts (7px wide, cols 0..6, so shifting 1px right never clips)
         "........",
-        ".##..##.",
-        "########",
-        "########",
-        ".######.",
-        "..####..",
-        "...##...",
+        ".##.##..",
+        "#######.",
+        "#######.",
+        ".#####..",
+        "..###...",
+        "...#....",
         "........",
     ]),
     1: bmp([  # spades
@@ -53,6 +53,58 @@ SMALL_PIP = {
         "...#....",
     ]),
 }
+
+# bottom pip of the full card: sits one row lower than SMALL_PIP so it does
+# not touch the 16x16 centre pip; spades and clubs are one row shorter to stay
+# inside the bottom cell (their stems still end on the card's bottom pip row).
+PIP_BOTTOM = {
+    0: bmp([  # hearts
+        "........",
+        "........",
+        ".##.##..",
+        "#######.",
+        "#######.",
+        ".#####..",
+        "..###...",
+        "...#....",
+    ]),
+    1: bmp([  # spades
+        "........",
+        "...#....",
+        "..###...",
+        ".#####..",
+        "#######.",
+        ".##.##..",
+        "...#....",
+        "..###...",
+    ]),
+    2: bmp([  # diamonds
+        "........",
+        "...#....",
+        "..###...",
+        ".#####..",
+        "#######.",
+        ".#####..",
+        "..###...",
+        "...#....",
+    ]),
+    3: bmp([  # clubs
+        "........",
+        "..###...",
+        "..###...",
+        ".#.#.#..",
+        "#######.",
+        "#######.",
+        "#######.",
+        "...#....",
+    ]),
+}
+
+
+def shift1(pat):
+    """shift an 8px row pattern 1px right (left column becomes blank)"""
+    return [b >> 1 for b in pat]
+
 
 # ---------------- big suit pips 16x16, split into 2x2 cells ----------------
 BIG16 = {
@@ -313,9 +365,9 @@ def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=F
     if card.get('joker'):
         ink = PURPLE if not ghost else GREY
         ink2 = ORANGE if not ghost else GREY
-        # corner: sparkle
-        s.cell(c + 0, r + 1, STAR_SMALL, ink, white)
-        s.cell(c + 0, r + 2, STAR_SMALL, ink2, white)
+        # corner: sparkle (1px left inset)
+        s.cell(c + 0, r + 1, shift1(STAR_SMALL), ink, white)
+        s.cell(c + 0, r + 2, shift1(STAR_SMALL), ink2, white)
         # center big star 16x16 at (2..3, 1..2)
         for k, (dx, dy) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
             s.cell(c + 2 + dx, r + 1 + dy, STAR_BIG[k], ink, white)
@@ -329,14 +381,14 @@ def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=F
     ink2 = GREY if ghost else (RED if red else BLACK)
 
     rank_ch = '\x01' if rank == 8 else "23456789JQKA"[rank if rank < 8 else rank - 1]
-    # corner index: rank at (0,1), suit pip at (0,2)
-    s.cell(c + 0, r + 1, FONT[rank_ch], ink, white)
-    s.cell(c + 0, r + 2, SMALL_PIP[suit], ink, white)
+    # corner index: rank at (0,1), suit pip at (0,2), 1px left inset
+    s.cell(c + 0, r + 1, shift1(FONT[rank_ch]), ink, white)
+    s.cell(c + 0, r + 2, shift1(SMALL_PIP[suit]), ink, white)
     # center big pip 16x16 at cells (2..3, 1..2)
     for k, (dx, dy) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
         s.cell(c + 2 + dx, r + 1 + dy, BIG_PIP[suit][k], ink2, white)
-    # small pip bottom
-    s.cell(c + 2, r + 3, SMALL_PIP[suit], ink, white)
+    # small pip bottom, 1px lower so it doesn't touch the big pip
+    s.cell(c + 2, r + 3, PIP_BOTTOM[suit], ink, white)
 
 
 def _draw_mini(s, c, r, card, outline, ghost):
@@ -362,9 +414,9 @@ def _draw_mini(s, c, r, card, outline, ghost):
     if card.get('joker'):
         ink = PURPLE if not ghost else GREY
         ink2 = ORANGE if not ghost else GREY
-        # corner: 8x8 joker mark, center small 8x8 star? or 16x16 too big
-        s.cell(c + 0, r + 1, FONT['\x0a'], ink, white)
-        s.cell(c + 0, r + 2, FONT['\x0a'], ink2, white)
+        # corner: 8x8 joker mark (1px left inset)
+        s.cell(c + 0, r + 1, shift1(FONT['\x0a']), ink, white)
+        s.cell(c + 0, r + 2, shift1(FONT['\x0a']), ink2, white)
         if ghost and card.get('rep') is not None:
             rs, rr_ = card['rep']
             rank_ch = '\x01' if rr_ == 8 else "23456789JQKA"[rr_ if rr_ < 8 else rr_ - 1]
@@ -384,8 +436,8 @@ def _draw_mini(s, c, r, card, outline, ghost):
     red = suit in (0, 2)
     ink = (RED if red else BLACK) if not ghost else GREY
     rank_ch = '\x01' if rank == 8 else "23456789JQKA"[rank if rank < 8 else rank - 1]
-    s.cell(c + 0, r + 1, FONT[rank_ch], ink, white)
-    s.cell(c + 0, r + 2, SMALL_PIP[suit], ink, white)
+    s.cell(c + 0, r + 1, shift1(FONT[rank_ch]), ink, white)
+    s.cell(c + 0, r + 2, shift1(SMALL_PIP[suit]), ink, white)
     s.cell(c + 1, r + 1, SMALL_PIP[suit], ink, white)
     s.cell(c + 2, r + 1, [0] * 8, white, white)
     s.cell(c + 1, r + 2, [0] * 8, white, white)

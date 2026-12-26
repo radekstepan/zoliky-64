@@ -43,6 +43,8 @@ def main():
     # small pips: order hearts, spades, diamonds, clubs
     lines.append(fmt_2d("pip_small", [tiles.SMALL_PIP[i] for i in range(4)], comment="hearts, spades, diamonds, clubs"))
     lines.append("")
+    lines.append(fmt_2d("pip_bottom", [tiles.PIP_BOTTOM[i] for i in range(4)], comment="full-card bottom pip, 1px below the centre pip"))
+    lines.append("")
     lines.append("const uint8_t pip_big[4][4][8] = {")
     for s in range(4):
         lines.append("    { /* suit %d */" % s)

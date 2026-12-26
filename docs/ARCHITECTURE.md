@@ -28,7 +28,7 @@ outliner):
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  658 bytes of head-room now free in `main`.
+  head-room now free in `main` (303 bytes after the card/margin polish).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -54,7 +54,11 @@ cell.** Reasons:
 * Card faces are **drawn procedurally** in `src/c64/cards_render.c` (corner
   rank + suit glyph, large pips, 3×5-cell focused hand cards and 2×3-cell
   meld cards) — no per-card bitmaps are stored, which keeps memory small and
-  makes every card crisp at both sizes.
+  makes every card crisp at both sizes. The corner rank/suit index has a 1px
+  left inset on full and mini cards, the full card's bottom suit pip uses its
+  own `pip_bottom` art one pixel lower (so it clears the 16×16 centre pip),
+  and the banner / `STOCK` `PILE` `MELDS` headers use `gfx_text_off()` for
+  1px top and left padding.
 * Hardware sprites are used only for the **selection/cursor arrow** above the
   focused hand card (sprite 0, 24×21, yellow); the sprite pattern lives in the
   unused tail of the bitmap block. All other indicators are in-bitmap
@@ -72,7 +76,7 @@ Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
 at `$CC00`, game state at `$C000–$C621`, AI working memory (7.3 KB) in the
 RAM under the BASIC ROM (`$A000–$BC67`), and the program itself in
-`$0880–$9FFF` (code 34 960 B, data 1 652 B, BSS 490 B, 1 KB soft stack, 658 B
+`$0880–$9FFF` (code 35 283 B, data 1 684 B, BSS 490 B, 1 KB soft stack, 303 B
 free). An earlier layout (bitmap at `$A000`, matrix at `$8400`) overlapped
 the colour matrix with code/rodata and was discarded.
 

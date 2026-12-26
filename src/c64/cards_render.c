@@ -13,6 +13,14 @@ static void st_cell(uint8_t x, uint8_t y, const uint8_t *pat, uint8_t fg, uint8_
     stamp_col[i] = (uint8_t)((fg << 4) | (bg & 15));
 }
 
+/* like st_cell but the pattern is shifted 1px right (1px left inset) */
+static void st_cell_r(uint8_t x, uint8_t y, const uint8_t *pat, uint8_t fg, uint8_t bg)
+{
+    uint8_t i = (uint8_t)(y * 4 + x);
+    for (uint8_t k = 0; k < 8; k++) stamp_pat[i][k] = (uint8_t)(pat[k] >> 1);
+    stamp_col[i] = (uint8_t)((fg << 4) | (bg & 15));
+}
+
 static void st_zero(uint8_t x, uint8_t y, uint8_t fg, uint8_t bg)
 {
     uint8_t i = (uint8_t)(y * 4 + x);
@@ -64,8 +72,9 @@ static void build_full(const Card *c, uint8_t outline)
     if (joker) {
         uint8_t ink = ghost ? COL_GREY : COL_PURPLE;
         uint8_t ink2 = ghost ? COL_GREY : COL_ORANGE;
-        st_cell(0, 1, font_glyphs[63 + CH_STAR], ink, white);
-        st_cell(0, 2, font_glyphs[63 + CH_STAR], ink2, white);
+        /* corner index has a 1px left inset */
+        st_cell_r(0, 1, font_glyphs[63 + CH_STAR], ink, white);
+        st_cell_r(0, 2, font_glyphs[63 + CH_STAR], ink2, white);
         st_cell(2, 1, star_big[0], ink, white);
         st_cell(3, 1, star_big[1], ink, white);
         st_cell(2, 2, star_big[2], ink, white);
@@ -76,13 +85,14 @@ static void build_full(const Card *c, uint8_t outline)
         uint8_t suit = card_suit(c);
         uint8_t rank = card_rank(c);
         uint8_t ink = ghost ? COL_GREY : (suit_is_red(suit) ? COL_RED : COL_BLACK);
-        st_cell(0, 1, font_glyphs[rank_glyph(rank)], ink, white);
-        st_cell(0, 2, pip_small[suit], ink, white);
+        /* corner index: 1px left inset; bottom pip: 1px lower so it clears the big pip */
+        st_cell_r(0, 1, font_glyphs[rank_glyph(rank)], ink, white);
+        st_cell_r(0, 2, pip_small[suit], ink, white);
         st_cell(2, 1, pip_big[suit][0], ink, white);
         st_cell(3, 1, pip_big[suit][1], ink, white);
         st_cell(2, 2, pip_big[suit][2], ink, white);
         st_cell(3, 2, pip_big[suit][3], ink, white);
-        st_cell(2, 3, pip_small[suit], ink, white);
+        st_cell(2, 3, pip_bottom[suit], ink, white);
     }
 }
 
@@ -119,6 +129,13 @@ void card_draw_full_scaled(uint8_t col, uint8_t row, const Card *c, uint8_t scal
     }
 }
 
+static void cell_r(uint8_t col, uint8_t row, const uint8_t *pat, uint8_t fg, uint8_t bg)
+{
+    uint8_t s[8];
+    for (uint8_t k = 0; k < 8; k++) s[k] = (uint8_t)(pat[k] >> 1);
+    gfx_cell(col, row, s, fg, bg);
+}
+
 void card_draw_mini(uint8_t col, uint8_t row, const Card *c, uint8_t outline)
 {
     uint8_t white = COL_WHITE;
@@ -143,8 +160,8 @@ void card_draw_mini(uint8_t col, uint8_t row, const Card *c, uint8_t outline)
     if (joker) {
         uint8_t ink = ghost ? COL_GREY : COL_PURPLE;
         uint8_t ink2 = ghost ? COL_GREY : COL_ORANGE;
-        gfx_cell(col, (uint8_t)(row + 1), font_glyphs[63 + CH_STAR], ink, white);
-        gfx_cell(col, (uint8_t)(row + 2), font_glyphs[63 + CH_STAR], ink2, white);
+        cell_r(col, (uint8_t)(row + 1), font_glyphs[63 + CH_STAR], ink, white);
+        cell_r(col, (uint8_t)(row + 2), font_glyphs[63 + CH_STAR], ink2, white);
         if (ghost) {
             uint8_t rs = code_suit(c->rep);
             uint8_t rr = code_rank(c->rep);
@@ -163,8 +180,8 @@ void card_draw_mini(uint8_t col, uint8_t row, const Card *c, uint8_t outline)
         uint8_t suit = card_suit(c);
         uint8_t rank = card_rank(c);
         uint8_t ink = ghost ? COL_GREY : (suit_is_red(suit) ? COL_RED : COL_BLACK);
-        gfx_cell(col, (uint8_t)(row + 1), font_glyphs[rank_glyph(rank)], ink, white);
-        gfx_cell(col, (uint8_t)(row + 2), pip_small[suit], ink, white);
+        cell_r(col, (uint8_t)(row + 1), font_glyphs[rank_glyph(rank)], ink, white);
+        cell_r(col, (uint8_t)(row + 2), pip_small[suit], ink, white);
         gfx_cell((uint8_t)(col + 1), (uint8_t)(row + 1), pip_small[suit], ink, white);
         gfx_cell_zero((uint8_t)(col + 2), (uint8_t)(row + 1), white, white);
         gfx_cell_zero((uint8_t)(col + 1), (uint8_t)(row + 2), white, white);

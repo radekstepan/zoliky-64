@@ -206,6 +206,37 @@ void gfx_text_center(uint8_t row, const char *s, uint8_t fg, uint8_t bg)
     gfx_text(col, row, s, fg, bg);
 }
 
+void gfx_text_off(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg, uint8_t flags)
+{
+    uint8_t n = gfx_strlen(s);
+    uint8_t cb = (uint8_t)((fg << 4) | (bg & 15));
+    uint8_t i, ch, k;
+    volatile uint8_t *sp = GFX_SCRPTR(col, row);
+    volatile uint8_t *dp = GFX_CELLPTR(col, row);
+
+    for (i = 0; i < n && (uint8_t)(col + i) < 40; i++) {
+        const uint8_t *g;
+        ch = (uint8_t)s[i];
+        if (ch >= 32) ch = (uint8_t)(ch - 32);
+        else ch = (uint8_t)(ch + 63);
+        g = font_glyphs[ch];
+        sp[i] = cb;
+        for (k = 0; k < 8; k++) {
+            uint8_t v = ((flags & GFX_TEXT_D1) && k > 0) ? g[k - 1] : ((flags & GFX_TEXT_D1) ? 0 : g[k]);
+            if (flags & GFX_TEXT_R1) v = (uint8_t)(v >> 1);
+            dp[k] = v;
+        }
+        dp += 8;
+    }
+}
+
+void gfx_text_center_off(uint8_t row, const char *s, uint8_t fg, uint8_t bg, uint8_t flags)
+{
+    uint8_t n = gfx_strlen(s);
+    uint8_t col = (n < 40) ? (uint8_t)((40 - n) >> 1) : 0;
+    gfx_text_off(col, row, s, fg, bg, flags);
+}
+
 void gfx_text_right(uint8_t right_col, uint8_t row, const char *s, uint8_t fg, uint8_t bg)
 {
     uint8_t n = gfx_strlen(s);

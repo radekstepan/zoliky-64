@@ -644,10 +644,10 @@ static void draw_top(void)
     /* row 2: banner */
     if (game.turn == TURN_HUMAN && game.lastWinner == WIN_NONE) {
         gfx_bar(0, 2, 40, 1, COL_BLACK, COL_YELLOW);
-        gfx_text_center(2, banner_text(), COL_BLACK, COL_YELLOW);
+        gfx_text_center_off(2, banner_text(), COL_BLACK, COL_YELLOW, GFX_TEXT_D1);
     } else {
         gfx_bar(0, 2, 40, 1, COL_CYAN, COL_DKGREY);
-        gfx_text_center(2, banner_text(), COL_CYAN, COL_DKGREY);
+        gfx_text_center_off(2, banner_text(), COL_CYAN, COL_DKGREY, GFX_TEXT_D1);
     }
 }
 
@@ -678,8 +678,8 @@ static uint8_t meld_base_target(void)
 
 static void draw_piles(void)
 {
-    gfx_text(PILE_STOCK_COL, 3, "STOCK", COL_LTGREEN, COL_BLACK);
-    gfx_text(PILE_DISC_COL, 3, "PILE", COL_LTGREEN, COL_BLACK);
+    gfx_text_off(PILE_STOCK_COL, 3, "STOCK", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_D1);
+    gfx_text_off(PILE_DISC_COL, 3, "PILE", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_D1);
 
     /* stock card back 4x5 */
     {
@@ -717,7 +717,7 @@ static void draw_piles(void)
     }
 
     /* jolly card (face-up bottom card of the stock) */
-    gfx_text(0, 10, "JOLLY", (game.round >= 3) ? COL_YELLOW : COL_GREY, COL_BLACK);
+    gfx_text_off(0, 10, "JOLLY", (game.round >= 3) ? COL_YELLOW : COL_GREY, COL_BLACK, GFX_TEXT_R1);
     if (game.hasBottom) {
         uint8_t outline = (g_zone == ZONE_TABLE && table_focus_kind() == 2) ? COL_CYAN : COL_BLACK;
         card_draw_full(0, 11, &game.bottom, outline, 4);
@@ -755,7 +755,7 @@ static void draw_melds(void)
     uint8_t *bandOf = meld_bandOf;
     uint8_t bands, topBand = 0, fi, i, ci;
 
-    gfx_text(MELD_X, 3, "MELDS", COL_LTGREEN, COL_BLACK);
+    gfx_text_off(MELD_X, 3, "MELDS", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_D1);
 
     if (game.meldCount == 0) {
         if (game.round < 3) {
@@ -799,7 +799,7 @@ static void draw_melds(void)
         s_app("/");
         s_appu((uint8_t)((bands + MELD_BANDS - 1) / MELD_BANDS));
     }
-    gfx_text((uint8_t)(40 - s_len()), 3, sbufA, COL_YELLOW, COL_BLACK);
+    gfx_text_off((uint8_t)(40 - s_len()), 3, sbufA, COL_YELLOW, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_D1);
 }
 
 static void draw_table(void)
