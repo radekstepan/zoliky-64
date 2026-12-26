@@ -4,6 +4,18 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.2 — 2026-12-26
+
+### Patch changes
+
+- Add `zoliky64.sh`, a simple launcher for macOS and Linux: it builds
+  `build/zoliky64.prg` with `make` if missing, creates the D64 with `c1541`
+  when available, locates VICE (`x64sc`) on `PATH` or in
+  `/Applications/VICE*/bin` (overridable with `X64SC=`) and boots the game
+  with the disk attached on drive 8 so settings, high scores and saved games
+  persist.
+  Changeset: [`0003-mac-linux-launcher.md`](.changeset/0003-mac-linux-launcher.md)
+
 ## 0.1.1 — 2026-12-26
 
 ### Patch changes

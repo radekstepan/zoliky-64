@@ -44,7 +44,20 @@ Ultimate-specific hardware or APIs.
 
 ## Running it
 
-### VICE
+### Quick start (macOS / Linux)
+
+```sh
+./zoliky64.sh
+```
+
+The launcher works from any directory, builds `build/zoliky64.prg` with
+`make` if it is missing, creates the D64 with `c1541` when available, finds
+VICE (`x64sc`) on `PATH` or in `/Applications/VICE*/bin`, and boots the game
+with the disk attached on drive 8 (so `ZOLIKY.CFG` / `ZOLIKY.SAV` persist).
+Set `X64SC=/path/to/x64sc` to choose a specific emulator binary; extra
+arguments are passed to VICE.
+
+### VICE manually
 
 ```sh
 make run                    # builds and starts x64sc with the PRG
@@ -123,6 +136,7 @@ frontmatter, bumping the `zoliky64` package) and records it in
 ```
 .changeset/             changeset carried by each commit (Changesets format)
 CHANGELOG.md            changelog recorded from the changesets
+zoliky64.sh             launcher: build if needed + start VICE (macOS/Linux)
 src/main.c              memory regions, banking, main loop
 src/game/               portable rules engine + AI (also compiled on the host)
   cards.[ch]            card model, deck, shuffle, sort
