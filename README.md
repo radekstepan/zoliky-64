@@ -1,0 +1,181 @@
+# Žolíky/64 — Czech Rummy for the Commodore 64 & C64 Ultimate
+
+A complete, native C64 card game: Czech Rummy (*Žolíky*) played against the
+computer opponent **MILEK** on a green or blue card table, in the style of
+late-1980s C64 games. Written in C with [Oscar64](https://github.com/drmortalwombat/oscar64),
+running on any PAL Commodore 64 (64 KB, VIC-II hires bitmap, SID, CIA) — and
+therefore on the Commodore 64 Ultimate as well, without using any
+Ultimate-specific hardware or APIs.
+
+![Title screen](docs/screenshots/01_title.png)
+
+## What is in the game
+
+* **Faithful zoliky-95 rules** (ported from the sibling web project): 2 decks
+  + 4 jokers = 108 cards, 13/12 cards, Joker hunt, face-up Jolly Card, rounds
+  1–2 without melding, opening with 36+ points **and** a pure run, runs and
+  sets, adding to melds, joker swaps, the Jolly Hand, undo, going out, ±cards
+  scoring and a 5-entry Hall of Fame.
+* **Exact-DP CPU opponent** with Easy / Normal / Hard personalities, verified
+  against the original TypeScript AI on 2 822 exported positions (0 decision
+  mismatches).
+* **Hires bitmap card table** (320×200, 2 colours per cell): custom 80-glyph
+  font, card backs, 3×5-cell hand cards, 2×3-cell meld cards, pips and suit
+  symbols, framed selection/highlight, felt dither, hardware sprite arrow over
+  the focused card, separate title, help, pause, settings, Hall of Fame,
+  input-test and round-over screens.
+* **SID sound**: ten sound effects on voice 3 and an optional quiet two-voice
+  D-minor music loop on voices 1–2; SFX and music can be switched off
+  independently.
+* **Persistence on drive 8**: `ZOLIKY.CFG` (difficulty, sound/music, table
+  colour, high scores) and `ZOLIKY.SAV` (full game state with header +
+  checksum, loadable via `CONTINUE` / `LOAD GAME`).
+* **Keyboard + joystick**: full keyboard control with hotkeys and a complete
+  standard DB9 joystick/gamepad mapping on port 2; an on-screen input
+  diagnostic. (An Xbox dongle plugged straight into the C64 Ultimate's USB
+  port is **not** visible to C64 software — see
+  [docs/CONTROLLER_COMPATIBILITY.md](docs/CONTROLLER_COMPATIBILITY.md).)
+
+| Table (human turn) | CPU meld on the table |
+|---|---|
+| ![Human turn](docs/screenshots/02_human_turn.png) | ![Meld](docs/screenshots/11_meld_open.png) |
+| Opening melds placed | Joker swapped out |
+| ![Meld add](docs/screenshots/12_meld_add.png) | ![Joker swap](docs/screenshots/13_meld_swap.png) |
+
+## Running it
+
+### VICE
+
+```sh
+make run                    # builds and starts x64sc with the PRG
+# or, from the repository root:
+x64sc -autostartprgmode 1 -autostart build/zoliky64.prg
+```
+
+### Real C64 / C64 Ultimate
+
+* Copy `build/zoliky64.prg` (or the D64 `build/zoliky64.d64`) to a USB stick
+  or mounted drive, then `LOAD"ZOLIKY64.PRG",8,1` (`LOAD"ZOLIKY64",8,1` from
+  the D64) and `RUN`. The program starts with a BASIC `SYS` stub.
+* The D64 also has room for `ZOLIKY.CFG` and `ZOLIKY.SAV` written by the game
+  on drive 8. Without a drive the game still runs; settings and saves are just
+  not persisted.
+* PAL 50 Hz is assumed for pacing (runs at NTSC speed too, just faster).
+
+## Controls
+
+| Action | Keyboard | Joystick port 2 |
+|---|---|---|
+| Move focus / navigate | Cursor keys (SHIFT = up / left) | Stick directions |
+| Select / confirm / activate | `SPACE` or `RETURN` | Fire |
+| Cancel / deselect / back | `DEL` | — (keyboard) |
+| Draw from stock | `D` | Action bar → `DRAW` + Fire |
+| Take top discard / add to meld | `P` | Action bar / table + Fire |
+| Meld selected cards | `M` | Action bar → `MELD` + Fire |
+| Discard selected card | `X` | Action bar → `DISCARD` + Fire |
+| Take Jolly Card | `J` | Table `JOLLY` / action bar |
+| Undo draw / take back melds | `U` | Action bar → `UNDO` |
+| Sort hand | `S` | Action bar → `SORT` |
+| Help / rules | `H` or `F1` | — |
+| Pause menu | `RUN/STOP` or `Q` | Action bar → `MENU` |
+
+Game keys: in the hand zone Left/Right moves the arrow, Fire selects cards
+(they lift and turn yellow), Up enters the action bar, Down from the table
+returns. In the table zone Left/Right cycles stock → pile → jolly → melds and
+Fire acts on the focused target. See
+[docs/CONTROLLER_MAPPING.md](docs/CONTROLLER_MAPPING.md) for the
+screen-by-screen map and the Xbox-vs-DB9 discussion.
+
+## Building
+
+Requirements: a C99 host compiler, Python 3 (only to regenerate art), and
+Oscar64 **v1.32.273**. This workspace keeps a built checkout at
+`tools/oscar64-src/bin/oscar64` (third-party upstream source at tag
+`v1.32.273`, built with CMake and excluded from git via `.gitignore`); the
+Makefile uses it automatically when present, otherwise it falls back to
+`oscar64` on `PATH` or `OSCAR64=/path/to/oscar64`.
+
+```sh
+make            # build build/zoliky64.prg  (Oscar64 -tm=c64 -Os -Oo)
+make d64        # create build/zoliky64.d64 (needs VICE's c1541)
+make test       # host unit tests + differential AI test (no C64 needed)
+make vice-test  # scripted VICE integration tests (x64sc + c1541, ~6 min)
+make shots      # generate build/shots/*.png screenshots
+make assets     # regenerate src/c64/assets_data.c from tools/art/gen_assets.py
+make clean
+```
+
+Build notes: `-Os -Oo` is required to fit the 64 KB memory map; `-O2` is too
+large and `-O2 -Oo` hits a compiler assertion in v1.32.273. `tools/art/`
+contains the Python font/asset generators and mock-up renderers used to
+design the screens and cards; `tools/gen_assets.py` output is byte-identical
+to the committed `src/c64/assets_data.c`.
+
+## Changesets
+
+Every commit carries a changeset file in `.changeset/` (Changesets-style
+frontmatter, bumping the `zoliky64` package) and records it in
+[CHANGELOG.md](CHANGELOG.md). See
+[.changeset/README.md](.changeset/README.md) for the file format.
+
+## Repository layout
+
+```
+.changeset/             changeset carried by each commit (Changesets format)
+CHANGELOG.md            changelog recorded from the changesets
+src/main.c              memory regions, banking, main loop
+src/game/               portable rules engine + AI (also compiled on the host)
+  cards.[ch]            card model, deck, shuffle, sort
+  rules.[ch]            set/run validation and organisation
+  engine.[ch]           GameState, turn actions, scoring, CPU glue
+  ai.[ch]               exact-DP CPU (zoliky-95 ai.ts port)
+src/c64/                C64 platform layer
+  gfx.[ch]              hires bitmap renderer, sprites, cells, boxes, text
+  cards_render.[ch]     procedural card faces, backs, mini cards, frames
+  assets.h assets_data.c generated font/pips/frames/patterns
+  input.[ch]            keyboard matrix + joystick port 2, logical actions
+  sound.[ch]            SID sound effects + music loop
+  storage.[ch]          ZOLIKY.CFG / ZOLIKY.SAV via KERNAL
+  ui.[ch]               all screens, HUD, overlays, CPU pacing
+  random.[ch]           platform RNG
+tests/host/             test_engine.c, diff_ai.c, data/ai_cases.txt
+tests/vice/             scripted VICE test binary and runner scripts
+tools/art/              Python font/asset generator + mock-ups
+tools/export_ai_cases.ts  zoliky-95 → C AI differential fixture exporter
+tools/oscar64-src/      bundled Oscar64 v1.32.273
+docs/                   documentation deliverables
+prompt.md, olky-c64-game-development.zip  original brief + visual reference
+```
+
+## Documentation
+
+* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — technical architecture and
+  feasibility assessment (compiler, graphics mode, memory budget, input, game
+  state, performance, workflow)
+* [docs/MEMORY.md](docs/MEMORY.md) — final memory map, VIC layout, banking,
+  Oscar64 regions/sections
+* [docs/RULES.md](docs/RULES.md) — rules as implemented and every parameter
+  to change for house rules
+* [docs/CONTROLLER_COMPATIBILITY.md](docs/CONTROLLER_COMPATIBILITY.md) —
+  C64 Ultimate USB/Xbox dongle investigation and practical alternatives
+* [docs/CONTROLLER_MAPPING.md](docs/CONTROLLER_MAPPING.md) — controller and
+  keyboard mapping, repeat/debounce, diagnostic screen
+* [docs/TESTING.md](docs/TESTING.md) — automated tests, scripted VICE
+  scenarios, how to reproduce them
+
+## Screens
+
+| | |
+|---|---|
+| ![Help](docs/screenshots/04_help.png) | ![Pause menu](docs/screenshots/05_menu.png) |
+| ![Settings](docs/screenshots/06_settings.png) | ![Round over](docs/screenshots/07_round_over.png) |
+| ![Input test](docs/screenshots/09_diag.png) | ![Hall of Fame](docs/screenshots/10_hof.png) |
+
+## Credits and sources
+
+* Game mechanics and AI: faithful C port of the sibling project
+  **zoliky-95** (`../zoliky-95`, TypeScript).
+* Visual reference: `olky-c64-game-development.zip` mock-ups; the bitmap
+  layout, palette and typography follow that late-1980s C64 look.
+* Toolchain: [Oscar64](https://github.com/drmortalwombat/oscar64) v1.32.273
+  (bundled source in `tools/oscar64-src`), VICE 3.10 for testing.

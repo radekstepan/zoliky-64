@@ -1,0 +1,125 @@
+#!/bin/bash
+# Scripted VICE integration tests / screenshot capture for Zoliky/64.
+#
+#   tests/vice/run_scenarios.sh test    build scripted PRGs, run them in x64sc,
+#                                       check screenshots and D64 files
+#   tests/vice/run_scenarios.sh shots   also keep nicely named screenshots in
+#                                       build/shots/
+#
+# Requires x64sc (VICE) and c1541; screenshots are cropped with sips when
+# available (macOS), otherwise the full VICE screenshot is kept.
+set -u
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$ROOT" || exit 2
+MODE=${1:-test}
+X64SC=${X64SC:-x64sc}
+C1541=${C1541:-c1541}
+VICE="$ROOT/build/vice"
+SHOTS="$ROOT/build/shots"
+mkdir -p "$VICE" "$SHOTS"
+FAILS=0
+PASSES=0
+
+pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
+fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
+
+crop() {
+    # $1 = raw VICE screenshot, $2 = destination png (320x200 or 640x400 if sips)
+    if command -v sips >/dev/null 2>&1; then
+        sips -c 200 320 --cropOffset 35 32 "$1" --out "${1%.png}_320.png" >/dev/null 2>&1
+        sips -z 400 640 "${1%.png}_320.png" --out "$2" >/dev/null 2>&1
+        rm -f "${1%.png}_320.png"
+    else
+        cp "$1" "$2"
+    fi
+}
+
+# shot <name> <script-step> <freeze> [d64] [script-defs] [cycles]
+# A blank disk image is always attached (boot.d64 unless step 3/4/11 pass their
+# own): with no drive 8 present the KERNAL boot probe waits for an IEC timeout.
+shot() {
+    local name=$1 step=$2 freeze=$3 d64=${4:-$BOOT} defs=${5:-}
+    local cycles=${6:-25000000}
+    local prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    SCRIPT_DEFS="$defs" tests/vice/build_script.sh "$prg" "$step" "$freeze" >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; return 1; fi
+    local args=(-sounddev dummy -autostartprgmode 1 -autostart "$prg" -warp -limitcycles "$cycles" -exitscreenshot "$raw")
+    if [ -n "$d64" ]; then args+=(-8 "$d64"); fi
+    "$X64SC" "${args[@]}" >/dev/null 2>&1
+    crop "$raw" "$out"
+    if [ "$MODE" = "shots" ]; then cp "$out" "$SHOTS/$name.png"; fi
+    # a black/blank screen compresses to ~1-6 KB, real screens are 15-40 KB
+    local size
+    size=$(wc -c < "$out" | tr -d ' ')
+    if [ "$size" -lt 10000 ]; then fail "$name screenshot too small ($size bytes)"; else pass "$name screenshot ($size bytes)"; fi
+}
+
+mkd64() {
+    local img=$1
+    rm -f "$img"
+    "$C1541" -format "zoliky,64" d64 "$img" >/dev/null 2>&1
+}
+
+# d64_has <d64> <pattern>
+d64_has() {
+    "$C1541" "$1" -list 2>/dev/null | grep -qi "$2"
+}
+
+echo "== Zoliky/64 scripted VICE scenarios ($MODE)"
+
+BOOT="$VICE/boot.d64"
+mkd64 "$BOOT"
+
+# 1. production PRG boots to the title screen
+raw="$VICE/title.png"
+"$X64SC" -sounddev dummy -autostartprgmode 1 -autostart "$ROOT/build/zoliky64.prg" -8 "$BOOT" -warp \
+    -limitcycles 25000000 -exitscreenshot "$raw" >/dev/null 2>&1
+crop "$raw" "$VICE/title_2x.png"
+size=$(wc -c < "$VICE/title_2x.png" | tr -d ' ')
+if [ "$size" -ge 10000 ]; then pass "production PRG title screen ($size bytes)"; else fail "production PRG title screen ($size bytes)"; fi
+[ "$MODE" = "shots" ] && cp "$VICE/title_2x.png" "$SHOTS/01_title.png"
+
+# 1b. the D64 image boots through a real IEC LOAD (emulated 1541; slow)
+if [ ! -f "$ROOT/build/zoliky64.d64" ]; then
+    mkd64 "$ROOT/build/zoliky64.d64"
+    "$C1541" "$ROOT/build/zoliky64.d64" -write "$ROOT/build/zoliky64.prg" zoliky64.prg >/dev/null 2>&1
+fi
+raw="$VICE/d64boot.png"
+"$X64SC" -sounddev dummy -autostart "$ROOT/build/zoliky64.d64" -warp \
+    -limitcycles 250000000 -exitscreenshot "$raw" >/dev/null 2>&1
+crop "$raw" "$VICE/d64boot_2x.png"
+size=$(wc -c < "$VICE/d64boot_2x.png" | tr -d ' ')
+if [ "$size" -ge 10000 ]; then pass "D64 image boots via IEC LOAD ($size bytes)"; else fail "D64 image boot ($size bytes)"; fi
+
+# 2. UI / gameplay scenarios (frame-exact freezes)
+shot 02_human_turn 8 165
+shot 03_cpu_turn   9 174
+shot 04_help       2 140
+shot 05_menu       1 140
+shot 09_diag       5 100
+shot 10_hof        5 240
+shot 11_meld_open  13 120 "$BOOT" "-DVICE_HOOKS"
+shot 12_meld_add   13 168 "$BOOT" "-DVICE_HOOKS"
+shot 13_meld_swap  14 84  "$BOOT" "-DVICE_HOOKS"
+
+# 3. settings are written to ZOLIKY.CFG on the disk image (step 3 toggles:
+#    SFX off/on, MUSIC off, TABLE blue)
+mkd64 "$VICE/set.d64"
+shot 06_settings 3 140 "$VICE/set.d64" "" 40000000
+if d64_has "$VICE/set.d64" "zoliky.cfg"; then pass "settings: ZOLIKY.CFG on disk"; else fail "settings: ZOLIKY.CFG missing"; fi
+"$C1541" "$VICE/set.d64" -read zoliky.cfg "$VICE/set.cfg" >/dev/null 2>&1
+hex=$(od -An -tx1 -N7 "$VICE/set.cfg" 2>/dev/null | tr -d ' \n')
+if [ "$hex" = "5a360101010001" ]; then pass "settings: cfg bytes $hex"; else fail "settings: cfg bytes '$hex' (expected 5a360101010001)"; fi
+
+# 4. round-over screen inserts a high score and saves ZOLIKY.CFG (VICE hook)
+mkd64 "$VICE/over.d64"
+shot 07_round_over 11 140 "$VICE/over.d64" "-DVICE_HOOKS" 60000000
+if d64_has "$VICE/over.d64" "zoliky.cfg"; then pass "high score: ZOLIKY.CFG on disk"; else fail "high score: ZOLIKY.CFG missing"; fi
+
+# 5. save game -> quit -> continue: ZOLIKY.SAV is written and reloaded
+mkd64 "$VICE/save.d64"
+shot 08_saved_game 4 600 "$VICE/save.d64" "" 120000000
+if d64_has "$VICE/save.d64" "zoliky.sav"; then pass "save/load: ZOLIKY.SAV on disk"; else fail "save/load: ZOLIKY.SAV missing"; fi
+
+echo "== $PASSES passed, $FAILS failed"
+[ "$FAILS" -eq 0 ]

@@ -1,0 +1,198 @@
+# Rules & Configuration
+
+Zoliky/64 implements the rules of the sibling web project **zoliky-95**
+(`/Users/radekstepan/dev/zoliky-95`, TypeScript). The C engine in `src/game/`
+is a line-by-line port of that rules engine and AI, verified against it with
+host unit tests and a differential test (see [TESTING.md](TESTING.md)). Where
+`prompt.md` suggested generic, configurable Czech Rummy rules, the
+implementation follows the zoliky-95 house ruleset chosen for this game; this
+document lists every rule and where each parameter lives so other house rules
+can be derived.
+
+## The zoliky-95 ruleset as implemented
+
+### Cards and deal
+
+| Rule | Value | Source |
+|---|---|---|
+| Deck | 2 × 52 standard French cards + 4 jokers = **108 cards** | `NUM_CARDS` in `src/game/cards.h` |
+| Card ids | `id 0..107`; `id % 54` selects the copy, `0..51` natural card code, `52..53` jokers | `src/game/cards.c` |
+| Natural card code | `suit * 13 + rank`; suits hearts, spades, diamonds, clubs; ranks 2…10, J, Q, K, A | `cards.h` |
+| Hand sizes | human 13, CPU 12 after the deal (both play with 13 after drawing) | `game_init()` in `src/game/engine.c` |
+| Opening deal | 12 cards to each player, then **Joker hunt**: the bottom three stock cards are inspected and any joker found is moved to the human hand | `game_init()` |
+| The Jolly Card | the bottom stock card is placed face up beside the stock (`hasBottom`, `bottom`) | `game_init()` |
+| First turn | the human starts in the action phase and opens the game by discarding one card (no draw) | `game_init()` |
+| Shuffle | Fisher–Yates using the platform RNG (`rng_next()`; seeded from SID noise + raster + CIA timer on the C64) | `shuffle_cards()` |
+
+### Round counter and melding phases
+
+`GameState.round` starts at 1 and is incremented after **every** discard (by
+either player), exactly like zoliky-95.
+
+| Round | What is allowed |
+|---|---|
+| 1 and 2 | Draw and discard only. No melds, no joker swaps, no Jolly Hand, no taking the discard pile. |
+| 3 and later | Normal game: draw from stock or take the top discard, meld, extend melds, swap jokers, take the Jolly Hand, discard. |
+
+### Combinations (melds)
+
+Validated by `rules_validate()` in `src/game/rules.c`, arranged by
+`rules_organize()`:
+
+* **Set** – 3 or 4 cards of the same rank with distinct suits. A second copy
+  of the same suit (from the second deck) is not allowed. A set can be
+  extended up to 4 cards. A joker may stand in for a missing card.
+* **Run** (sequence) – 3 or more consecutive ranks of the same suit. The ace
+  may be low (A-2-3) or high (Q-K-A); wrapping is not allowed. Jokers fill
+  gaps (never two jokers adjacent).
+* **Jokers** take the value of the card they represent. `rep` stores the
+  represented card code (0..51) or `NO_REP` (0xFF).
+* **Card points** (`rank_value`, `card_value`): 2–10 = face value, J/Q/K = 10,
+  A = 11 (or 1 in an ace-low run). A meld's points are the sum of its cards
+  with jokers counting as the card they represent.
+
+### Opening requirement
+
+A player (human or CPU) is **unopened** until, in one turn, they place new
+melds that
+
+1. total **at least 36 points** (`turnPoints >= 36`), and
+2. contain at least one **pure run** (a run with no joker).
+
+The opening is checked when the turn's discard is made
+(`game_attempt_discard()`): if both conditions hold, `hasOpenedHuman` (or
+`hasOpenedCpu`) becomes true. Before opening, a player may add cards to melds
+they created that turn, but may only extend existing table melds or swap
+jokers once the opening conditions are met in the current turn. A player
+cannot go out without having opened (`RES_ERR_CANNOT_WIN_UNOPENED`).
+
+### Turn actions
+
+* **Draw phase**: draw the top stock card, or (round ≥ 3) take the top
+  discard. Taking from the discard marks `drawnFromDiscardId`; that card must
+  be melded this turn before discarding (`RES_ERR_MUST_MELD_DISCARD`).
+* **Action phase** (after drawing):
+  * meld any selection of cards into a new meld (`game_attempt_meld`),
+  * add selected cards to an existing meld (`game_add_to_meld`),
+  * swap a joker from a table meld (`game_attempt_joker_swap`): requires the
+    player to be opened, the meld to contain a joker with a known represented
+    card, the matching natural card in hand (same card code); sets must have
+    4 cards to swap. The joker goes into the hand and the swapped-in card takes
+    its place; the joker must then be melded before discarding
+    (`RES_ERR_MUST_MELD_JOKER`),
+  * discard exactly one selected card (`game_attempt_discard`).
+* **Going out**: discarding the last card after having opened wins the game
+  for that player.
+* **Undo**: before discarding, the draw (if nothing else happened), the Jolly
+  Hand take, or all melds/additions/swap of the turn can be undone.
+
+### Jolly Hand (face-up Jolly Card)
+
+From round 3, an unopened player whose hand has exactly **12 cards** in the
+draw phase may take the face-up bottom card (the Jolly Card) instead of
+drawing (`game_attempt_jolly`, `game_can_take_jolly`):
+
+* the player must meld all cards except one, then discard the last card
+  (`RES_ERR_JOLLY_MUST_MELD`);
+* the take can be undone before any meld is placed (`game_undo_jolly`);
+* once the player has opened, the Jolly Hand is no longer available
+  (`RES_ERR_JOLLY_OPENED`).
+
+### CPU opponent (MILEK)
+
+Ported from `zoliky-95/src/core/ai.ts` (`src/game/ai.c`):
+
+* generates all possible set and run melds from the 13-card hand (including
+  joker substitutions), then solves the best partition of the hand with an
+  exact DP over 13-bit card masks (memoised, `dp_solve`), tracking both the
+  best value with and without a pure run for opening;
+* if unopened, only plays when the opening requirement (36+ points and a pure
+  run) is met; then discards the least useful remaining card using a
+  heuristic over card value, remaining combinations and opponent knowledge;
+* once opened, plays every meld the DP selected, may swap jokers out of table
+  sets, and discards the best remaining card;
+* **Difficulties** (`DIFF_EASY`, `DIFF_MEDIUM`, `DIFF_HARD`, chosen on the
+  title screen and stored in `ZOLIKY.CFG`):
+  * Easy – plays at most one meld per turn, never swaps jokers;
+  * Normal – normal play, skips joker swaps with probability 1/2
+    (`rng_next() & 0x80`);
+  * Hard – full melds and all available joker swaps.
+* The CPU draws from the discard pile only if its top card is a joker, then
+  follows the normal draw/meld/discard turn. The UI paces the CPU turn over
+  several steps (`cpu_tick` in `src/c64/ui.c`) so the player can follow it.
+
+### Scoring and Hall of Fame
+
+* A win scores **+ the number of cards left in the loser's hand**; a loss
+  scores **− the number of cards left in your own hand** (int8).
+* The result is shown on the round-over screen together with rounds played,
+  difficulty and "NEW HIGH SCORE!" if it entered the Hall of Fame.
+* The Hall of Fame keeps the best **5** scores (`HOF_MAX` in `storage.h`),
+  sorted descending, with difficulty and rounds; ties go below. It is shown
+  from *Title → HIGH SCORES* and saved in `ZOLIKY.CFG`.
+* A game is a single round: the round-over screen offers `PLAY AGAIN` or
+  `MAIN MENU`.
+
+## Runtime-configurable options
+
+Stored in `ZOLIKY.CFG` (33 bytes) and editable on the **SETTINGS** screen
+(changes are saved immediately):
+
+| Option | Values | Effect |
+|---|---|---|
+| `difficulty` | Easy / Normal / Hard | CPU difficulty (also selectable on the title screen `DIFF` row) |
+| `sfx_on` | 0 / 1 | SID sound effects |
+| `music_on` | 0 / 1 | SID background music loop |
+| `table_color` | 0 = green, 1 = blue | Felt colour on the table screen |
+| `hof` | 5 entries | High scores (score, rounds, difficulty, won) |
+
+Saved games (`ZOLIKY.SAV`) contain the complete `GameState` (hands, stock,
+discard, table melds, round, opening flags, Jolly Card, counters) and can be
+continued from the title (`CONTINUE`) or the pause menu (`LOAD GAME`).
+
+## House-rule parameters and where to change them
+
+The zoliky-95 ruleset is fixed in the code as compile-time constants; there is
+no rules editor screen (the 64 KB C64 build runs close to its memory limit).
+The table below lists every parameter that a different variant would touch.
+
+| Parameter | Current value | Where |
+|---|---|---|
+| Decks / jokers / deck size | 2 × 52 + 4 jokers = 108 | `NUM_CARDS`, `NUM_SUITS`, `NUM_RANKS`, `NUM_CARD_CODES`, jokers `52..53` in `src/game/cards.h`, `src/game/cards.c` |
+| Cards dealt | human 13, CPU 12 (deal loops) | `game_init()` in `src/game/engine.c` |
+| Joker hunt (bottom 3 cards) | on | `game_init()` loop `for (k = 2; k >= 0; k--)` |
+| Face-up Jolly Card | bottom card | `game_init()` (`g->bottom`) and `game_attempt_jolly()` |
+| No-melding rounds | round < 3 | `game_attempt_meld`, `game_add_to_meld`, `game_draw_card`, `game_attempt_jolly`, `game_cpu_think` in `engine.c` |
+| Opening points | 36 | `game_is_opening_met`, `game_add_to_meld`, `game_attempt_discard`, `ai_cpu_move` |
+| Opening pure-run requirement | required | `game_has_pure_run_this_turn`, `game_is_opening_met`, AI `play` condition |
+| Set size | 3–4, unique suits | `rules_validate()` in `rules.c` |
+| Run length | 3+, ace low or high | `rules_validate()` / `try_sequence()` |
+| Joker swap rules | opened player, 4-card sets only, matching natural card | `game_attempt_joker_swap()` in `engine.c` |
+| Jolly Hand | round ≥ 3, unopened, 12 cards | `game_can_take_jolly()`, `game_attempt_jolly()` in `engine.c` |
+| Card values | 2–10 face, J/Q/K 10, A 11 (1 low) | `rank_value()` / `card_value()` in `cards.c` |
+| Win/loss score | ± cards left in the losing hand | `game_attempt_discard()`, `game_cpu_discard()` in `engine.c` |
+| Hand / meld table limits | 16 cards, 16 melds, 16 meld cards, 16 additions | `MAX_HAND`, `MAX_MELDS`, `MAX_MELD_CARDS`, `MAX_ADDS` in `engine.h` |
+| AI candidate / memo limits | 512 candidates, 512 memo entries, 13-card hand | `MAX_CAND`, `MEMO_SIZE`, `MAX_AI_HAND` in `ai.c` |
+| CPU pacing in the UI | 14/42/10 frame delays | `cpu_tick()` in `src/c64/ui.c` |
+| CPU name | `MILEK` | `banner_text()` and strings in `src/c64/ui.c` |
+| Hall of Fame size | 5 | `HOF_MAX` in `src/c64/storage.h` |
+
+Changing any rule that affects decisions or validation must be mirrored in
+the host tests (`tests/host/test_engine.c`) and, for AI changes, in the
+differential fixtures (`tests/host/data/ai_cases.txt`). The rules engine is
+completely separate from the C64 layer: `src/game/*.c` compiles unchanged on a
+host with any C99 compiler.
+
+## Fidelity verification
+
+* `tests/host/test_engine.c` – 24 unit/integration tests covering deck
+  creation, shuffle, dealing, Joker hunt, set/run validation, joker
+  representation and organisation, opening checks, drawing from stock/discard,
+  taking it back from the discard, joker swaps, Jolly Hand, undo, scoring,
+  Hall of Fame logic, invalid state detection and a 120-game random
+  simulation. All pass on the host with zero failures.
+* `tests/host/diff_ai.c` – replays CPU positions exported from the original
+  zoliky-95 TypeScript AI (`tools/export_ai_cases.ts`): **2822 full cases**
+  from development give 0 objective mismatches, 0 discard mismatches and 0
+  swap mismatches. A 400-case subset covering all buckets ships in
+  `tests/host/data/ai_cases.txt` for `make test`.

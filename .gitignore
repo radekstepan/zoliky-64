@@ -1,0 +1,10 @@
+# build output: make, make d64, make test, make vice-test, make shots
+build/
+
+# bundled Oscar64 v1.32.273 compiler checkout (third-party toolchain, kept local)
+tools/oscar64-src/
+
+# python / macOS litter
+__pycache__/
+*.pyc
+.DS_Store

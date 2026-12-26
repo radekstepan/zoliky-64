@@ -1,0 +1,82 @@
+# Zoliky/64 - Czech Rummy for the Commodore 64 / C64 Ultimate
+#
+# Targets:
+#   make            build build/zoliky64.prg (Oscar64, C64 target)
+#   make d64        create build/zoliky64.d64 with ZOLIKY64.PRG on it
+#   make test       host unit tests + differential AI test against zoliky-95
+#   make vice-test  scripted VICE integration tests (needs x64sc + c1541)
+#   make shots      capture scripted VICE screenshots into build/shots
+#   make run        launch the PRG in VICE (x64sc)
+#   make assets     regenerate src/c64/assets_data.c from tools/art/gen_assets.py
+#   make clean      remove build/
+
+OSCAR64 ?= $(shell if [ -x tools/oscar64-src/bin/oscar64 ]; then echo tools/oscar64-src/bin/oscar64; else echo oscar64; fi)
+OSC_FLAGS ?= -tm=c64 -Os -Oo
+
+CC ?= cc
+HOST_CFLAGS ?= -std=c99 -O2 -Wall -Wextra -Wno-unknown-pragmas
+
+X64SC  ?= x64sc
+C1541  ?= c1541
+
+BUILD   := build
+PRG     := $(BUILD)/zoliky64.prg
+D64     := $(BUILD)/zoliky64.d64
+SHOTS   := $(BUILD)/shots
+
+GAME_SRCS := src/game/cards.c src/game/rules.c src/game/engine.c src/game/ai.c
+C64_SRCS  := src/c64/random.c src/c64/gfx.c src/c64/cards_render.c src/c64/input.c \
+             src/c64/sound.c src/c64/storage.c src/c64/ui.c src/c64/assets_data.c
+PROD_SRCS := src/main.c $(GAME_SRCS) $(C64_SRCS)
+HEADERS   := $(wildcard src/game/*.h src/c64/*.h)
+
+.PHONY: all d64 test vice-test shots run assets clean
+
+all: $(PRG)
+
+$(BUILD):
+	mkdir -p $(BUILD)
+
+$(PRG): $(PROD_SRCS) $(HEADERS) | $(BUILD)
+	$(OSCAR64) $(OSC_FLAGS) -o=$(PRG) $(PROD_SRCS)
+	@ls -l $(PRG)
+
+# Blank 35-track D64 with the PRG on it; the game stores ZOLIKY.CFG and
+# ZOLIKY.SAV next to it on drive 8.
+d64: $(PRG)
+	rm -f $(D64)
+	$(C1541) -format "zoliky64,64" d64 $(D64)
+	$(C1541) $(D64) -write $(PRG) zoliky64.prg
+	@echo "created $(D64)"
+
+# ---------------------------------------------------------------------------
+# Host tests (same engine/AI sources as the C64 build)
+# ---------------------------------------------------------------------------
+$(BUILD)/host_tests: tests/host/test_engine.c $(GAME_SRCS) | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ $^
+
+$(BUILD)/diff_ai: tests/host/diff_ai.c $(GAME_SRCS) | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ $^
+
+test: $(BUILD)/host_tests $(BUILD)/diff_ai
+	./$(BUILD)/host_tests
+	./$(BUILD)/diff_ai tests/host/data/ai_cases.txt
+
+# ---------------------------------------------------------------------------
+# Scripted VICE integration tests: drives the real C64 binary with injected
+# input events (tests/vice/script_main.c) and checks screenshots/disk files.
+# ---------------------------------------------------------------------------
+vice-test: $(PRG)
+	tests/vice/run_scenarios.sh test
+
+shots: $(PRG)
+	tests/vice/run_scenarios.sh shots
+
+run: $(PRG)
+	$(X64SC) -autostartprgmode 1 -autostart $(PRG)
+
+assets:
+	python3 tools/art/gen_assets.py
+
+clean:
+	rm -rf $(BUILD)

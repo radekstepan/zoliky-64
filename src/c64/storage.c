@@ -1,0 +1,206 @@
+#include "storage.h"
+#include <c64/kernalio.h>
+#include <string.h>
+
+#define STOR_DEV 8
+#define CFG_MAGIC0 'Z'
+#define CFG_MAGIC1 '6'
+#define CFG_VERSION 1
+#define ST_CHUNK 64
+
+Settings cfg;
+bool save_exists;
+
+static const char *cfg_w_name = "@0:ZOLIKY.CFG,P,W";
+static const char *cfg_r_name = "@0:ZOLIKY.CFG,P,R";
+static const char *sav_w_name = "@0:ZOLIKY.SAV,P,W";
+static const char *sav_r_name = "@0:ZOLIKY.SAV,P,R";
+
+static void kernal_enter(void)
+{
+    *((volatile __memmap uint8_t *)0x01) = 0x36;   /* KERNAL + I/O visible, BASIC off */
+    __asm { cli };
+}
+
+static void kernal_leave(void)
+{
+    __asm { sei };
+    *((volatile __memmap uint8_t *)0x01) = 0x35;   /* RAM under BASIC + KERNAL, I/O visible */
+}
+
+/* small direct reads/writes for data that lives in always-visible main RAM */
+static bool stor_write(const char *name, const void *data, uint16_t len)
+{
+    int w;
+    kernal_enter();
+    krnio_setnam(name);
+    if (!krnio_open(2, STOR_DEV, 2)) { kernal_leave(); return false; }
+    w = krnio_write(2, (const char *)data, (int)len);
+    krnio_close(2);
+    kernal_leave();
+    return w == (int)len;
+}
+
+static int stor_read(const char *name, void *data, uint16_t len)
+{
+    int r;
+    kernal_enter();
+    krnio_setnam(name);
+    if (!krnio_open(2, STOR_DEV, 2)) { kernal_leave(); return -1; }
+    r = krnio_read(2, (char *)data, (int)len);
+    krnio_close(2);
+    kernal_leave();
+    return r;
+}
+
+void storage_defaults(void)
+{
+    uint8_t i;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.magic0 = CFG_MAGIC0;
+    cfg.magic1 = CFG_MAGIC1;
+    cfg.version = CFG_VERSION;
+    cfg.difficulty = 1;         /* NORMAL */
+    cfg.sfx_on = 1;
+    cfg.music_on = 1;
+    cfg.table_color = 0;
+    cfg.hofCount = 0;
+    for (i = 0; i < HOF_MAX; i++) {
+        cfg.hof[i].score = 0;
+        cfg.hof[i].rounds = 0;
+        cfg.hof[i].difficulty = 0;
+        cfg.hof[i].won = 0;
+    }
+    save_exists = false;
+}
+
+bool storage_load_settings(void)
+{
+    Settings tmp;
+    int r;
+    storage_defaults();
+    r = stor_read(cfg_r_name, &tmp, (uint16_t)sizeof(tmp));
+    if (r != (int)sizeof(tmp)) return false;
+    if (tmp.magic0 != CFG_MAGIC0 || tmp.magic1 != CFG_MAGIC1 || tmp.version != CFG_VERSION) return false;
+    if (tmp.hofCount > HOF_MAX) tmp.hofCount = HOF_MAX;
+    if (tmp.difficulty > 2) tmp.difficulty = 1;
+    if (tmp.table_color > 1) tmp.table_color = 0;
+    cfg = tmp;
+    cfg.sfx_on = cfg.sfx_on ? 1 : 0;
+    cfg.music_on = cfg.music_on ? 1 : 0;
+    return true;
+}
+
+bool storage_save_settings(void)
+{
+    cfg.magic0 = CFG_MAGIC0;
+    cfg.magic1 = CFG_MAGIC1;
+    cfg.version = CFG_VERSION;
+    return stor_write(cfg_w_name, &cfg, (uint16_t)sizeof(cfg));
+}
+
+bool storage_probe_save(void)
+{
+    uint8_t hdr[4];
+    int r;
+    save_exists = false;
+    r = stor_read(sav_r_name, hdr, 4);
+    if (r == 4 && hdr[0] == 'Z' && hdr[1] == 'S' && hdr[2] == 1) save_exists = true;
+    return save_exists;
+}
+
+static uint16_t checksum(const uint8_t *p, uint16_t n)
+{
+    uint16_t s = 0x5A5Au;
+    uint16_t i;
+    for (i = 0; i < n; i++) {
+        s = (uint16_t)((s << 1) | (s >> 15));
+        s = (uint16_t)(s + p[i]);
+    }
+    return s;
+}
+
+typedef struct {
+    uint8_t m0, m1, ver;
+    uint16_t len;
+    uint16_t sum;
+} SaveHeader;
+
+/* All game data (cfg, game state) lives in $C000-$CBFF and the code/stack in
+ * $0880-$9FFF, so everything stays visible while the KERNAL is mapped in
+ * ($01=$36, BASIC off): the KERNAL routines read and write our buffers directly.
+ * The save is first loaded into the AI scratch area (RAM under BASIC, also
+ * visible in $01=$36) and only copied to the caller's buffer once the header
+ * and checksum have been verified. */
+extern void *ai_scratch(void);
+
+bool storage_save_game(const void *state, uint16_t len)
+{
+    SaveHeader h;
+    bool ok;
+    int w;
+
+    h.m0 = 'Z'; h.m1 = 'S'; h.ver = 1;
+    h.len = len;
+    h.sum = checksum((const uint8_t *)state, len);
+
+    kernal_enter();
+    krnio_setnam(sav_w_name);
+    if (!krnio_open(2, STOR_DEV, 2)) { kernal_leave(); return false; }
+    ok = krnio_write(2, (const char *)&h, (int)sizeof(h)) == (int)sizeof(h);
+    if (ok) {
+        w = krnio_write(2, (const char *)state, (int)len);
+        ok = (w == (int)len);
+    }
+    krnio_close(2);
+    kernal_leave();
+
+    if (ok) save_exists = true;
+    return ok;
+}
+
+bool storage_load_game(void *state, uint16_t len)
+{
+    SaveHeader h;
+    uint8_t *tmp = (uint8_t *)ai_scratch();
+    int r;
+    bool ok;
+
+    kernal_enter();
+    krnio_setnam(sav_r_name);
+    if (!krnio_open(2, STOR_DEV, 2)) { kernal_leave(); return false; }
+    r = krnio_read(2, (char *)&h, (int)sizeof(h));
+    if (r != (int)sizeof(h) || h.m0 != 'Z' || h.m1 != 'S' || h.ver != 1 || h.len != len) {
+        krnio_close(2);
+        kernal_leave();
+        return false;
+    }
+    r = krnio_read(2, (char *)tmp, (int)len);
+    krnio_close(2);
+    ok = (r == (int)len) && checksum(tmp, len) == h.sum;
+    if (ok) {
+        uint16_t i;
+        for (i = 0; i < len; i++) ((uint8_t *)state)[i] = tmp[i];
+    }
+    kernal_leave();
+    return ok;
+}
+
+uint8_t hof_submit(int8_t score, uint16_t rounds, uint8_t difficulty, uint8_t won)
+{
+    uint8_t pos, i;
+    HofEntry e;
+    if (cfg.hofCount >= HOF_MAX && score <= cfg.hof[cfg.hofCount - 1].score) return 0;
+    /* find insertion position (higher score first; ties go below) */
+    pos = 0;
+    while (pos < cfg.hofCount && cfg.hof[pos].score >= score) pos++;
+    if (pos >= HOF_MAX) return 0;
+    if (cfg.hofCount < HOF_MAX) cfg.hofCount++;
+    for (i = (uint8_t)(cfg.hofCount - 1); i > pos; i--) cfg.hof[i] = cfg.hof[i - 1];
+    e.score = score;
+    e.rounds = rounds;
+    e.difficulty = difficulty;
+    e.won = won;
+    cfg.hof[pos] = e;
+    return (uint8_t)(pos + 1);
+}
