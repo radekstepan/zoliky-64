@@ -17,12 +17,13 @@
 
 #pragma heapsize(0)
 #pragma stacksize(1024)
-/* the hook builds carry ~600 bytes of extra test-only code, so they borrow the
- * first 0x300 bytes of the AI region for the main region */
+/* the scripted builds carry test-only code, so they borrow the start of the
+ * AI region (ai_ram only uses ~7.3 KB of its 8 KB): 0x300 bytes for the hook
+ * builds, 0x100 bytes for plain scripted builds */
 #ifdef VICE_HOOKS
 #pragma region( main, 0x0880, 0xa300, , , {code, data, bss, stack} )
 #else
-#pragma region( main, 0x0880, 0xa000, , , {code, data, bss, stack} )
+#pragma region( main, 0x0880, 0xa100, , , {code, data, bss, stack} )
 #endif
 #pragma section( bss_high, 0, , , bss )
 #pragma region( bss_high, 0xC000, 0xCC00, , , {bss_high} )
@@ -30,7 +31,7 @@
 #ifdef VICE_HOOKS
 #pragma region( bss_ai, 0xA300, 0xC000, , , {bss_ai} )
 #else
-#pragma region( bss_ai, 0xA000, 0xC000, , , {bss_ai} )
+#pragma region( bss_ai, 0xA100, 0xC000, , , {bss_ai} )
 #endif
 
 #ifndef SCRIPT_STEP

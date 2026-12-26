@@ -150,8 +150,9 @@ before the tests above were added:
 
 * `tests/vice/script_main.c` is a test-only `main()` around the real UI,
   engine and C64 layers (same sources, same memory layout and build flags,
-  except `VICE_HOOKS` test builds which get 0x300 extra bytes of main region
-  for the hook code).
+  except the scripted test builds borrow test-only headroom from the start of
+  the AI region: 0x100 bytes for plain scenarios and 0x300 bytes for
+  `VICE_HOOKS` scenarios).
 * It injects logical input events at exact frame numbers via
   `input_inject()` (a test hook in `input.c`) and can freeze the main loop
   after a chosen frame (`-DSCRIPT_FREEZE=n`) so a screenshot taken when VICE
