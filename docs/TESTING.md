@@ -1,12 +1,13 @@
 # Testing
 
-Three layers of automated checks cover the rules, the AI and the actual C64
+Four layers of automated checks cover the rules, the AI and the actual C64
 binary:
 
 | Layer | Command | What it proves |
 |---|---|---|
-| Host unit/integration tests | `make test` (runs `build/host_tests`) | `src/game/` rules engine, game flow, scoring, AI sanity, 120 random full games |
-| Differential AI test | `make test` (runs `build/diff_ai tests/host/data/ai_cases.txt`) | C AI decisions match the original zoliky-95 TypeScript AI on exported positions |
+| Host unit/integration tests | `make test` (runs `build/host_tests`) | `src/game/` rules engine, turn actions, Joker hunt, Jolly Hand, CPU split turn, AI sanity, 120 random full games with full-state invariants |
+| Differential rules test | `make test` (runs `build/diff_rules tests/host/data/rules_cases.txt`) | C meld validation and organisation match the original zoliky-95 TypeScript engine on 1,500 exported melds |
+| Differential AI test | `make test` (runs `build/diff_ai tests/host/data/ai_cases.txt`) | C AI decisions match the original zoliky-95 TypeScript AI on 401 exported positions |
 | Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, saves settings, writes high scores and saves/loads games from a D64 |
 
 `make shots` runs the same VICE scenarios and keeps named 640×400 screenshots
@@ -15,7 +16,7 @@ in `build/shots/`.
 ## 1. Host tests (`tests/host/test_engine.c`)
 
 Compiled with the system C99 compiler against the exact `src/game/*.c` sources
-used by the C64 build (C64 pragmas are ignored by clang). 24 tests:
+used by the C64 build (C64 pragmas are ignored by clang). **41 tests**:
 
 * `rules_runs`, `rules_sets`, `rules_jokers` – run/set validation, ace high and
   low, joker representations, organisation of melds;
@@ -28,12 +29,57 @@ used by the C64 build (C64 pragmas are ignored by clang). 24 tests:
   `cpu_picks_up_discard_joker`, `cpu_draw_phase_low_rounds`;
 * `ai_finds_basic_melds`, `ai_discard_hard_rules`, `ai_opening_constraints`,
   `ai_easy_limits`;
-* `full_random_games` – 120 simulated games with score/state invariant checks
-  (no invalid states, no stuck turns, hand/meld limits respected).
+* `cards_model_and_sorting`, `init_defaults_and_joker_hunt`,
+  `rules_edge_cases` – card ids/values/sorting, deterministic Joker hunt and
+  the Normal default difficulty, long runs, multi-joker sets, stale joker
+  representations;
+* `opening_add_gate`, `opening_add_to_created_meld_points`,
+  `turn_adds_points_and_cancel_mixed` – 36+pure gate before extending old
+  melds, extending melds created this turn, turn-point recalculation
+  (including added cards, and Ace = 10), cancelling mixed additions/new melds;
+* `joker_swap_errors`, `draw_and_undo_edge_cases`,
+  `discard_draw_card_zero_requirement`, `jolly_rules_and_win`,
+  `win_via_add_and_scores` – every joker-swap error and obligation, undo
+  rules, the card-id-0 discard-pickup requirement, Jolly Hand error paths and
+  win, scoring via discard and via adding the last card to a meld;
+* `cpu_draw_source_rules`, `cpu_split_equals_full_turn` – stock vs joker
+  discard draws, round 1–2 draw lock, empty-deck failure; split
+  `game_cpu_draw`/`game_cpu_think`/`game_cpu_discard` produce the same state
+  as `game_cpu_turn` in both deterministic and RNG-fallback rounds;
+* `ai_medium_easy_and_rng`, `ai_pure_and_card_objective`,
+  `ai_opponent_tracking_and_dead_cards` – Normal 50% joker-swap skip, Easy
+  random discard and no swaps, cards-over-points objective, pure-run opening,
+  observed opponent cards and the dead-card discard heuristic;
+* `error_paths_leave_state_unchanged` – phase, round, meld index, card not in
+  hand, invalid add and table-full errors compared with `same_game_state()`;
+* `full_random_games` – 120 simulated games checking all 108 cards appear
+  exactly once in every step, zone/card limits, every table meld validates,
+  no invalid states, and the final score equals minus the loser's hand size.
 
-Latest run: `24 tests, 0 failures`.
+Latest run: `41 tests, 0 failures` (`sim: H=49 C=68 stalls=3 errors=0
+max_melds=7 max_meld_len=5 max_round=3001`).
 
-## 2. Differential AI test (`tests/host/diff_ai.c`)
+## 2. Differential rules test (`tests/host/diff_rules.c`)
+
+`tests/host/data/rules_cases.txt` holds **1,500** meld cases exported from
+zoliky-95 (`rules_validate` + `rules_organize`) with a deterministic LCG:
+fully random hands, set-like and run-like hands, valid runs/sets with jokers,
+two-deck duplicates and stale joker representations. `diff_rules.c` replays
+each case through the C port and compares:
+
+* `valid`, `points`, `type` (set/run) and `pure` from `rules_validate()`;
+* the complete organised card order and every joker's represented card code
+  from `rules_organize()`.
+
+Result: `cases=1500 val_mismatch=0 org_mismatch=0`.
+
+Regenerate the fixture with the sibling checkout (`npx`/`tsx` required):
+
+```sh
+ZOLIKY95_DIR=../zoliky-95 npx tsx tools/export_rules_cases.ts tests/host/data/rules_cases.txt
+```
+
+## 3. Differential AI test (`tests/host/diff_ai.c`)
 
 The exporter `tools/export_ai_cases.ts` ran the original zoliky-95 TypeScript
 AI on 2 822 positions (varied hands, opened/unopened, table melds with
@@ -50,17 +96,55 @@ Full development set (external export): `cases=2822 objective_mismatch=0
 discard_ok=2722 discard_mismatch=0 tie_diff_melds=100 swap_cases=3
 swap_mismatch=0`.
 
-`make test` runs a 400-case subset shipped in `tests/host/data/ai_cases.txt`
-(including all 3 swap cases and both common and rare paths):
-`cases=400 objective_mismatch=0 discard_ok=388 discard_mismatch=0
+`make test` runs a 401-case subset shipped in `tests/host/data/ai_cases.txt`
+(all 400 original cases plus one clean known-card regression case):
+`cases=401 objective_mismatch=0 discard_ok=389 discard_mismatch=0
 tie_diff_melds=12 swap_cases=3 swap_mismatch=0`.
+
+Fixture-setup fix: `diff_ai.c` used to append the KNOWN opponent cards to
+`g.pHand` without marking their ids as used, so the non-observed filler loop
+could insert the same card id a second time. That double-counted observed
+cards in Hard opponent modeling. The harness now marks known ids used (the
+added 401st case `KNOWN 90 11 9` fails with the old setup and passes with the
+fix).
 
 Regenerating the full set needs the sibling zoliky-95 project and its
 dependencies (`npx tsx tools/export_ai_cases.ts` from a checkout with the
 `core/`, `game/` and type files on the import path; see the header of
 `tools/export_ai_cases.ts`).
 
-## 3. Scripted VICE integration suite
+### Regression audit against current zoliky-95
+
+The C port was compared against sibling zoliky-95 HEAD `eea515f` (v1.4.9)
+before the tests above were added:
+
+* 30,000 random meld validation/organisation cases: 0 validation or
+  organisation mismatches (the 1,500-case `rules_cases.txt` fixture is the
+  durable subset).
+* 2,504 generated Hard AI positions (joker-rich hands, table melds with
+  jokers, known opponent cards, card-fit and dead-card discard situations):
+  0 objective mismatches, 0 discard mismatches when the remaining cards were
+  identical, 0 swap mismatches after fixing the harness bug above.
+* More than 213,000 scripted engine actions replayed from TypeScript random
+  games (draws, melds, adds, joker swaps, undo/cancel, Jolly Hand, invalid
+  attempts, CPU turns): every non-CPU action matched the full resulting
+  state (apart from the deliberate card-id-0 difference below), and the
+  CPU's deterministic meld objective/discard/swap choices matched. CPU turns
+  differed only in (a) which equally optimal meld set is chosen on objective
+  ties and (b) random fallback discards, where the TypeScript
+  `Math.random()` and the C `rng_next()` streams are unrelated. Newly created
+  melds can therefore appear in a different order than the web game when
+  objectives tie.
+* Deliberate difference: card id 0 discard-pickup handling (see
+  [RULES.md](RULES.md)) — the C port enforces the rule and undo correctly
+  where zoliky-95's truthiness check misses id 0.
+* Port fix from the audit: `game_init()` reset `difficulty` to Easy (0),
+  while a fresh zoliky-95 `GameState` defaults to Normal (`medium`). It now
+  sets `DIFF_MEDIUM` (the C64 UI still overrides it from settings). The docs
+  also listed aces as 11 points; zoliky-95 and the C engine both use 10
+  (1 when ace-low).
+
+## 4. Scripted VICE integration suite
 
 ### How it works
 
@@ -128,7 +212,7 @@ menu, save, quit, continue and load paths.
   KERNAL (`$E000`), the matrix to `$CC00` and the game state to `$C000`
   eliminated the corruption; see [MEMORY.md](MEMORY.md).
 
-## 4. What is not covered by automation
+## 5. What is not covered by automation
 
 * Real Commodore 64 Ultimate hardware, a physical DB9 joystick/MouSTer and
   real-Xbox-dongle testing were not possible in this environment; the input
@@ -137,15 +221,16 @@ menu, save, quit, continue and load paths.
   [CONTROLLER_COMPATIBILITY.md](CONTROLLER_COMPATIBILITY.md).
 * Audio quality is verified only by code review and register-level sanity
   (no listening test); SID output is not analysed automatically.
-* Long multi-game stability beyond the 400 M-cycle autoplay runs and the
-  120-game host simulation is not fuzzed.
+* Long multi-game stability beyond the 400 M-cycle autoplay runs, the
+  120-game host simulation and the one-off differential audit above is not
+  fuzzed in `make test`.
 
-## 5. Reproducing the results
+## 6. Reproducing the results
 
 ```sh
 make            # build/zoliky64.prg via tools/oscar64-src/bin/oscar64
 make d64        # build/zoliky64.d64 (ZOLIKY64.PRG + room for ZOLIKY.CFG/.SAV)
-make test       # host tests + 400-case differential AI test
+make test       # 41 host tests + 1,500 rules cases + 401 AI cases
 make vice-test  # scripted VICE suite (needs x64sc + c1541, ~6 minutes)
 make shots      # same scenarios, keeps screenshots in build/shots/
 make run        # interactive VICE (x64sc) with the production PRG

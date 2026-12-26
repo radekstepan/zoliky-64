@@ -17,8 +17,10 @@ Ultimate-specific hardware or APIs.
   sets, adding to melds, joker swaps, the Jolly Hand, undo, going out, ±cards
   scoring and a 5-entry Hall of Fame.
 * **Exact-DP CPU opponent** with Easy / Normal / Hard personalities, verified
-  against the original TypeScript AI on 2 822 exported positions (0 decision
-  mismatches).
+  against the original TypeScript AI on 2 822 exported development positions
+  and a 401-case checked-in fixture (0 objective/discard/swap mismatches).
+  Rules validation and meld organisation are checked against the TypeScript
+  engine on 1,500 exported cases (0 mismatches).
 * **Hires bitmap card table** (320×200, 2 colours per cell): custom 80-glyph
   font, card backs, 3×5-cell hand cards, 2×3-cell meld cards, pips and suit
   symbols, framed selection/highlight, felt dither, hardware sprite arrow over
@@ -111,7 +113,7 @@ Makefile uses it automatically when present, otherwise it falls back to
 ```sh
 make            # build build/zoliky64.prg  (Oscar64 -tm=c64 -Os -Oo)
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # host unit tests + differential AI test (no C64 needed)
+make test       # 41 host tests + differential rules (1,500) and AI (401) tests
 make vice-test  # scripted VICE integration tests (x64sc + c1541, ~6 min)
 make shots      # generate build/shots/*.png screenshots
 make assets     # regenerate src/c64/assets_data.c from tools/art/gen_assets.py
@@ -152,10 +154,11 @@ src/c64/                C64 platform layer
   storage.[ch]          ZOLIKY.CFG / ZOLIKY.SAV via KERNAL
   ui.[ch]               all screens, HUD, overlays, CPU pacing
   random.[ch]           platform RNG
-tests/host/             test_engine.c, diff_ai.c, data/ai_cases.txt
+tests/host/             test_engine.c, diff_rules.c, diff_ai.c, data/*.txt
 tests/vice/             scripted VICE test binary and runner scripts
 tools/art/              Python font/asset generator + mock-ups
-tools/export_ai_cases.ts  zoliky-95 → C AI differential fixture exporter
+tools/export_ai_cases.ts     zoliky-95 → C AI differential fixture exporter
+tools/export_rules_cases.ts  zoliky-95 → C rules/meld fixture exporter
 tools/oscar64-src/      bundled Oscar64 v1.32.273
 docs/                   documentation deliverables
 prompt.md               original brief

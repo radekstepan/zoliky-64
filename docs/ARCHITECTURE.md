@@ -28,7 +28,8 @@ outliner):
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (303 bytes after the card/margin polish).
+  head-room now free in `main` (300 bytes after the card/margin polish and
+  game-logic regression pass).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -76,7 +77,7 @@ Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
 at `$CC00`, game state at `$C000–$C621`, AI working memory (7.3 KB) in the
 RAM under the BASIC ROM (`$A000–$BC67`), and the program itself in
-`$0880–$9FFF` (code 35 283 B, data 1 684 B, BSS 490 B, 1 KB soft stack, 303 B
+`$0880–$9FFF` (code 35 286 B, data 1 684 B, BSS 490 B, 1 KB soft stack, 300 B
 free). An earlier layout (bitmap at `$A000`, matrix at `$8400`) overlapped
 the colour matrix with code/rodata and was discarded.
 
@@ -142,7 +143,7 @@ AI bitmasks (13-bit hand masks) cheap on a 1 MHz 6502.
 
 ### 1.8 Development and testing workflow
 
-Host C99 compiler → unit tests and differential AI test; Oscar64 → PRG;
+Host C99 compiler → unit tests and differential rules/AI tests; Oscar64 → PRG;
 VICE (`x64sc`) headless with `-autostartprgmode 1 -warp -limitcycles N
 -exitscreenshot` → scripted integration tests and screenshots; `c1541` creates
 and inspects D64 images. The scripted test binary
@@ -171,9 +172,11 @@ src/
     storage.h/.c         ZOLIKY.CFG / ZOLIKY.SAV via KERNAL sequential files
     ui.h/.c              screen state machine, game HUD, overlays, CPU pacing
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests
+  host/test_engine.c     unit + integration + random-simulation tests (41)
+  host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         differential AI test vs exported zoliky-95 results
-  host/data/ai_cases.txt 400-case subset fixture
+  host/data/rules_cases.txt 1,500 exported meld validation/organisation cases
+  host/data/ai_cases.txt 401-case AI fixture (400 original + known-card regression)
   vice/script_main.c     scripted test binary (real sources + input injection)
   vice/build_script.sh   builds a scripted test PRG with a chosen scenario
   vice/run_shot.sh       one VICE screenshot run
@@ -181,6 +184,7 @@ tests/
 tools/
   art/                   Python font/asset generator and mock-up renderers
   export_ai_cases.ts     exporter that produced the differential cases from zoliky-95
+  export_rules_cases.ts  exporter for the differential rules/organisation fixture
   oscar64-src/           Oscar64 v1.32.273 source + built compiler
 docs/                    this document and the other deliverables
 ```

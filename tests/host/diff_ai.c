@@ -132,6 +132,7 @@ int main(int argc, char **argv)
             for (i = 0; i < knownCount; i++) {
                 g.pHand[p].id = knownIds[i]; g.pHand[p].rep = NO_REP;
                 g.observed[knownIds[i] >> 3] |= (uint8_t)(1 << (knownIds[i] & 7));
+                used[knownIds[i]] = 1;      /* filler must not duplicate a known card */
                 p++;
             }
             {

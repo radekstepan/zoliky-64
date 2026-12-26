@@ -100,6 +100,7 @@ void game_init(GameState *g)
     g->cpuDrawnId = NO_CARD;
     g->cpuDiscardId = NO_CARD;
     g->round = 1;
+    g->difficulty = DIFF_MEDIUM;    /* same default as a fresh zoliky-95 GameState */
 
     /* Joker hunt: look at the bottom three cards before the bottom card is taken */
     for (k = 2; k >= 0; k--) {

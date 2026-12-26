@@ -3,7 +3,7 @@
 # Targets:
 #   make            build build/zoliky64.prg (Oscar64, C64 target)
 #   make d64        create build/zoliky64.d64 with ZOLIKY64.PRG on it
-#   make test       host unit tests + differential AI test against zoliky-95
+#   make test       host unit tests + differential rules/AI tests against zoliky-95
 #   make vice-test  scripted VICE integration tests (needs x64sc + c1541)
 #   make shots      capture scripted VICE screenshots into build/shots
 #   make run        launch the PRG in VICE (x64sc)
@@ -58,9 +58,13 @@ $(BUILD)/host_tests: tests/host/test_engine.c $(GAME_SRCS) | $(BUILD)
 $(BUILD)/diff_ai: tests/host/diff_ai.c $(GAME_SRCS) | $(BUILD)
 	$(CC) $(HOST_CFLAGS) -o $@ $^
 
-test: $(BUILD)/host_tests $(BUILD)/diff_ai
+$(BUILD)/diff_rules: tests/host/diff_rules.c $(GAME_SRCS) | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ $^
+
+test: $(BUILD)/host_tests $(BUILD)/diff_ai $(BUILD)/diff_rules
 	./$(BUILD)/host_tests
 	./$(BUILD)/diff_ai tests/host/data/ai_cases.txt
+	./$(BUILD)/diff_rules tests/host/data/rules_cases.txt
 
 # ---------------------------------------------------------------------------
 # Scripted VICE integration tests: drives the real C64 binary with injected

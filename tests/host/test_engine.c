@@ -13,14 +13,33 @@
 #include "../../src/game/engine.h"
 #include "../../src/game/ai.h"
 
-/* ---------- deterministic RNG for host tests ---------- */
+/* ---------- deterministic RNG for host tests (with optional forced bytes) ---------- */
 static uint32_t rng_state = 0x12345678u;
+static uint8_t rng_forced[128];
+static uint8_t rng_forced_head = 0, rng_forced_tail = 0;
+
+static void rng_force_clear(void)
+{
+    rng_forced_head = 0;
+    rng_forced_tail = 0;
+}
+
+static void rng_force(uint8_t v)
+{
+    if (rng_forced_tail < (uint8_t)sizeof(rng_forced)) rng_forced[rng_forced_tail++] = v;
+}
+
 uint8_t rng_next(void)
 {
+    if (rng_forced_head < rng_forced_tail) return rng_forced[rng_forced_head++];
     rng_state = rng_state * 1664525u + 1013904223u;
     return (uint8_t)(rng_state >> 24);
 }
-void rng_seed(uint16_t seed) { rng_state = (uint32_t)seed * 2654435761u + 1u; }
+void rng_seed(uint16_t seed)
+{
+    rng_force_clear();
+    rng_state = (uint32_t)seed * 2654435761u + 1u;
+}
 
 /* ---------- tiny test framework ---------- */
 static int tests_run = 0, tests_failed = 0;
@@ -63,6 +82,14 @@ static Card JKR(uint8_t deck, uint8_t which)
     return c;
 }
 
+static Card CI(uint8_t id)
+{
+    Card c;
+    c.id = id;
+    c.rep = NO_REP;
+    return c;
+}
+
 static void blank_state(GameState *g)
 {
     memset(g, 0, sizeof(*g));
@@ -79,6 +106,11 @@ static void blank_state(GameState *g)
 static void add_hand(GameState *g, Card c)
 {
     g->pHand[g->pCount++] = c;
+}
+
+static void add_hand_id(GameState *g, uint8_t id)
+{
+    add_hand(g, CI(id));
 }
 
 static void add_table_meld(GameState *g, const Card *cards, uint8_t n, bool organized)
@@ -105,6 +137,104 @@ static int total_cards(const GameState *g)
     int i;
     for (i = 0; i < g->meldCount; i++) t += g->meldLen[i];
     return t;
+}
+
+static bool cards_eq(const Card *a, const Card *b, uint8_t n)
+{
+    uint8_t i;
+    for (i = 0; i < n; i++) {
+        if (a[i].id != b[i].id || a[i].rep != b[i].rep) return false;
+    }
+    return true;
+}
+
+static bool same_game_state(const GameState *a, const GameState *b)
+{
+    uint8_t i;
+#define EQ(field) do { if (a->field != b->field) return false; } while (0)
+    EQ(deckLen); EQ(discardLen); EQ(pCount); EQ(cCount); EQ(meldCount); EQ(hasBottom);
+    EQ(turn); EQ(phase); EQ(round); EQ(difficulty);
+    EQ(hasOpenedHuman); EQ(hasOpenedCpu); EQ(hasPureHuman); EQ(hasPureCpu);
+    EQ(turnMeldCount); EQ(turnPoints); EQ(turnAddCount); EQ(addCardCount);
+    EQ(drawnFromDiscardId); EQ(discardCardUsed); EQ(swappedJokerCount);
+    EQ(isJollyTurn); EQ(lastWinner); EQ(lastScore);
+    EQ(drawnCardId); EQ(lastDiscardId); EQ(cpuDrawnId); EQ(cpuDiscardId);
+    EQ(cpuTookDiscard); EQ(cpuMeldedBase); EQ(cpuSwapped);
+#undef EQ
+    if (!cards_eq(a->deck, b->deck, a->deckLen)) return false;
+    if (!cards_eq(a->discard, b->discard, a->discardLen)) return false;
+    if (!cards_eq(a->pHand, b->pHand, a->pCount)) return false;
+    if (!cards_eq(a->cHand, b->cHand, a->cCount)) return false;
+    if (a->hasBottom && !cards_eq(&a->bottom, &b->bottom, 1)) return false;
+    for (i = 0; i < a->meldCount; i++) {
+        if (a->meldLen[i] != b->meldLen[i]) return false;
+        if (!cards_eq(a->melds[i], b->melds[i], a->meldLen[i])) return false;
+    }
+    for (i = 0; i < a->turnMeldCount; i++) {
+        if (a->turnMelds[i] != b->turnMelds[i]) return false;
+    }
+    for (i = 0; i < a->turnAddCount; i++) {
+        uint8_t k;
+        if (a->turnAdds[i].meldIndex != b->turnAdds[i].meldIndex ||
+            a->turnAdds[i].count != b->turnAdds[i].count) return false;
+        for (k = 0; k < a->turnAdds[i].count; k++) {
+            uint8_t ai = (uint8_t)(a->turnAdds[i].start + k);
+            uint8_t bi = (uint8_t)(b->turnAdds[i].start + k);
+            if (a->addCards[ai].id != b->addCards[bi].id ||
+                a->addCards[ai].rep != b->addCards[bi].rep) return false;
+        }
+    }
+    for (i = 0; i < a->swappedJokerCount; i++) {
+        if (a->swappedJokerIds[i] != b->swappedJokerIds[i]) return false;
+    }
+    for (i = 0; i < 14; i++) {
+        if (a->observed[i] != b->observed[i]) return false;
+    }
+    return true;
+}
+
+/* Full-game invariant check used by the random simulation: all 108 physical
+ * cards appear exactly once, limits hold and every table meld is valid. */
+static bool full_state_invariants(const GameState *g)
+{
+    uint8_t seen[NUM_CARDS];
+    uint8_t i, j;
+    memset(seen, 0, sizeof(seen));
+    if (g->deckLen > NUM_CARDS || g->discardLen > NUM_CARDS) return false;
+    if (g->pCount > MAX_HAND || g->cCount > MAX_HAND) return false;
+    if (g->meldCount > MAX_MELDS || g->turnMeldCount > MAX_MELDS) return false;
+    if (g->turnAddCount > MAX_ADDS || g->addCardCount > MAX_HAND) return false;
+    if (g->swappedJokerCount > 4) return false;
+    if (g->turn > TURN_CPU || g->phase > PHASE_ACTION || g->difficulty > DIFF_HARD) return false;
+    for (i = 0; i < g->deckLen; i++) seen[g->deck[i].id]++;
+    for (i = 0; i < g->discardLen; i++) seen[g->discard[i].id]++;
+    for (i = 0; i < g->pCount; i++) seen[g->pHand[i].id]++;
+    for (i = 0; i < g->cCount; i++) seen[g->cHand[i].id]++;
+    if (g->hasBottom) seen[g->bottom.id]++;
+    for (i = 0; i < g->meldCount; i++) {
+        MeldInfo mi;
+        if (g->meldLen[i] < 3 || g->meldLen[i] > MAX_MELD_CARDS) return false;
+        for (j = 0; j < g->meldLen[i]; j++) {
+            const Card *c = &g->melds[i][j];
+            if (card_is_joker(c)) {
+                if (c->rep != NO_REP && c->rep >= NUM_CARD_CODES) return false;
+            } else if (c->rep != NO_REP) {
+                return false;
+            }
+            seen[c->id]++;
+        }
+        mi = rules_validate(g->melds[i], g->meldLen[i]);
+        if (!mi.valid) return false;
+    }
+    for (i = 0; i < NUM_CARDS; i++) {
+        if (seen[i] != 1) return false;
+    }
+    if (g->drawnFromDiscardId != NO_CARD && g->drawnFromDiscardId >= NUM_CARDS) return false;
+    for (i = 0; i < g->turnAddCount; i++) {
+        if (g->turnAdds[i].meldIndex >= g->meldCount) return false;
+        if ((uint16_t)g->turnAdds[i].start + g->turnAdds[i].count > g->addCardCount) return false;
+    }
+    return true;
 }
 
 /* ============================================================
@@ -787,16 +917,890 @@ TEST(ai_easy_limits)
 }
 
 /* ============================================================
+ *  Additional game-logic regression tests
+ * ============================================================ */
+
+TEST(cards_model_and_sorting)
+{
+    int i;
+    for (i = 0; i < NUM_CARDS; i++) {
+        uint8_t id = (uint8_t)i;
+        uint8_t code = card_code_of_id(id);
+        CHECK(code == (uint8_t)(i < 54 ? i : i - 54));
+        CHECK(card_id_is_joker(id) == (code >= 52));
+        if (code < 52) {
+            CHECK(code == suit_rank_code(code_suit(code), code_rank(code)));
+            CHECK(card_code_of_id((uint8_t)(id + 54)) == code || i + 54 >= NUM_CARDS);
+        }
+    }
+    CHECK(card_id_is_joker(52) && card_id_is_joker(53));
+    CHECK(card_id_is_joker(106) && card_id_is_joker(107));
+    CHECK(!card_id_is_joker(51) && !card_id_is_joker(105));
+    CHECK(!card_id_is_joker(54));                              /* 2H of the second deck */
+    CHECK(code_suit(0) == SUIT_HEARTS && code_suit(12) == SUIT_HEARTS);
+    CHECK(code_suit(13) == SUIT_SPADES && code_suit(25) == SUIT_SPADES);
+    CHECK(code_suit(26) == SUIT_DIAMONDS && code_suit(38) == SUIT_DIAMONDS);
+    CHECK(code_suit(39) == SUIT_CLUBS && code_suit(51) == SUIT_CLUBS);
+    CHECK(code_rank(0) == 0 && code_rank(12) == 12 && code_rank(13) == 0 && code_rank(51) == 12);
+
+    /* values: 2..10 face value, J/Q/K/A = 10 static (A = 1 only as ace-low) */
+    for (i = 0; i <= 8; i++) {
+        CHECK(card_value(suit_rank_code(SUIT_HEARTS, (uint8_t)i)) == (uint8_t)(i + 2));
+    }
+    for (i = 9; i <= 12; i++) {
+        CHECK(card_value(suit_rank_code(SUIT_SPADES, (uint8_t)i)) == 10);
+    }
+    CHECK(card_value(52) == 0 && card_value(107) == 0);
+    CHECK(rank_value(RANK_ACE, false) == 10 && rank_value(RANK_ACE, true) == 1);
+    CHECK(rank_value(RANK_KING, false) == 10 && rank_value(RANK_QUEEN, true) == 10);
+    CHECK(rank_value(RANK_TWO, true) == 2 && rank_value(RANK_TEN, false) == 10);
+
+    {
+        Card hand[] = {
+            CI(suit_rank_code(SUIT_CLUBS, RANK_TWO)),
+            CI(suit_rank_code(SUIT_HEARTS, RANK_ACE)),
+            CI(52),
+            CI(suit_rank_code(SUIT_SPADES, 3)),                 /* 5S */
+            CI(suit_rank_code(SUIT_DIAMONDS, 1)),               /* 3D */
+            CI(106),
+            CI(suit_rank_code(SUIT_HEARTS, RANK_TWO)),
+            CI(suit_rank_code(SUIT_CLUBS, RANK_ACE))
+        };
+        static const uint8_t expected[8] = { 52, 106, 0, 12, 16, 27, 39, 51 };
+        uint8_t k;
+        CHECK(card_order(&hand[2]) == 99);
+        CHECK(card_suit(&hand[3]) == SUIT_SPADES && card_rank(&hand[3]) == 3);
+        sort_hand(hand, 8);
+        for (k = 0; k < 8; k++) CHECK(hand[k].id == expected[k]);
+    }
+}
+
+TEST(init_defaults_and_joker_hunt)
+{
+    GameState g;
+    uint8_t seen[NUM_CARDS];
+    int i;
+
+    /* plain init matches the sibling defaults */
+    game_init(&g);
+    CHECK(g.difficulty == DIFF_MEDIUM);
+    CHECK(g.pCount == 13 && g.cCount == 12 && g.deckLen == 82);
+    CHECK(g.hasBottom && g.round == 1 && g.turn == TURN_HUMAN && g.phase == PHASE_ACTION);
+
+    /* Deterministic Fisher-Yates stream that leaves jokers 107 and 106 at
+     * deck[0..1] and moves joker 53 to deck[2]; all other steps pick j = i. */
+    rng_force_clear();
+    for (i = 107; i >= 1; i--) {
+        uint8_t v = (uint8_t)i;
+        if (i == 107) v = 0;
+        else if (i == 106) v = 1;
+        else if (i == 53) v = 2;
+        rng_force(v);
+    }
+    game_init(&g);
+    CHECK(rng_forced_head == rng_forced_tail);
+    CHECK(rng_forced_tail == 107);
+    CHECK(g.pCount == 13 && g.cCount == 12 && g.hasBottom && g.deckLen == 82);
+    CHECK(g.bottom.id == 3);                                   /* first non-joker card after the hunt */
+    CHECK(card_is_joker(&g.pHand[0]) && g.pHand[0].id == 53);
+    CHECK(card_is_joker(&g.pHand[1]) && g.pHand[1].id == 106);
+    CHECK(card_is_joker(&g.pHand[2]) && g.pHand[2].id == 107);
+    CHECK(g.pHand[0].rep == NO_REP && g.bottom.rep == NO_REP);
+    memset(seen, 0, sizeof(seen));
+    for (i = 0; i < g.deckLen; i++) seen[g.deck[i].id]++;
+    for (i = 0; i < g.pCount; i++) seen[g.pHand[i].id]++;
+    for (i = 0; i < g.cCount; i++) seen[g.cHand[i].id]++;
+    seen[g.bottom.id]++;
+    for (i = 0; i < NUM_CARDS; i++) CHECK(seen[i] == 1);
+    for (i = 1; i < g.pCount; i++) {
+        int k1 = card_is_joker(&g.pHand[i - 1]) ? -1 : card_suit(&g.pHand[i - 1]);
+        int k2 = card_is_joker(&g.pHand[i]) ? -1 : card_suit(&g.pHand[i]);
+        CHECK(k1 < k2 || (k1 == k2 && card_order(&g.pHand[i - 1]) <= card_order(&g.pHand[i])));
+    }
+    rng_force_clear();
+}
+
+TEST(rules_edge_cases)
+{
+    Card allj[] = { JKR(0, 0), JKR(0, 1), JKR(1, 0) };
+    Card five[] = { C(0, 3, 0), C(1, 3, 0), C(2, 3, 0), C(3, 3, 0), C(0, 3, 1) };
+    Card dups[] = { C(0, 3, 0), C(0, 3, 1), C(2, 3, 0) };
+    Card wrap[] = { C(0, 11, 0), C(0, 12, 0), C(0, 0, 0) };
+    Card adj[] = { C(0, 2, 0), JKR(0, 0), JKR(0, 1), C(0, 5, 0) };
+    MeldInfo v;
+
+    CHECK(!rules_validate(allj, 0).valid);
+    CHECK(!rules_validate(allj, 2).valid);
+    CHECK(!rules_validate(allj, 3).valid);                     /* all jokers */
+    CHECK(!rules_validate(five, 5).valid);                     /* set > 4 */
+    CHECK(!rules_validate(dups, 3).valid);                     /* duplicate suit in set */
+    CHECK(!rules_validate(wrap, 3).valid);                     /* K-A-2 doesn't wrap */
+    CHECK(!rules_validate(adj, 4).valid);                      /* adjacent jokers */
+
+    /* 4-card set with two jokers: missing suits D and C assigned in order */
+    {
+        Card sj[] = { C(0, 7, 0), C(1, 7, 0), JKR(0, 0), JKR(0, 1) };  /* 9H 9S JK JK */
+        v = rules_validate(sj, 4);
+        CHECK(v.valid && v.type == MELD_SET && !v.pure && v.points == 36);
+        rules_organize(sj, 4);
+        CHECK(sj[0].id == suit_rank_code(SUIT_HEARTS, 7));
+        CHECK(sj[1].id == suit_rank_code(SUIT_SPADES, 7));
+        CHECK(card_is_joker(&sj[2]) && sj[2].rep == suit_rank_code(SUIT_DIAMONDS, 7));
+        CHECK(card_is_joker(&sj[3]) && sj[3].rep == suit_rank_code(SUIT_CLUBS, 7));
+        CHECK(rules_validate(sj, 4).valid);
+    }
+    /* conflicting joker rep is cleared, then reassigned to the missing suit */
+    {
+        Card cs[] = { C(0, 3, 0), C(1, 3, 0), JKR(0, 0) };     /* 5H 5S JK */
+        cs[2].rep = suit_rank_code(SUIT_HEARTS, 3);            /* stale: claims 5H */
+        rules_organize(cs, 3);
+        CHECK(card_is_joker(&cs[2]) && cs[2].rep == suit_rank_code(SUIT_DIAMONDS, 3));
+        CHECK(rules_validate(cs, 3).valid);
+    }
+    /* a gap resets stale reps and fills the middle */
+    {
+        Card gr[] = { C(0, 2, 0), C(0, 4, 0), JKR(0, 0) };     /* 4H 6H JK */
+        gr[2].rep = suit_rank_code(SUIT_HEARTS, 12);           /* stale ace claim */
+        rules_organize(gr, 3);
+        CHECK(gr[0].id == C(0, 2, 0).id);
+        CHECK(card_is_joker(&gr[1]) && gr[1].rep == suit_rank_code(SUIT_HEARTS, 3));
+        CHECK(gr[2].id == C(0, 4, 0).id);
+    }
+    /* long pure runs (and that Ace scores 10 when high) */
+    {
+        Card run12[12], run13[13];
+        uint8_t k;
+        for (k = 0; k < 12; k++) run12[k] = C(SUIT_HEARTS, k, 0);       /* 2..K */
+        v = rules_validate(run12, 12);
+        CHECK(v.valid && v.type == MELD_RUN && v.pure && v.points == 84);
+        for (k = 0; k < 13; k++) run13[k] = C(SUIT_HEARTS, k, 0);       /* 2..A */
+        v = rules_validate(run13, 13);
+        CHECK(v.valid && v.type == MELD_RUN && v.pure && v.points == 94);
+    }
+}
+
+TEST(opening_add_gate)
+{
+    GameState g;
+    Card table2s[] = { C(1, 0, 0), C(1, 1, 0), C(1, 2, 0) };  /* 2S 3S 4S */
+    Card table8s[] = { C(1, 6, 0), C(1, 7, 0), C(1, 8, 0) };  /* 8S 9S 10S */
+    uint8_t ids[4];
+    uint8_t one;
+
+    /* < 36 points with a pure run: cannot add to a pre-existing meld */
+    blank_state(&g);
+    add_table_meld(&g, table2s, 3, true);
+    add_hand_id(&g, 10); add_hand_id(&g, 11); add_hand_id(&g, 12);   /* QH KH AH */
+    add_hand_id(&g, 16);                                             /* 5S fits meld 0 */
+    ids[0] = 10; ids[1] = 11; ids[2] = 12;
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(g.turnPoints == 30 && g.hasOpenedHuman == false);
+    one = 16;
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_ERR_NEED_36);
+    CHECK(g.meldLen[0] == 3 && game_find_in_hand(g.pHand, g.pCount, 16) != NO_CARD);
+
+    /* 36+ points but no pure run: still cannot add to an old meld */
+    blank_state(&g);
+    add_table_meld(&g, table8s, 3, true);
+    add_hand_id(&g, 10); add_hand_id(&g, 11); add_hand_id(&g, 52);   /* QH KH Joker */
+    add_hand_id(&g, 26); add_hand_id(&g, 39); add_hand_id(&g, 13);   /* 2D 2C 2S */
+    add_hand_id(&g, 22);                                             /* JS fits meld 0 */
+    ids[0] = 10; ids[1] = 11; ids[2] = 52;
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    ids[0] = 26; ids[1] = 39; ids[2] = 13;
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(g.turnPoints == 36 && !game_has_pure_run_this_turn(&g) && !g.hasOpenedHuman);
+    one = 22;
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_ERR_NEED_PURE_RUN);
+    CHECK(g.meldLen[0] == 3);
+
+    /* 36+ points and a pure run in the same turn: adding to an old meld works
+     * and its static card value is added to turnPoints (J = 10). */
+    blank_state(&g);
+    add_table_meld(&g, table8s, 3, true);
+    add_hand_id(&g, 10); add_hand_id(&g, 11); add_hand_id(&g, 12);   /* QH KH AH = 30 */
+    add_hand_id(&g, 26); add_hand_id(&g, 39); add_hand_id(&g, 13);   /* 2D 2C 2S = 6 */
+    add_hand_id(&g, 22);                                             /* JS = 10 */
+    add_hand_id(&g, 29); add_hand_id(&g, 30);                        /* 5D, 6D junk */
+    ids[0] = 10; ids[1] = 11; ids[2] = 12;
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    ids[0] = 26; ids[1] = 39; ids[2] = 13;
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(g.turnPoints == 36);
+    one = 22;
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_OK);
+    CHECK(g.meldLen[0] == 4 && g.turnPoints == 46 && g.pCount == 2);
+    CHECK(g.hasOpenedHuman == false);
+    CHECK(game_attempt_discard(&g, 29) == RES_OK);
+    CHECK(g.hasOpenedHuman && g.lastWinner == WIN_NONE);
+    CHECK(g.turn == TURN_CPU && g.phase == PHASE_DRAW && g.pCount == 1 && g.pHand[0].id == 30);
+    CHECK(g.turnMeldCount == 0 && g.turnAddCount == 0);
+}
+
+TEST(opening_add_to_created_meld_points)
+{
+    GameState g;
+    uint8_t ids[8];
+    uint8_t k;
+
+    blank_state(&g);
+    for (k = 0; k < 8; k++) add_hand_id(&g, k);                /* 2H..9H */
+    add_hand_id(&g, 24);                                       /* KS */
+    add_hand_id(&g, 39);                                       /* 2C */
+    ids[0] = 0; ids[1] = 1; ids[2] = 2;                        /* 2H 3H 4H = 9 pts */
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(g.turnPoints == 9 && g.meldCount == 1 && g.meldLen[0] == 3 && g.pCount == 7);
+    CHECK(g.turnMeldCount == 1 && g.turnAddCount == 0);
+
+    /* adding 5H..9H to the meld created this turn is allowed while unopened
+     * and recalculates the full meld points: 2..9H = 44 */
+    ids[0] = 3; ids[1] = 4; ids[2] = 5; ids[3] = 6; ids[4] = 7;
+    CHECK(game_add_to_meld(&g, 0, ids, 5) == RES_OK);
+    CHECK(g.meldLen[0] == 8 && g.turnPoints == 44 && g.pCount == 2);
+    CHECK(g.turnAddCount == 0 && !g.hasOpenedHuman);
+    CHECK(game_attempt_discard(&g, 24) == RES_OK);
+    CHECK(g.hasOpenedHuman && g.lastWinner == WIN_NONE);
+    CHECK(g.turn == TURN_CPU && g.phase == PHASE_DRAW);
+    CHECK(g.pCount == 1 && g.pHand[0].id == 39);
+    CHECK(g.turnMeldCount == 0 && g.turnPoints == 0);
+}
+
+TEST(turn_adds_points_and_cancel_mixed)
+{
+    GameState g;
+    Card aces[] = { C(0, 12, 0), C(1, 12, 0), C(2, 12, 0) };  /* AH AS AD */
+    uint8_t ids[8];
+
+    blank_state(&g);
+    g.hasOpenedHuman = true;
+    add_table_meld(&g, aces, 3, true);                         /* meld 0: old set of Aces */
+    add_hand_id(&g, 51);                                       /* AC: +10 as an addition */
+    add_hand_id(&g, 2); add_hand_id(&g, 3); add_hand_id(&g, 4);    /* 4H 5H 6H */
+    add_hand_id(&g, 5); add_hand_id(&g, 6);                    /* 7H 8H */
+    add_hand_id(&g, 37);                                       /* KD junk */
+
+    ids[0] = 2; ids[1] = 3; ids[2] = 4;
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);            /* meld 1 new: 15 pts */
+    CHECK(g.turnPoints == 15 && g.turnMeldCount == 1 && g.pCount == 4);
+
+    /* add AC to the old meld: turnPoints counts the added card's static value
+     * (10), not the whole old meld's 40 points */
+    ids[0] = 51;
+    CHECK(game_add_to_meld(&g, 0, ids, 1) == RES_OK);
+    CHECK(g.meldLen[0] == 4 && g.meldCount == 2);
+    CHECK(g.turnAddCount == 1 && g.addCardCount == 1 && g.turnAdds[0].meldIndex == 0);
+    CHECK(g.turnAdds[0].count == 1 && g.addCards[0].id == 51);
+    CHECK(g.turnPoints == 25 && g.pCount == 3);
+
+    /* extend the new meld (not an addition): full meld is recalculated: 30 */
+    ids[0] = 5; ids[1] = 6;
+    CHECK(game_add_to_meld(&g, 1, ids, 2) == RES_OK);
+    CHECK(g.meldLen[1] == 5 && g.turnAddCount == 1);
+    CHECK(g.turnPoints == 40 && g.pCount == 1);
+    CHECK(rules_validate(g.melds[0], 4).valid && rules_validate(g.melds[1], 5).valid);
+
+    /* cancelling reverts old-meld additions and new melds, newest first */
+    game_cancel_turn_melds(&g);
+    CHECK(g.meldCount == 1 && g.meldLen[0] == 3);
+    CHECK(g.turnMeldCount == 0 && g.turnAddCount == 0 && g.addCardCount == 0 && g.turnPoints == 0);
+    CHECK(g.pCount == 7 && g.hasOpenedHuman);
+    CHECK(game_find_in_hand(g.pHand, g.pCount, 51) != NO_CARD);
+    CHECK(game_find_in_hand(g.pHand, g.pCount, 2) != NO_CARD);
+    CHECK(game_find_in_hand(g.pHand, g.pCount, 6) != NO_CARD);
+    CHECK(game_find_in_hand(g.pHand, g.pCount, 37) != NO_CARD);
+    CHECK(rules_validate(g.melds[0], g.meldLen[0]).valid);
+    {
+        uint8_t k;
+        int cnt = 0;
+        for (k = 0; k < g.pCount; k++) {
+            CHECK(g.pHand[k].rep == NO_REP);
+            if (g.pHand[k].id == 51) cnt++;
+        }
+        CHECK(cnt == 1);
+        for (k = 0; k < g.meldLen[0]; k++) CHECK(g.melds[0][k].id != 51);
+    }
+}
+
+TEST(joker_swap_errors)
+{
+    GameState g, before, g2, gs;
+    Card run[] = { C(0, 2, 0), C(0, 3, 0), JKR(0, 0) };       /* 4H 5H JK(6H) */
+    Card runs[] = { C(1, 0, 0), C(1, 1, 0), C(1, 2, 0) };     /* 2S 3S 4S */
+    Card set3[] = { C(0, 2, 0), C(2, 2, 0), JKR(0, 0) };      /* 4H 4D JK(4C) */
+    Card nojc[] = { C(3, 2, 0), C(3, 3, 0), JKR(0, 0) };      /* 4C 5C JK, rep left unset */
+    uint8_t one, four;
+
+    blank_state(&g);
+    add_table_meld(&g, run, 3, true);                          /* meld 0 */
+    add_table_meld(&g, runs, 3, true);                         /* meld 1 */
+    CHECK(g.melds[0][2].rep == suit_rank_code(SUIT_HEARTS, 4));
+    add_hand_id(&g, 4);                                        /* 6H matches */
+    add_hand_id(&g, 5);                                        /* 7H wrong card */
+    add_hand_id(&g, 45); add_hand_id(&g, 46);                  /* 8C 9C for the joker */
+    add_hand_id(&g, 37);                                       /* KD junk */
+
+    before = g;
+    CHECK(game_attempt_joker_swap(&g, 0, 4) == RES_ERR_MUST_OPEN_SWAP);
+    CHECK(same_game_state(&g, &before));
+    g.hasOpenedHuman = true;
+    before = g;
+    CHECK(game_attempt_joker_swap(&g, 9, 4) == RES_ERR_MELD_INDEX);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_attempt_joker_swap(&g, 1, 4) == RES_ERR_NO_JOKER);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_attempt_joker_swap(&g, 0, 99) == RES_ERR_CARD_NOT_IN_HAND);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_attempt_joker_swap(&g, 0, 5) == RES_ERR_SWAP_MISMATCH);
+    CHECK(same_game_state(&g, &before));
+
+    /* joker without a representation */
+    blank_state(&g2);
+    g2.hasOpenedHuman = true;
+    add_table_meld(&g2, nojc, 3, false);                       /* rep stays NO_REP */
+    add_hand_id(&g2, 4);
+    before = g2;
+    CHECK(game_attempt_joker_swap(&g2, 0, 4) == RES_ERR_JOKER_NO_POS);
+    CHECK(same_game_state(&g2, &before));
+
+    /* set of 3 with joker cannot be swapped */
+    blank_state(&gs);
+    gs.hasOpenedHuman = true;
+    add_table_meld(&gs, set3, 3, true);
+    CHECK(gs.melds[0][2].rep == suit_rank_code(SUIT_CLUBS, 2));
+    add_hand_id(&gs, 41);                                      /* 4C */
+    before = gs;
+    CHECK(game_attempt_joker_swap(&gs, 0, 41) == RES_ERR_SET_NOT_FOUR);
+    CHECK(same_game_state(&gs, &before));
+
+    /* valid run swap */
+    CHECK(game_attempt_joker_swap(&g, 0, 4) == RES_OK);
+    CHECK(g.meldLen[0] == 3 && g.melds[0][0].id == 2 && g.melds[0][1].id == 3 && g.melds[0][2].id == 4);
+    CHECK(g.swappedJokerCount == 1 && g.swappedJokerIds[0] == 52);
+    CHECK(game_find_in_hand(g.pHand, g.pCount, 52) != NO_CARD);
+    CHECK(g.pHand[game_find_in_hand(g.pHand, g.pCount, 52)].rep == NO_REP);
+
+    before = g;
+    CHECK(game_attempt_discard(&g, 52) == RES_ERR_CANNOT_DISCARD_JOKER);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_attempt_discard(&g, 45) == RES_ERR_MUST_MELD_JOKER);
+    CHECK(same_game_state(&g, &before));
+
+    /* cancelling melds does not clear the swapped-joker obligation */
+    game_cancel_turn_melds(&g);
+    CHECK(g.swappedJokerCount == 1 && g.turnAddCount == 0 && g.turnMeldCount == 0);
+    CHECK(game_attempt_discard(&g, 45) == RES_ERR_MUST_MELD_JOKER);
+
+    /* melding the swapped joker clears the obligation */
+    four = 45; one = 46;
+    {
+        uint8_t ids[3];
+        ids[0] = four; ids[1] = one; ids[2] = 52;
+        /* cancel kept the two old melds, so the new meld gets index 2 */
+        CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    }
+    CHECK(g.swappedJokerCount == 0);
+    CHECK(g.meldCount == 3 && g.meldLen[2] == 3);
+    CHECK(g.turnPoints == 27);                                 /* 8C 9C Joker(10C) */
+    CHECK(game_attempt_discard(&g, 5) == RES_OK);              /* discard 7H, keep KD */
+    CHECK(g.lastWinner == WIN_NONE && g.turn == TURN_CPU && g.phase == PHASE_DRAW);
+    CHECK(g.pCount == 1 && g.pHand[0].id == 37);
+}
+
+TEST(draw_and_undo_edge_cases)
+{
+    GameState g, before;
+    uint8_t ids[3];
+
+    blank_state(&g);
+    g.round = 2; g.phase = PHASE_DRAW;
+    g.discard[0] = CI(10); g.discardLen = 1;
+    CHECK(game_draw_card(&g, true) == RES_ERR_ROUND);
+    CHECK(g.discardLen == 1 && g.phase == PHASE_DRAW);
+    g.round = 3; g.discardLen = 0;
+    CHECK(game_draw_card(&g, true) == RES_ERR_NO_DISCARD);
+    CHECK(g.phase == PHASE_DRAW);
+    g.deckLen = 0; g.discardLen = 0;
+    CHECK(game_draw_card(&g, false) == RES_ERR_DECK_EMPTY);
+    g.discard[0] = CI(10); g.discardLen = 1; g.phase = PHASE_ACTION;
+    before = g;
+    CHECK(game_draw_card(&g, true) == RES_ERR_PHASE);
+    CHECK(same_game_state(&g, &before));
+    g.phase = PHASE_DRAW;
+    before = g;
+    CHECK(game_undo_draw(&g) == RES_ERR_PHASE);
+    CHECK(same_game_state(&g, &before));
+    g.phase = PHASE_ACTION;
+    before = g;
+    CHECK(game_undo_draw(&g) == RES_ERR_CANNOT_UNDO);
+    CHECK(same_game_state(&g, &before));
+
+    /* taking from the discard, then melding: undo is refused */
+    blank_state(&g);
+    g.round = 3; g.phase = PHASE_DRAW; g.hasOpenedHuman = true;
+    add_hand_id(&g, 2); add_hand_id(&g, 3); add_hand_id(&g, 4);    /* 4H 5H 6H */
+    add_hand_id(&g, 24);                                       /* KS */
+    add_hand_id(&g, 30);                                       /* 6D junk */
+    g.discard[0] = CI(5); g.discardLen = 1;                    /* 7H top */
+    CHECK(game_draw_card(&g, true) == RES_OK);
+    CHECK(g.drawnFromDiscardId == 5 && g.pCount == 6 && g.discardLen == 0);
+    CHECK((g.observed[5 >> 3] & (1 << (5 & 7))) != 0);
+    CHECK(game_undo_draw(&g) == RES_OK);
+    CHECK(g.phase == PHASE_DRAW && g.pCount == 5 && g.discardLen == 1 && g.discard[0].id == 5);
+    CHECK(g.drawnFromDiscardId == NO_CARD);
+    CHECK((g.observed[5 >> 3] & (1 << (5 & 7))) == 0);
+
+    CHECK(game_draw_card(&g, true) == RES_OK);
+    ids[0] = 2; ids[1] = 3; ids[2] = 4;
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    before = g;
+    CHECK(game_undo_draw(&g) == RES_ERR_CANNOT_UNDO);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_attempt_discard(&g, 24) == RES_ERR_MUST_MELD_DISCARD);
+    CHECK(same_game_state(&g, &before));
+    ids[0] = 5;
+    CHECK(game_add_to_meld(&g, 0, ids, 1) == RES_OK);
+    CHECK(g.meldLen[0] == 4 && g.turnPoints == 22);
+    CHECK(game_attempt_discard(&g, 24) == RES_OK);
+    CHECK(g.turn == TURN_CPU && g.phase == PHASE_DRAW);
+    CHECK(g.pCount == 1 && g.pHand[0].id == 30);
+}
+
+TEST(discard_draw_card_zero_requirement)
+{
+    /* Card id 0 (2H of deck 0) is a valid discard-pile pickup. zoliky-95
+     * checks `if (state.drawnFromDiscardId)` and accidentally treats id 0 as
+     * "none"; the C port uses NO_CARD (0xFF), so the requirement is enforced. */
+    GameState g, before;
+    uint8_t ids[3];
+
+    blank_state(&g);
+    g.round = 3; g.phase = PHASE_DRAW; g.hasOpenedHuman = true;
+    add_hand_id(&g, 1); add_hand_id(&g, 2); add_hand_id(&g, 24);   /* 3H 4H KS */
+    add_hand_id(&g, 30);                                       /* 6D junk */
+    g.discard[0] = CI(0); g.discardLen = 1;                    /* 2H top */
+    CHECK(game_draw_card(&g, true) == RES_OK);
+    CHECK(g.drawnFromDiscardId == 0 && g.pCount == 5 && g.discardLen == 0);
+    CHECK((g.observed[0] & 1) != 0);
+
+    before = g;
+    CHECK(game_attempt_discard(&g, 24) == RES_ERR_MUST_MELD_DISCARD);
+    CHECK(same_game_state(&g, &before));
+
+    CHECK(game_undo_draw(&g) == RES_OK);
+    CHECK(g.phase == PHASE_DRAW && g.pCount == 4 && g.discardLen == 1 && g.discard[0].id == 0);
+    CHECK(g.drawnFromDiscardId == NO_CARD && (g.observed[0] & 1) == 0);
+
+    CHECK(game_draw_card(&g, true) == RES_OK);
+    ids[0] = 0; ids[1] = 1; ids[2] = 2;                        /* 2H 3H 4H */
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(g.discardCardUsed);
+    CHECK(game_attempt_discard(&g, 24) == RES_OK);
+    CHECK(g.turn == TURN_CPU && g.phase == PHASE_DRAW);
+    CHECK(g.pCount == 1 && g.pHand[0].id == 30);
+}
+
+TEST(jolly_rules_and_win)
+{
+    GameState base, t, w;
+    uint8_t i, ids[12];
+    int k;
+
+    blank_state(&base);
+    base.round = 3; base.phase = PHASE_DRAW; base.turn = TURN_HUMAN;
+    base.hasOpenedHuman = false; base.hasBottom = true; base.bottom = CI(25);
+    for (k = 0; k < 12; k++) add_hand_id(&base, (uint8_t)k);   /* 2H..KH */
+    CHECK(game_can_take_jolly(&base));
+
+    t = base; t.round = 2; CHECK(!game_can_take_jolly(&t));
+    t = base; t.hasOpenedHuman = true; CHECK(!game_can_take_jolly(&t));
+    t = base; t.pCount = 11; CHECK(!game_can_take_jolly(&t));
+    t = base; t.pCount = 13; CHECK(!game_can_take_jolly(&t));
+    t = base; t.hasBottom = false; CHECK(!game_can_take_jolly(&t));
+    t = base; t.phase = PHASE_ACTION; CHECK(!game_can_take_jolly(&t));
+    t = base; t.turn = TURN_CPU; CHECK(!game_can_take_jolly(&t));
+
+    t = base; t.round = 2; CHECK(game_attempt_jolly(&t) == RES_ERR_JOLLY_ROUND);
+    t = base; t.hasOpenedHuman = true; CHECK(game_attempt_jolly(&t) == RES_ERR_JOLLY_OPENED);
+    t = base; t.pCount = 11; CHECK(game_attempt_jolly(&t) == RES_ERR_JOLLY_12CARDS);
+    t = base; t.hasBottom = false; CHECK(game_attempt_jolly(&t) == RES_ERR_JOLLY_NO_BOTTOM);
+    t = base; t.phase = PHASE_ACTION; CHECK(game_attempt_jolly(&t) == RES_ERR_JOLLY_DRAW_ONLY);
+    t = base; t.phase = PHASE_ACTION; t.isJollyTurn = false;
+    CHECK(game_undo_jolly(&t) == RES_ERR_JOLLY_UNDO);
+    t = base;
+    CHECK(game_undo_jolly(&t) == RES_ERR_JOLLY_UNDO);
+
+    t = base;
+    CHECK(game_attempt_jolly(&t) == RES_OK);
+    CHECK(t.pCount == 13 && t.pHand[12].id == 25 && !t.hasBottom);
+    CHECK(t.phase == PHASE_ACTION && t.isJollyTurn);
+    CHECK(game_undo_jolly(&t) == RES_OK);
+    CHECK(t.pCount == 12 && t.phase == PHASE_DRAW && !t.isJollyTurn && t.hasBottom && t.bottom.id == 25);
+
+    /* Full Jolly Hand win: unopened player takes the Jolly card as 6th card,
+     * melds 12 cards (2H..KH) and discards the leftover AS for the win. */
+    w = base;
+    w.bottom = CI(25);                                         /* AS */
+    w.cCount = 4;
+    CHECK(game_can_take_jolly(&w));
+    CHECK(game_attempt_jolly(&w) == RES_OK);
+    CHECK(w.pCount == 13 && w.pHand[12].id == 25);
+    CHECK(game_attempt_discard(&w, 25) == RES_ERR_JOLLY_MUST_MELD);
+    CHECK(w.pCount == 13 && w.lastWinner == WIN_NONE);
+    for (i = 0; i < 12; i++) ids[i] = w.pHand[i].id;
+    CHECK(game_attempt_meld(&w, ids, 12) == RES_OK);
+    CHECK(w.meldCount == 1 && w.meldLen[0] == 12 && w.turnPoints == 84);
+    CHECK(w.pCount == 1 && w.pHand[0].id == 25);
+    CHECK(!w.hasOpenedHuman && w.isJollyTurn && w.lastWinner == WIN_NONE);
+    /* discarding checks the normal opening condition first: this 84-point
+     * pure run opens the player on the winning discard (same as zoliky-95) */
+    CHECK(game_attempt_discard(&w, 25) == RES_OK);
+    CHECK(w.lastWinner == WIN_HUMAN && w.lastScore == -4 && w.pCount == 0);
+    CHECK(w.hasOpenedHuman);
+}
+
+TEST(win_via_add_and_scores)
+{
+    GameState g;
+    Card run[] = { C(1, 3, 0), C(1, 4, 0), C(1, 5, 0) };      /* 5S 6S 7S */
+    uint8_t one = 19;                                          /* 8S */
+
+    blank_state(&g);
+    g.hasOpenedHuman = true;
+    g.cCount = 6;
+    add_table_meld(&g, run, 3, true);
+    add_hand_id(&g, one);
+    CHECK(game_attempt_discard(&g, 99) == RES_ERR_CARD_NOT_IN_HAND);   /* still 1 card */
+    CHECK(g.lastWinner == WIN_NONE && g.pCount == 1);
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_OK);
+    CHECK(g.pCount == 0 && g.meldLen[0] == 4);
+    CHECK(g.lastWinner == WIN_HUMAN && g.lastScore == -6);
+
+    /* discarding the last card after opening also scores -opponent hand size */
+    blank_state(&g);
+    g.hasOpenedHuman = true;
+    g.cCount = 0;
+    add_hand_id(&g, 11);
+    CHECK(game_attempt_discard(&g, 11) == RES_OK);
+    CHECK(g.lastWinner == WIN_HUMAN && g.lastScore == 0 && g.pCount == 0);
+}
+
+TEST(cpu_draw_source_rules)
+{
+    GameState g, before;
+    uint8_t i, r;
+
+    /* round 3: top discard is a natural card -> CPU draws stock */
+    blank_state(&g);
+    g.round = 3; g.phase = PHASE_DRAW; g.turn = TURN_CPU;
+    g.difficulty = DIFF_HARD; g.hasOpenedCpu = true;
+    for (i = 0; i < 5; i++) g.deck[i] = CI((uint8_t)(80 + i));
+    g.deckLen = 5;
+    g.discard[0] = CI(10); g.discardLen = 1;
+    r = game_cpu_draw(&g);
+    CHECK(r == 0 && g.cpuTookDiscard == 0);
+    CHECK(g.deckLen == 4 && g.discardLen == 1 && g.discard[0].id == 10);
+    CHECK(g.cpuDrawnId == 84 && g.phase == PHASE_ACTION);
+    CHECK(game_find_in_hand(g.cHand, g.cCount, 84) != NO_CARD);
+
+    /* round 3: top discard is a joker -> CPU takes it from the pile */
+    blank_state(&g);
+    g.round = 3; g.phase = PHASE_DRAW; g.turn = TURN_CPU;
+    g.difficulty = DIFF_HARD; g.hasOpenedCpu = true;
+    for (i = 0; i < 5; i++) g.deck[i] = CI((uint8_t)(80 + i));
+    g.deckLen = 5;
+    g.discard[0] = CI(52); g.discardLen = 1;
+    g.cHand[0] = CI(0); g.cHand[1] = CI(1); g.cCount = 2;      /* 2H 3H */
+    r = game_cpu_draw(&g);
+    CHECK(r == 1 && g.cpuTookDiscard == 1);
+    CHECK(g.deckLen == 5 && g.discardLen == 0 && g.cpuDrawnId == 52);
+    CHECK(g.cCount == 3 && g.cHand[0].id == 52);               /* jokers sort first */
+    CHECK(g.phase == PHASE_ACTION);
+
+    /* round 1-2: joker on discard is still not taken (draw locked) */
+    blank_state(&g);
+    g.round = 2; g.phase = PHASE_DRAW; g.turn = TURN_CPU;
+    g.difficulty = DIFF_HARD;
+    for (i = 0; i < 5; i++) g.deck[i] = CI((uint8_t)(80 + i));
+    g.deckLen = 5;
+    g.discard[0] = CI(52); g.discardLen = 1;
+    r = game_cpu_draw(&g);
+    CHECK(r == 0 && g.cpuTookDiscard == 0);
+    CHECK(g.deckLen == 4 && g.discardLen == 1 && g.discard[0].id == 52 && g.cpuDrawnId == 84);
+
+    /* empty deck and empty discard: CPU draw fails cleanly */
+    blank_state(&g);
+    g.round = 3; g.phase = PHASE_DRAW; g.turn = TURN_CPU;
+    g.deckLen = 0; g.discardLen = 0;
+    before = g;
+    r = game_cpu_draw(&g);
+    CHECK(r == 0xFF && g.cpuDrawnId == NO_CARD && g.cpuTookDiscard == 0);
+    CHECK(g.phase == PHASE_DRAW && same_game_state(&g, &before));
+}
+
+TEST(cpu_split_equals_full_turn)
+{
+    GameState base, full, split;
+    uint8_t r, w;
+
+    /* round 3, hard CPU opening with a pure run + set; split steps must be
+     * identical to a single game_cpu_turn() call */
+    blank_state(&base);
+    base.round = 3; base.phase = PHASE_DRAW; base.turn = TURN_CPU;
+    base.difficulty = DIFF_HARD; base.hasOpenedCpu = false; base.hasOpenedHuman = true;
+    base.cHand[0] = CI(10); base.cHand[1] = CI(11); base.cHand[2] = CI(12);  /* QH KH AH */
+    base.cHand[3] = CI(24); base.cHand[4] = CI(37); base.cHand[5] = CI(50);  /* KS KD KC */
+    base.cHand[6] = CI(39);                                    /* 2C */
+    base.cCount = 7;
+    base.deck[0] = CI(80); base.deck[1] = CI(81); base.deck[2] = CI(82);
+    base.deckLen = 3;
+    base.pHand[0] = CI(70); base.pHand[1] = CI(71); base.pCount = 2;
+
+    full = base;
+    game_cpu_turn(&full);
+    split = base;
+    r = game_cpu_draw(&split);
+    CHECK(r == 0);
+    game_cpu_think(&split);
+    CHECK(split.hasOpenedCpu && split.hasPureCpu && split.meldCount == 2);
+    w = game_cpu_discard(&split);
+    CHECK(w == WIN_NONE);
+    CHECK(same_game_state(&full, &split));
+    CHECK(full.lastWinner == WIN_NONE && full.round == 4);
+    CHECK(full.turn == TURN_HUMAN && full.phase == PHASE_DRAW);
+    CHECK(full.hasOpenedCpu && full.hasPureCpu && full.meldCount == 2);
+    CHECK(full.cCount == 1 && full.deckLen == 2);
+
+    /* round 1 fallback discard uses rng_next(); with the same seed the split
+     * sequence and the full turn produce identical states */
+    blank_state(&base);
+    base.round = 1; base.phase = PHASE_DRAW; base.turn = TURN_CPU;
+    base.difficulty = DIFF_EASY;
+    base.cHand[0] = CI(54); base.cHand[1] = CI(55); base.cHand[2] = CI(56);
+    base.cCount = 3;
+    base.deck[0] = CI(60); base.deck[1] = CI(61); base.deck[2] = CI(62);
+    base.deck[3] = CI(63); base.deck[4] = CI(64); base.deckLen = 5;
+    base.pHand[0] = CI(70); base.pHand[1] = CI(71); base.pCount = 2;
+
+    full = base;
+    rng_seed(0x2222);
+    game_cpu_turn(&full);
+    split = base;
+    rng_seed(0x2222);
+    r = game_cpu_draw(&split);
+    CHECK(r == 0);
+    game_cpu_think(&split);
+    w = game_cpu_discard(&split);
+    CHECK(w == WIN_NONE);
+    CHECK(same_game_state(&full, &split));
+    CHECK(full.round == 2 && full.turn == TURN_HUMAN && full.phase == PHASE_DRAW);
+    CHECK(full.deckLen == 4 && full.cCount == 3 && full.discardLen == 1);
+    CHECK(!full.hasOpenedCpu && full.meldCount == 0);
+}
+
+TEST(ai_medium_easy_and_rng)
+{
+    GameState g;
+    AiMove mv;
+    Card jset[] = { C(0, 6, 0), C(1, 6, 0), C(3, 6, 0), JKR(0, 0) };  /* 8H 8S 8C JK(8D) */
+    Card swapHand[] = { C(2, 6, 0), C(0, 0, 0) };             /* 8D, 2H */
+    Card easyHand[] = { C(0, 10, 0), C(1, 11, 0), JKR(0, 0) }; /* QH KS JK, no meld */
+
+    /* hard swaps the joker, easy never does, medium does 50% of the time
+     * (rng_next() & 0x80 != 0 -> skip) */
+    setup_ai_state(&g, swapHand, 2, true, DIFF_HARD);
+    add_table_meld(&g, jset, 4, true);
+    CHECK(g.melds[0][2].rep == suit_rank_code(SUIT_DIAMONDS, 6));
+    ai_cpu_move(&g, &mv);
+    CHECK(mv.swapCount == 1 && mv.swapMeld[0] == 0 && mv.swapCard[0] == 32);
+
+    g.difficulty = DIFF_MEDIUM;
+    rng_force_clear(); rng_force(0x00);
+    ai_cpu_move(&g, &mv);
+    CHECK(mv.swapCount == 1 && mv.swapMeld[0] == 0 && mv.swapCard[0] == 32);
+    CHECK(rng_forced_head == 1 && rng_forced_head == rng_forced_tail);
+    rng_force_clear(); rng_force(0x80);
+    ai_cpu_move(&g, &mv);
+    CHECK(mv.swapCount == 0 && rng_forced_head == 1);
+    rng_force_clear();
+
+    g.difficulty = DIFF_EASY;
+    ai_cpu_move(&g, &mv);
+    CHECK(mv.swapCount == 0);
+    rng_force_clear();
+
+    /* easy random discard picks among the non-jokers in hand order */
+    setup_ai_state(&g, easyHand, 3, true, DIFF_EASY);
+    rng_force_clear(); rng_force(1);
+    ai_cpu_move(&g, &mv);
+    CHECK(mv.meldCount == 0 && mv.hasDiscard && mv.discard.id == 24);   /* KS */
+    rng_force_clear(); rng_force(0);
+    ai_cpu_move(&g, &mv);
+    CHECK(mv.meldCount == 0 && mv.hasDiscard && mv.discard.id == 10);   /* QH */
+    rng_force_clear();
+}
+
+TEST(ai_pure_and_card_objective)
+{
+    GameState g;
+    AiMove mv;
+    int m, total;
+
+    /* opened: prefer melding 6 cards via two melds over a 4-card run */
+    {
+        Card hand[] = { C(0, 0, 0), C(0, 1, 0), C(0, 2, 0), C(0, 3, 0), C(2, 3, 0), C(3, 3, 0) };
+        setup_ai_state(&g, hand, 6, true, DIFF_HARD);
+        ai_cpu_move(&g, &mv);
+        total = 0;
+        for (m = 0; m < mv.meldCount; m++) total += mv.meldLen[m];
+        CHECK(mv.meldCount == 2 && total == 6 && !mv.hasDiscard);
+    }
+    /* unopened: impure 60-point combination without a pure run is not played */
+    {
+        Card hand[] = { C(0, 10, 0), C(0, 11, 0), JKR(0, 0),
+                        C(1, 11, 0), C(2, 11, 0), C(3, 11, 0) };
+        setup_ai_state(&g, hand, 6, false, DIFF_HARD);
+        ai_cpu_move(&g, &mv);
+        CHECK(mv.meldCount == 0 && mv.hasDiscard);
+    }
+    /* unopened: pure run + set meeting 36+ opens with all 6 cards */
+    {
+        Card hand[] = { C(0, 10, 0), C(0, 11, 0), C(0, 12, 0),
+                        C(1, 11, 0), C(2, 11, 0), C(3, 11, 0) };
+        setup_ai_state(&g, hand, 6, false, DIFF_HARD);
+        ai_cpu_move(&g, &mv);
+        total = 0;
+        for (m = 0; m < mv.meldCount; m++) total += mv.meldLen[m];
+        CHECK(mv.meldCount == 2 && total == 6);
+    }
+}
+
+TEST(ai_opponent_tracking_and_dead_cards)
+{
+    GameState g;
+    AiMove mv;
+
+    /* hard opponent modeling: an observed JH makes JS (same rank) dangerous,
+     * so the AI discards QC instead of the otherwise tied JS. */
+    {
+        Card hand[] = { C(1, 9, 0), C(3, 10, 0) };             /* JS (22), QC (49) */
+        setup_ai_state(&g, hand, 2, true, DIFF_HARD);
+        ai_cpu_move(&g, &mv);
+        CHECK(mv.hasDiscard && mv.discard.id == 22);
+
+        setup_ai_state(&g, hand, 2, true, DIFF_HARD);
+        g.pHand[0] = C(0, 9, 0);                               /* JH (9) observed */
+        g.observed[9 >> 3] |= (uint8_t)(1 << (9 & 7));
+        ai_cpu_move(&g, &mv);
+        CHECK(mv.hasDiscard && mv.discard.id == 49);
+    }
+
+    /* dead cards: both missing suits of the 8S-8D pair (8H, 8C) are already
+     * on the table twice, so the pair is weak and one 8 is discarded. */
+    {
+        Card heartRunA[] = { C(0, 6, 0), C(0, 7, 0), C(0, 8, 0) };        /* 8H 9H 10H */
+        Card heartRunB[] = { CI(60), C(0, 7, 1), C(0, 8, 1) };            /* 8H 9H 10H (deck 2) */
+        Card clubRunA[]  = { C(3, 6, 0), C(3, 7, 0), C(3, 8, 0) };        /* 8C 9C 10C */
+        Card clubRunB[]  = { C(3, 6, 1), C(3, 7, 1), C(3, 8, 1) };        /* 8C 9C 10C (deck 2) */
+        Card hand[] = { C(1, 6, 1), C(2, 6, 1), C(0, 4, 0), C(0, 5, 0) }; /* 8S 8D 6H 7H */
+        setup_ai_state(&g, hand, 4, true, DIFF_HARD);
+        add_table_meld(&g, heartRunA, 3, true);
+        add_table_meld(&g, heartRunB, 3, true);
+        add_table_meld(&g, clubRunA, 3, true);
+        add_table_meld(&g, clubRunB, 3, true);
+        ai_cpu_move(&g, &mv);
+        CHECK(mv.meldCount == 0 && mv.hasDiscard);
+        CHECK(mv.discard.id == 73 || mv.discard.id == 86);
+        CHECK(card_rank(&mv.discard) == 6 && (card_suit(&mv.discard) == SUIT_SPADES || card_suit(&mv.discard) == SUIT_DIAMONDS));
+    }
+}
+
+TEST(error_paths_leave_state_unchanged)
+{
+    GameState g, before, tf, tfb;
+    Card tableCards[] = { C(1, 0, 0), C(1, 1, 0), C(1, 2, 0) };  /* 2S 3S 4S */
+    uint8_t two[2] = { 2, 3 };
+    uint8_t missing[3] = { 2, 3, 99 };
+    uint8_t oneMissing[1] = { 99 };
+    uint8_t one = 2;
+    uint8_t n0[1] = { 0 };
+    uint8_t tri[3] = { 2, 3, 4 };
+
+    blank_state(&g);
+    add_hand_id(&g, 2); add_hand_id(&g, 3); add_hand_id(&g, 4); add_hand_id(&g, 24);
+
+    g.phase = PHASE_DRAW;
+    before = g;
+    CHECK(game_attempt_meld(&g, tri, 3) == RES_ERR_PHASE);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_ERR_PHASE);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_attempt_joker_swap(&g, 0, 2) == RES_ERR_PHASE);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_attempt_discard(&g, 24) == RES_ERR_PHASE);
+    CHECK(same_game_state(&g, &before));
+
+    g.phase = PHASE_ACTION; g.round = 1;
+    before = g;
+    CHECK(game_attempt_meld(&g, tri, 3) == RES_ERR_ROUND);
+    CHECK(same_game_state(&g, &before));
+
+    g.round = 3;
+    before = g;
+    CHECK(game_attempt_meld(&g, two, 2) == RES_ERR_INVALID_MELD);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_attempt_meld(&g, missing, 3) == RES_ERR_CARD_NOT_IN_HAND);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_attempt_discard(&g, 99) == RES_ERR_CARD_NOT_IN_HAND);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_ERR_MELD_INDEX);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_attempt_joker_swap(&g, 0, 2) == RES_ERR_MUST_OPEN_SWAP);   /* opening gate comes first */
+    CHECK(same_game_state(&g, &before));
+
+    /* add-to-meld errors with a real table meld, bypassing the opening gate */
+    g.hasOpenedHuman = true;
+    add_table_meld(&g, tableCards, 3, true);
+    before = g;
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_ERR_CANNOT_ADD);   /* 4H does not fit 2S-3S-4S */
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_add_to_meld(&g, 0, oneMissing, 1) == RES_ERR_CARD_NOT_IN_HAND);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_add_to_meld(&g, 0, n0, 0) == RES_ERR_CANNOT_ADD);      /* empty add */
+    CHECK(same_game_state(&g, &before));
+
+    /* table full for new melds: 16 existing melds leaves no slot */
+    tf = g;
+    tf.meldCount = MAX_MELDS;
+    tfb = tf;
+    CHECK(game_attempt_meld(&tf, tri, 3) == RES_ERR_TABLE_FULL);
+    CHECK(same_game_state(&tf, &tfb));
+}
+
+/* ============================================================
  *  Full random game simulation (engine + AI both seats)
  * ============================================================ */
+
+static int finish_random_game(GameState *g)
+{
+    if (!full_state_invariants(g)) return -5;
+    if (g->lastWinner == WIN_HUMAN) {
+        if (g->pCount != 0 || g->lastScore != -(int)g->cCount) return -6;
+    } else if (g->lastWinner == WIN_CPU) {
+        if (g->cCount != 0 || g->lastScore != -(int)g->pCount) return -6;
+    } else {
+        return -7;
+    }
+    return g->lastWinner;
+}
 
 static int play_round_random(GameState *g, int max_steps)
 {
     int steps = 0;
     while (steps < max_steps) {
         steps++;
-        if (total_cards(g) != 108) return -1;           /* card conservation broken */
-        if (g->lastWinner != WIN_NONE) return g->lastWinner;
+        if (!full_state_invariants(g)) return -1;        /* card/zone/limit/meld invariants */
+        if (total_cards(g) != 108) return -1;            /* card conservation broken */
+        if (g->lastWinner != WIN_NONE) return finish_random_game(g);
         if (g->turn == TURN_HUMAN) {
             if (g->round == 1 && g->phase == PHASE_ACTION) {
                 /* opening discard of round 1 */
@@ -823,7 +1827,7 @@ static int play_round_random(GameState *g, int max_steps)
                     for (k = 0; k < mv.meldLen[m]; k++) ids[k] = mv.melds[m][k].id;
                     (void)game_attempt_meld(g, ids, mv.meldLen[m]);
                 }
-                if (g->lastWinner != WIN_NONE) return g->lastWinner;
+                if (g->lastWinner != WIN_NONE) return finish_random_game(g);
                 {
                     uint8_t dr = RES_ERR_NEED_36;
                     if (mv.hasDiscard) dr = game_attempt_discard(g, mv.discard.id);
@@ -836,8 +1840,13 @@ static int play_round_random(GameState *g, int max_steps)
                                 if (game_add_to_meld(g, mi, &id, 1) == RES_OK) { added = 1; break; }
                             }
                         }
-                        if (g->lastWinner != WIN_NONE) return g->lastWinner;
-                        if (g->pCount == 0) return WIN_HUMAN;
+                        if (g->lastWinner != WIN_NONE) return finish_random_game(g);
+                        if (g->pCount == 0) {
+                            /* the bot melded its whole hand via game_attempt_meld;
+                             * zoliky-95 treats this as the end of the game too */
+                            if (!full_state_invariants(g)) return -5;
+                            return WIN_HUMAN;
+                        }
                         dr = game_attempt_discard(g, g->pHand[g->pCount - 1].id);
                         if (dr != RES_OK) {
                             game_cancel_turn_melds(g);
@@ -849,7 +1858,7 @@ static int play_round_random(GameState *g, int max_steps)
             }
         } else {
             game_cpu_turn(g);
-            if (g->lastWinner != WIN_NONE) return g->lastWinner;
+            if (g->lastWinner != WIN_NONE) return finish_random_game(g);
             if (g->round > 3000) return 99;              /* stalemate */
         }
     }
@@ -860,6 +1869,7 @@ TEST(full_random_games)
 {
     int gi, wins_h = 0, wins_c = 0, stalls = 0, errors = 0;
     int max_melds = 0, max_meld_len = 0, max_round = 0;
+    rng_seed(0x1234);                                         /* independent of earlier tests */
     for (gi = 0; gi < 120; gi++) {
         GameState g;
         int res;
@@ -915,6 +1925,23 @@ int main(void)
     ok &= run_test(ai_discard_hard_rules, "ai_discard_hard_rules");
     ok &= run_test(ai_opening_constraints, "ai_opening_constraints");
     ok &= run_test(ai_easy_limits, "ai_easy_limits");
+    ok &= run_test(cards_model_and_sorting, "cards_model_and_sorting");
+    ok &= run_test(init_defaults_and_joker_hunt, "init_defaults_and_joker_hunt");
+    ok &= run_test(rules_edge_cases, "rules_edge_cases");
+    ok &= run_test(opening_add_gate, "opening_add_gate");
+    ok &= run_test(opening_add_to_created_meld_points, "opening_add_to_created_meld_points");
+    ok &= run_test(turn_adds_points_and_cancel_mixed, "turn_adds_points_and_cancel_mixed");
+    ok &= run_test(joker_swap_errors, "joker_swap_errors");
+    ok &= run_test(draw_and_undo_edge_cases, "draw_and_undo_edge_cases");
+    ok &= run_test(discard_draw_card_zero_requirement, "discard_draw_card_zero_requirement");
+    ok &= run_test(jolly_rules_and_win, "jolly_rules_and_win");
+    ok &= run_test(win_via_add_and_scores, "win_via_add_and_scores");
+    ok &= run_test(cpu_draw_source_rules, "cpu_draw_source_rules");
+    ok &= run_test(cpu_split_equals_full_turn, "cpu_split_equals_full_turn");
+    ok &= run_test(ai_medium_easy_and_rng, "ai_medium_easy_and_rng");
+    ok &= run_test(ai_pure_and_card_objective, "ai_pure_and_card_objective");
+    ok &= run_test(ai_opponent_tracking_and_dead_cards, "ai_opponent_tracking_and_dead_cards");
+    ok &= run_test(error_paths_leave_state_unchanged, "error_paths_leave_state_unchanged");
     ok &= run_test(full_random_games, "full_random_games");
     printf("\n%d tests, %d failures\n", tests_run, tests_failed);
     return ok && tests_failed == 0 ? 0 : 1;

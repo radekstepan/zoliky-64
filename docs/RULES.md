@@ -3,8 +3,8 @@
 Zoliky/64 implements the rules of the sibling web project **zoliky-95**
 (`/Users/radekstepan/dev/zoliky-95`, TypeScript). The C engine in `src/game/`
 is a line-by-line port of that rules engine and AI, verified against it with
-host unit tests and a differential test (see [TESTING.md](TESTING.md)). Where
-`prompt.md` suggested generic, configurable Czech Rummy rules, the
+host unit tests and differential rules/AI tests (see [TESTING.md](TESTING.md)).
+Where `prompt.md` suggested generic, configurable Czech Rummy rules, the
 implementation follows the zoliky-95 house ruleset chosen for this game; this
 document lists every rule and where each parameter lives so other house rules
 can be derived.
@@ -48,8 +48,8 @@ Validated by `rules_validate()` in `src/game/rules.c`, arranged by
 * **Jokers** take the value of the card they represent. `rep` stores the
   represented card code (0..51) or `NO_REP` (0xFF).
 * **Card points** (`rank_value`, `card_value`): 2–10 = face value, J/Q/K = 10,
-  A = 11 (or 1 in an ace-low run). A meld's points are the sum of its cards
-  with jokers counting as the card they represent.
+  A = 10 in sets and ace-high runs (or 1 in an ace-low run). A meld's points
+  are the sum of its cards with jokers counting as the card they represent.
 
 ### Opening requirement
 
@@ -71,6 +71,11 @@ cannot go out without having opened (`RES_ERR_CANNOT_WIN_UNOPENED`).
 * **Draw phase**: draw the top stock card, or (round ≥ 3) take the top
   discard. Taking from the discard marks `drawnFromDiscardId`; that card must
   be melded this turn before discarding (`RES_ERR_MUST_MELD_DISCARD`).
+  *Intentional fix vs zoliky-95:* card id 0 (2♥ of deck 1) is a valid pickup.
+  zoliky-95 tests `if (state.drawnFromDiscardId)`, so JavaScript treats id 0 as
+  falsy and skips the requirement; the C port uses the `NO_CARD` (0xFF)
+  sentinel, so the rule and `undoDraw` work for every card, including id 0
+  (covered by `discard_draw_card_zero_requirement`).
 * **Action phase** (after drawing):
   * meld any selection of cards into a new meld (`game_attempt_meld`),
   * add selected cards to an existing meld (`game_add_to_meld`),
@@ -169,7 +174,7 @@ The table below lists every parameter that a different variant would touch.
 | Run length | 3+, ace low or high | `rules_validate()` / `try_sequence()` |
 | Joker swap rules | opened player, 4-card sets only, matching natural card | `game_attempt_joker_swap()` in `engine.c` |
 | Jolly Hand | round ≥ 3, unopened, 12 cards | `game_can_take_jolly()`, `game_attempt_jolly()` in `engine.c` |
-| Card values | 2–10 face, J/Q/K 10, A 11 (1 low) | `rank_value()` / `card_value()` in `cards.c` |
+| Card values | 2–10 face, J/Q/K 10, A 10 (1 low) | `rank_value()` / `card_value()` in `cards.c` |
 | Win/loss score | ± cards left in the losing hand | `game_attempt_discard()`, `game_cpu_discard()` in `engine.c` |
 | Hand / meld table limits | 16 cards, 16 melds, 16 meld cards, 16 additions | `MAX_HAND`, `MAX_MELDS`, `MAX_MELD_CARDS`, `MAX_ADDS` in `engine.h` |
 | AI candidate / memo limits | 512 candidates, 512 memo entries, 13-card hand | `MAX_CAND`, `MEMO_SIZE`, `MAX_AI_HAND` in `ai.c` |
@@ -178,21 +183,28 @@ The table below lists every parameter that a different variant would touch.
 | Hall of Fame size | 5 | `HOF_MAX` in `src/c64/storage.h` |
 
 Changing any rule that affects decisions or validation must be mirrored in
-the host tests (`tests/host/test_engine.c`) and, for AI changes, in the
-differential fixtures (`tests/host/data/ai_cases.txt`). The rules engine is
-completely separate from the C64 layer: `src/game/*.c` compiles unchanged on a
-host with any C99 compiler.
+the host tests (`tests/host/test_engine.c`) and the differential fixtures
+(`tests/host/data/rules_cases.txt`, `tests/host/data/ai_cases.txt`). The
+rules engine is completely separate from the C64 layer: `src/game/*.c`
+compiles unchanged on a host with any C99 compiler.
 
 ## Fidelity verification
 
-* `tests/host/test_engine.c` – 24 unit/integration tests covering deck
-  creation, shuffle, dealing, Joker hunt, set/run validation, joker
-  representation and organisation, opening checks, drawing from stock/discard,
-  taking it back from the discard, joker swaps, Jolly Hand, undo, scoring,
-  Hall of Fame logic, invalid state detection and a 120-game random
-  simulation. All pass on the host with zero failures.
+* `tests/host/test_engine.c` – **41** unit/integration tests covering the card
+  model and hand sorting, deck creation, deterministic Joker hunt, set/run
+  validation and joker organisation, opening checks (including additions to
+  old and newly created melds), drawing from stock/discard and undo, the card
+  id 0 fix, joker swaps and their obligations, Jolly Hand errors and win,
+  going out via discard and via adding to a meld, scoring, CPU draw sources,
+  the split CPU turn, Easy/Normal/Hard AI behaviour, opponent tracking, dead
+  cards, state-preserving error paths and a 120-game random simulation with
+  full card-conservation/limit/meld invariants. All pass with zero failures.
+* `tests/host/diff_rules.c` – replays **1,500** meld validation and
+  organisation cases exported from zoliky-95 (`tools/export_rules_cases.ts`,
+  `tests/host/data/rules_cases.txt`): 0 validation mismatches, 0 organisation
+  mismatches.
 * `tests/host/diff_ai.c` – replays CPU positions exported from the original
-  zoliky-95 TypeScript AI (`tools/export_ai_cases.ts`): **2822 full cases**
-  from development give 0 objective mismatches, 0 discard mismatches and 0
-  swap mismatches. A 400-case subset covering all buckets ships in
-  `tests/host/data/ai_cases.txt` for `make test`.
+  zoliky-95 TypeScript AI (`tools/export_ai_cases.ts`): **2,822** full
+  development cases give 0 objective mismatches, 0 discard mismatches and 0
+  swap mismatches. A 401-case subset covering all buckets (plus a known-card
+  regression case) ships in `tests/host/data/ai_cases.txt` for `make test`.
