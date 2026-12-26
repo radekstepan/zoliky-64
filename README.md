@@ -158,7 +158,7 @@ tools/art/              Python font/asset generator + mock-ups
 tools/export_ai_cases.ts  zoliky-95 → C AI differential fixture exporter
 tools/oscar64-src/      bundled Oscar64 v1.32.273
 docs/                   documentation deliverables
-prompt.md, olky-c64-game-development.zip  original brief + visual reference
+prompt.md               original brief
 ```
 
 ## Documentation
@@ -189,7 +189,8 @@ prompt.md, olky-c64-game-development.zip  original brief + visual reference
 
 * Game mechanics and AI: faithful C port of the sibling project
   **zoliky-95** (`../zoliky-95`, TypeScript).
-* Visual reference: `olky-c64-game-development.zip` mock-ups; the bitmap
-  layout, palette and typography follow that late-1980s C64 look.
+* Visual reference: the olky C64 mock-ups supplied with the original brief
+  (originally `olky-c64-game-development.zip`, not tracked in the repository);
+  the bitmap layout, palette and typography follow that late-1980s C64 look.
 * Toolchain: [Oscar64](https://github.com/drmortalwombat/oscar64) v1.32.273
   (bundled source in `tools/oscar64-src`), VICE 3.10 for testing.

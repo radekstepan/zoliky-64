@@ -4,6 +4,15 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.3 — 2026-12-26
+
+### Patch changes
+
+- Remove the bundled `olky-c64-game-development.zip` visual-reference archive
+  from the repository; the README now lists it only as the original brief's
+  reference material.
+  Changeset: [`0004-remove-reference-archive.md`](.changeset/0004-remove-reference-archive.md)
+
 ## 0.1.2 — 2026-12-26
 
 ### Patch changes
