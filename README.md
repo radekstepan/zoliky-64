@@ -94,9 +94,9 @@ x64sc -autostartprgmode 1 -autostart build/zoliky64.prg
 | Help / rules | `H` or `F1` | — |
 | Pause menu | `RUN/STOP` or `Q` | Action bar → `MENU` |
 
-Game keys: in the hand zone Left/Right moves the arrow, Fire selects cards
-(they lift and turn yellow), Up enters the action bar, Down from the table
-returns. In the table zone Left/Right cycles stock → pile → jolly → melds and
+Game keys: in the hand zone Left/Right moves the arrow (wrapping from the
+first card to the last and back), Fire selects cards (they lift and turn
+yellow), Up enters the action bar, Down from the table returns. In the table zone Left/Right cycles stock → pile → jolly → melds and
 Fire acts on the focused target. See
 [docs/CONTROLLER_MAPPING.md](docs/CONTROLLER_MAPPING.md) for the
 screen-by-screen map and the Xbox-vs-DB9 discussion.

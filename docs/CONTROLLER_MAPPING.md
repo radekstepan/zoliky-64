@@ -115,9 +115,10 @@ the matching keys (e.g. `DRAW  TAKE PILE  JOLLY  MENU`).
   Entries: `NEW GAME`, `DIFF`, `CONTINUE`, `HIGH SCORES` (left column) and
   `HOW TO PLAY`, `INPUT TEST`, `SETTINGS` (right column).
 * **Table (human turn)** – three focus zones cycled with Up/Down:
-  * `HAND` (default): Left/Right moves the arrow above the cards, Fire
-    selects/deselects the focused card (cards lift up and get a yellow bar),
-    Up goes to the action bar.
+  * `HAND` (default): Left/Right moves the arrow above the cards and wraps
+    around (Left on the first card goes to the last; Right on the last goes
+    back to the first), Fire selects/deselects the focused card (cards lift
+    up and get a yellow bar), Up goes to the action bar.
   * `ACTIONS`: Left/Right chooses an enabled action (`DRAW`, `TAKE PILE`,
     `JOLLY`, `MELD`, `DISCARD`, `UNDO`, `SORT`, `MENU`), Fire executes it,
     Up goes to the table, Down returns to the hand. Disabled actions are grey.

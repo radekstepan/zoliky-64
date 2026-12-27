@@ -155,6 +155,12 @@ static void script(uint16_t f)
     if (f == 40) { input_inject(EV(IN_FIRE)); return; }
     if (f == 120) { ui_hook_game_over(0, -9); return; }
     return;
+#elif SCRIPT_STEP == 15
+    /* hand focus wrap-around: new game starts on card 0, LEFT wraps to the
+     * last card (arrow sits over the rightmost card when frozen at 130) */
+    if (f == 40) input_inject(EV(IN_FIRE));
+    else if (f == 120) input_inject(EV(IN_LEFT));
+    return;
 #elif SCRIPT_STEP == 10
     /* slow, well-aligned autoplay: one full human turn every 200 frames, always
      * drawing from the stock and discarding the drawn card, so the CPU turn

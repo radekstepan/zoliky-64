@@ -101,6 +101,7 @@ shot 10_hof        5 240
 shot 11_meld_open  13 120 "$BOOT" "-DVICE_HOOKS"
 shot 12_meld_add   13 168 "$BOOT" "-DVICE_HOOKS"
 shot 13_meld_swap  14 84  "$BOOT" "-DVICE_HOOKS"
+shot 14_hand_wrap  15 130
 
 # 3. settings are written to ZOLIKY.CFG on the disk image (step 3 toggles:
 #    SFX off/on, MUSIC off, TABLE blue)

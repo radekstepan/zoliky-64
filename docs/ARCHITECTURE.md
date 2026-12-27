@@ -28,8 +28,7 @@ outliner):
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (300 bytes after the card/margin polish and
-  game-logic regression pass).
+  head-room now free in `main` (71 bytes after the title/hand polish).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -77,7 +76,7 @@ Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
 at `$CC00`, game state at `$C000–$C621`, AI working memory (7.3 KB) in the
 RAM under the BASIC ROM (`$A000–$BC67`), and the program itself in
-`$0880–$9FFF` (code 35 286 B, data 1 684 B, BSS 490 B, 1 KB soft stack, 300 B
+`$0880–$9FFF` (code 35 515 B, data 1 684 B, BSS 490 B, 1 KB soft stack, 71 B
 free). An earlier layout (bitmap at `$A000`, matrix at `$8400`) overlapped
 the colour matrix with code/rodata and was discarded.
 
@@ -166,7 +165,7 @@ src/
     random.c/.h          rng_next/rng_seed (SID noise/raster/timers)
     gfx.h/.c             VIC hires bitmap renderer, cells, boxes, sprites
     assets.h, assets_data.c  generated font, frames, pips, patterns (tools/art)
-    cards_render.h/.c    card backs, hand cards, mini meld cards, frames
+    cards_render.h/.c    card backs, hand cards, mini meld cards, title cards, frames
     input.h/.c           keyboard matrix + joystick port 2, logical actions
     sound.h/.c           SID SFX bank + D-minor music loop
     storage.h/.c         ZOLIKY.CFG / ZOLIKY.SAV via KERNAL sequential files

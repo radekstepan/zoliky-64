@@ -113,16 +113,45 @@ void card_draw_full(uint8_t col, uint8_t row, const Card *c, uint8_t outline, ui
     }
 }
 
-void card_draw_full_scaled(uint8_t col, uint8_t row, const Card *c, uint8_t scale)
+/* a 4-bit nibble -> 8-bit byte with every bit doubled (2x pixel scale) */
+static uint8_t expand_nibble(uint8_t n)
 {
-    uint8_t x, y, sy, sx;
+    uint8_t x = (uint8_t)(n & 15);
+    x = (uint8_t)((x | (x << 2)) & 0x33);
+    x = (uint8_t)((x | (x << 1)) & 0x55);
+    return (uint8_t)((x << 1) | x);
+}
+
+/* draw a big 8x10-cell title card: a 1px full frame around an 8-cell-high
+ * white interior, with the 4x3-cell face (rank, small pip, 16x16 centre pip,
+ * bottom pip) pixel-doubled into 6x8 cells. The 2-cell-wide index column is
+ * narrowed to 2 cells (the blank spacer column is dropped) so every card
+ * keeps its full border even when the next card overlaps one border column.
+ * Tiling whole cells 2x2 instead would duplicate rank glyphs and frame edges. */
+void card_draw_full_scaled(uint8_t col, uint8_t row, const Card *c)
+{
+    uint8_t dx, dy, rr, sx, sy;
+    uint8_t pat[8];
+
     build_full(c, COL_BLACK);
-    for (y = 0; y < 5; y++) {
-        for (x = 0; x < 4; x++) {
-            uint8_t i = (uint8_t)(y * 4 + x);
-            for (sy = 0; sy < scale; sy++) {
-                for (sx = 0; sx < scale; sx++) {
-                    blit_cell((uint8_t)(col + x * scale + sx), (uint8_t)(row + y * scale + sy), stamp_pat[i], stamp_col[i]);
+
+    gfx_box(col, row, 8, 10, COL_WHITE, COL_BLACK);
+
+    for (sy = 1; sy <= 3; sy++) {
+        for (sx = 0; sx <= 3; sx++) {
+            uint8_t i, ox;
+            if (sx == 1 || (sy == 3 && sx != 2)) continue;
+            i = (uint8_t)(sy * 4 + sx);
+            ox = (sx == 0) ? 1 : (uint8_t)(sx * 2 - 1);
+            for (dy = 0; dy < 2; dy++) {
+                for (dx = 0; dx < 2; dx++) {
+                    for (rr = 0; rr < 8; rr++) {
+                        uint8_t src = stamp_pat[i][(uint8_t)(dy * 4 + (rr >> 1))];
+                        pat[rr] = expand_nibble((dx == 0) ? (uint8_t)(src >> 4)
+                                                         : (uint8_t)(src & 0x0F));
+                    }
+                    gfx_cell_packed((uint8_t)(col + ox + dx),
+                                    (uint8_t)(row + sy * 2 + dy), pat, stamp_col[i]);
                 }
             }
         }

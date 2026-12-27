@@ -17,10 +17,10 @@ memory.
 | `$0200–$03FF` | 512 B | KERNAL/DOS buffers (used during file I/O) | always RAM |
 | `$0400–$07E7` | 1000 B | Unused (the VIC does not use the text screen) | always RAM, free |
 | `$0801–$0853` | 83 B | BASIC `SYS` stub + Oscar64 startup code | always RAM |
-| `$0880–$9255` | 35 286 B | `code` – engine, AI, UI, renderer, sound, storage, font/asset data inlined by the compiler | always RAM |
-| `$9256–$98E9` | 1 684 B | `data` – read-only tables and all strings | always RAM |
-| `$98EA–$9AD3` | 490 B | `bss` – small globals (input, sound, cfg, UI flags) – zeroed by startup | always RAM |
-| `$9AD4–$9BFF` | 300 B | Free (head-room for code/data growth) | always RAM |
+| `$0880–$933A` | 35 515 B | `code` – engine, AI, UI, renderer, sound, storage, font/asset data inlined by the compiler | always RAM |
+| `$933B–$99CE` | 1 684 B | `data` – read-only tables and all strings | always RAM |
+| `$99CF–$9BB8` | 490 B | `bss` – small globals (input, sound, cfg, UI flags) – zeroed by startup | always RAM |
+| `$9BB9–$9BFF` | 71 B | Free (head-room for code/data growth) | always RAM |
 | `$9C00–$9FFF` | 1 024 B | Soft stack: `SSTACK` at `$9FFD`, grows down to `$9C00`; `heap` size is 0 | always RAM |
 | `$A000–$BC67` | 7 272 B | `bss_ai` – CPU AI working memory (`ai_ram`: candidate tables, seen bitmap, DP memo, discard stats) | RAM under BASIC ROM (`$01=$35` or `$36`) |
 | `$BC68–$BFFF` | ~920 B | Free | RAM under BASIC ROM |
@@ -34,8 +34,8 @@ memory.
 | `$FF80–$FFF9` | 122 B | Unused tail of the bitmap block | RAM under KERNAL ROM |
 | `$FFFA–$FFFF` | 6 B | CPU NMI/RESET/IRQ vectors, all pointing at `rti_opcode` (`RTI`) | RAM under KERNAL ROM |
 
-Counted total: `code+data+bss` = 37 460 B plus the 1 024 B soft stack =
-38 484 B in the main region (300 B free before the stack), AI working memory
+Counted total: `code+data+bss` = 37 689 B plus the 1 024 B soft stack =
+38 713 B in the main region (71 B free before the stack), AI working memory
 7 272 B, VIC data 9 064 B, I/O 4 096 B.
 
 Sections are produced by Oscar64 and can be inspected in `build/zoliky64.map`
@@ -141,7 +141,7 @@ declares the regions:
 |---|---|---|
 | Initial working build (`-O2 -Oo`) | did not fit | `-O2` inlining made code too large |
 | `-Os -Oo`, bitmap at `$A000`, matrix at `$8400` | ~38 400 B main + 3 072 `bss_ram` + 5 770 `bss_kernal` | Bug: colour matrix `$8400–$87E7` overlapped code/data |
-| Final layout (`-Os -Oo`, heap 0) | 37 460 B `code+data+bss` (+ 1 024 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 300 B free before the stack in `main`, no overlap |
+| Final layout (`-Os -Oo`, heap 0) | 37 689 B `code+data+bss` (+ 1 024 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 71 B free before the stack in `main` (PRG 37 328 B), no overlap |
 
 `-Os -Oo` (size optimisation + outliner) is required; `-O2` / `-O2 -Oo`
 either overflow the region or trigger a compiler assertion in Oscar64
@@ -164,9 +164,10 @@ a failed load never corrupts the current game.
 * After changing code or data, run `make` and check `build/zoliky64.map`:
   `bss` must stay below `$9C00` (stack start), `bss_high` below `$CC00`,
   `bss_ai` below `$C000`, and no section may cross `$CC00` or `$E000`.
-* The scripted test builds add ~600 bytes of hook code; with `VICE_HOOKS`
-  defined, `tests/vice/script_main.c` extends the main region to `$A300` and
-  moves `bss_ai` to `$A300–$C000` (still under the BASIC ROM).
+* The scripted test builds add test-only code and borrow headroom from the
+  start of the AI region: `tests/vice/script_main.c` extends the main region
+  to `$A100` for plain scenarios and to `$A300` with `VICE_HOOKS` defined,
+  moving `bss_ai` to match (still under the BASIC ROM).
 * Do not place code, strings or BSS at `$8400–$87E7` (old screen) or `$CC00–
   $CFFF` (new screen/sprite pointers).
 * VIC memory constants live in `src/c64/gfx.c` (`GFX_SCREEN`, `GFX_BITMAP`,

@@ -373,7 +373,7 @@ static void draw_logo(void)
                 fg = (cy == 0) ? COL_WHITE : (cy == 3 ? COL_ORANGE : COL_YELLOW);
             }
             logo_cell(cx, cy, pat);
-            gfx_cell((uint8_t)(6 + cx), (uint8_t)(1 + cy), pat, fg, COL_BLUE);
+            gfx_cell((uint8_t)(6 + cx), (uint8_t)(2 + cy), pat, fg, COL_BLUE);
         }
     }
 }
@@ -489,7 +489,7 @@ static void title_draw_backdrop(void)
     }
 
     draw_logo();
-    gfx_text_center(5, "CZECH RUMMY - THE LOST DISKETTE", COL_CYAN, COL_BLUE);
+    gfx_text_center(6, "CZECH RUMMY - THE LOST DISKETTE", COL_CYAN, COL_BLUE);
 
     /* fan of five big cards */
     for (c = 0; c < 5; c++) {
@@ -499,7 +499,7 @@ static void title_draw_backdrop(void)
             cd.id = suit_rank_code(fan_suit[c], fan_rank[c]);
             cd.rep = NO_REP;
         }
-        card_draw_full_scaled((uint8_t)(2 + c * 7), (uint8_t)(7 + dys[c]), &cd, 2);
+        card_draw_full_scaled((uint8_t)(2 + c * 7), (uint8_t)(7 + dys[c]), &cd);
     }
 
     t_msg[0] = 0;
@@ -1613,9 +1613,17 @@ static void game_handle_input(void)
     case ZONE_HAND:
         clamp_hand_focus();
         if (input_event(IN_LEFT)) {
-            if (g_handFocus > 0) { g_handFocus--; sfx_play(SFX_SELECT); g_dirty |= DIRTY_HAND | DIRTY_STATUS; }
+            if (game.pCount > 0) {
+                if (g_handFocus > 0) g_handFocus--; else g_handFocus = (int8_t)(game.pCount - 1);
+                sfx_play(SFX_SELECT);
+                g_dirty |= DIRTY_HAND | DIRTY_STATUS;
+            }
         } else if (input_event(IN_RIGHT)) {
-            if (g_handFocus + 1 < (int8_t)game.pCount) { g_handFocus++; sfx_play(SFX_SELECT); g_dirty |= DIRTY_HAND | DIRTY_STATUS; }
+            if (game.pCount > 0) {
+                if (g_handFocus + 1 < (int8_t)game.pCount) g_handFocus++; else g_handFocus = 0;
+                sfx_play(SFX_SELECT);
+                g_dirty |= DIRTY_HAND | DIRTY_STATUS;
+            }
         } else if (input_event(IN_FIRE)) {
             toggle_hand_card();
         } else if (input_event(IN_UP)) {
