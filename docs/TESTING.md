@@ -162,6 +162,12 @@ before the tests above were added:
 * `tests/vice/run_scenarios.sh test` (also `make vice-test`) builds and runs
   the scenarios, crops screenshots with `sips` when available, checks that
   every expected screen is non-blank, and checks the D64 images with `c1541`.
+* Automated VICE runs go through `tests/vice/x64sc_bg.sh` so the emulator
+  never steals focus. On macOS it wraps `x64sc` in a background-only app
+  bundle (`LSBackgroundOnly`) and launches it with `open -g -n -W`; on Linux
+  it runs `x64sc` under `xvfb-run` when available. (`-minimized` is not used:
+  a minimised VICE window stops rendering and `-exitscreenshot` is blank.)
+  `make run` / `./zoliky64.sh` still opens interactive VICE normally.
 
 **Important VICE detail:** a blank D64 is always attached (`-8 boot.d64`).
 Without drive 8 the KERNAL boot probe waits for an IEC device timeout

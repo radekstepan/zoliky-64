@@ -14,6 +14,9 @@ cd "$ROOT" || exit 2
 MODE=${1:-test}
 X64SC=${X64SC:-x64sc}
 C1541=${C1541:-c1541}
+# Run VICE in the background (background-only app bundle on macOS, xvfb-run
+# on Linux when available) so test runs never pop a window over the desktop.
+VICE_RUN="$ROOT/tests/vice/x64sc_bg.sh"
 VICE="$ROOT/build/vice"
 SHOTS="$ROOT/build/shots"
 mkdir -p "$VICE" "$SHOTS"
@@ -42,7 +45,7 @@ run_shot() {
     shift 3
     local tries=0
     while :; do
-        "$X64SC" "$@" -warp -limitcycles "$cycles" -exitscreenshot "$raw" >/dev/null 2>&1
+        "$VICE_RUN" "$@" -warp -limitcycles "$cycles" -exitscreenshot "$raw" >/dev/null 2>&1
         crop "$raw" "$out"
         if [ "$(wc -c < "$out" | tr -d ' ')" -ge 10000 ] || [ "$tries" -ge 2 ]; then break; fi
         tries=$((tries + 1))

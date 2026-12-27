@@ -192,6 +192,7 @@ tests/
   vice/script_main.c     scripted test binary (real sources + input injection)
   vice/build_script.sh   builds a scripted test PRG with a chosen scenario
   vice/run_shot.sh       one VICE screenshot run
+  vice/x64sc_bg.sh       background VICE launcher (no foreground window)
   vice/run_scenarios.sh  full scripted VICE suite + screenshot collection
 tools/
   art/                   Python font/asset generator and mock-up renderers

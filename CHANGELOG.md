@@ -4,6 +4,20 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.10 — 2026-12-27
+
+### Patch changes
+
+- Run automated VICE tests in the background so they do not pop a window in
+  front of the desktop: add `tests/vice/x64sc_bg.sh`, which wraps `x64sc` in
+  a background-only app bundle (`LSBackgroundOnly`) and launches it with
+  `open -g -n -W` on macOS, and uses `xvfb-run` on Linux when available.
+  `run_scenarios.sh`, `run_shot.sh`, `make vice-test` and `make shots` go
+  through it; `run_shot.sh` also resolves relative PRG/screenshot paths
+  because the background app starts outside the caller's working directory.
+  `make run` and `./zoliky64.sh` still launch interactive VICE normally.
+  Changeset: [`0011-background-vice-tests.md`](.changeset/0011-background-vice-tests.md)
+
 ## 0.1.9 — 2026-12-27
 
 ### Patch changes

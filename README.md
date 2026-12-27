@@ -116,6 +116,8 @@ make d64        # create build/zoliky64.d64 (needs VICE's c1541)
 make test       # 41 host tests + differential rules (1,500) and AI (401) tests
 make vice-test  # scripted VICE integration tests (x64sc + c1541, ~6 min)
 make shots      # generate build/shots/*.png screenshots
+# vice-test/shots launch VICE in the background (background-only app on macOS,
+# xvfb-run on Linux) and never take focus from the desktop
 make assets     # regenerate src/c64/assets_data.c from tools/art/gen_assets.py
 make clean
 ```
