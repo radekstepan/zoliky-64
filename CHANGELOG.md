@@ -4,6 +4,36 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.9 — 2026-12-27
+
+### Patch changes
+
+- Add 1px top/bottom padding to the action-bar buttons (`DRAW`, `TAKE PILE`,
+  `MELD`, `DISCARD`, etc.) and the status row (including `JOLLY HAND READY!`)
+  by rendering their labels with the compact 6px-high `GFX_TEXT_C6` glyph.
+  Normal and highlighted labels in the pause, settings, title and round-over
+  menus use the same padded glyph so selected yellow bars get 1px top padding
+  and baselines stay aligned.
+- Fix the pause-menu resume bug: entering the pause menu now records
+  `SCR_GAME` as its return target and returning from Settings/Help restores
+  that target. Previously `return_scr` was overwritten with `SCR_MENU` by
+  Settings, so `RESUME` redrew the pause menu instead of returning to the
+  game (and direct pause/resume could fall through to the title).
+- Drive sound and music from a VIC raster IRQ at line 250 instead of the main
+  loop: `sound_frame()` now runs once per PAL frame even while menus redraw or
+  the main loop blocks in KERNAL disk I/O (settings saves, game save/load),
+  so the music no longer lags when changing table colour in the pause menu.
+  The IRQ has a RAM-vector handler for `$35` mode and a KERNAL `$0314`
+  handler for `$36` I/O mode; CIA1 timer IRQs are disabled and sound state
+  mutations use short `SEI`/`CLI` critical sections. `kernal_leave()` now
+  leaves interrupts enabled.
+- Reduce the production soft stack reserve from 1,024 B to 768 B (static
+  compiler frames 371 B, dynamic stack depth ~28 B) to fit the IRQ code.
+  Memory map updated: PRG 37,489 B, code 35,676 B, data 1,684 B, BSS 490 B,
+  768 B stack, 166 B free in `main`. Add VICE scenarios `15_pause_resume`,
+  `16_pause_resume_direct` and `17_sound_irq_io` (24 checks).
+  Changeset: [`0010-padding-resume-music-irq.md`](.changeset/0010-padding-resume-music-irq.md)
+
 ## 0.1.8 — 2026-12-27
 
 ### Patch changes

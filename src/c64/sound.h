@@ -16,10 +16,10 @@ extern bool snd_sfx_on;
 extern bool snd_music_on;
 
 void sound_init(void);
+void sound_irq_init(void);
 void sound_frame(void);
 void sfx_play(uint8_t id);
 void music_start(void);
 void music_stop(void);
-void music_set_enabled(bool on);
 
 #endif

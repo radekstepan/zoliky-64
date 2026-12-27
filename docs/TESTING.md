@@ -8,7 +8,7 @@ binary:
 | Host unit/integration tests | `make test` (runs `build/host_tests`) | `src/game/` rules engine, turn actions, Joker hunt, Jolly Hand, CPU split turn, AI sanity, 120 random full games with full-state invariants |
 | Differential rules test | `make test` (runs `build/diff_rules tests/host/data/rules_cases.txt`) | C meld validation and organisation match the original zoliky-95 TypeScript engine on 1,500 exported melds |
 | Differential AI test | `make test` (runs `build/diff_ai tests/host/data/ai_cases.txt`) | C AI decisions match the original zoliky-95 TypeScript AI on 401 exported positions |
-| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, saves settings, writes high scores and saves/loads games from a D64 |
+| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including sound IRQ ticks during KERNAL I/O |
 
 `make shots` runs the same VICE scenarios and keeps named 640×400 screenshots
 in `build/shots/`.
@@ -166,14 +166,17 @@ before the tests above were added:
 **Important VICE detail:** a blank D64 is always attached (`-8 boot.d64`).
 Without drive 8 the KERNAL boot probe waits for an IEC device timeout
 (~130 M cycles in emulation) before the title appears; with the virtual drive
-attached the title is up within ~25 M cycles.
+attached the title is up within ~25 M cycles. VICE's `-exitscreenshot`
+occasionally captures a blank frame (`~6 KB` PNG); `run_shot()` retries the
+same run up to three times, and the D64 boot test rebuilds
+`build/zoliky64.d64` from the current PRG first so it never tests stale bytes.
 
 ### Scenarios in `make vice-test`
 
 | Scenario | Frames / hook | Checks |
 |---|---|---|
 | production PRG title | `build/zoliky64.prg`, 25 M cycles | boots to the title screen (non-blank) |
-| D64 image boot | `build/zoliky64.d64` via real IEC LOAD (emulated 1541, 250 M cycles) | the disk delivers `ZOLIKY64.PRG` and the game reaches the title screen |
+| D64 image boot | `build/zoliky64.d64` via real IEC LOAD (emulated 1541, 600 M cycles) | the disk delivers `ZOLIKY64.PRG` and the game reaches the title screen (screenshot must be the full ~29 KB title, not the 13 KB BASIC screen) |
 | `02_human_turn` | step 8, freeze 165 | new game → draw: hand, lifted focused card, action bar, status text |
 | `03_cpu_turn` | step 9, freeze 174 | CPU turn: "MILEK DRAWS A CARD" status message, card counts |
 | `04_help` | step 2, freeze 140 | pause → HOW TO PLAY page 1 |
@@ -184,11 +187,14 @@ attached the title is up within ~25 M cycles.
 | `12_meld_add` | step 13, freeze 168 | real inputs select 8♣ and add it to the table set of 8s – "CARD ADDED TO THE MELD", set now 4 cards |
 | `13_meld_swap` | step 14, freeze 84 | opened position: real inputs select 6♥ and swap the joker out of the 5-joker-7♥ run – run becomes 5-6-7♥, joker enters hand, "JOKER SWAPPED - MELD IT THIS TURN!" |
 | `14_hand_wrap` | step 15, freeze 130 | new game starts on card 0; Left wraps the hand focus to the last card (arrow over the rightmost card) |
+| `15_pause_resume` | step 16, freeze 260 (`-DVICE_HOOKS`), own D64 | pause → SETTINGS → toggle TABLE → BACK → RESUME returns to the game (hook checks `SCR_GAME`) with the blue felt; `ZOLIKY.CFG` exists and its first 7 bytes are `5a 36 01 01 01 01 01` (magic, version, NORMAL, SFX on, music on, table blue) |
+| `16_pause_resume_direct` | step 17, freeze 160 (`-DVICE_HOOKS`) | direct pause → RESUME returns to the game screen (not the title); hook checks `SCR_GAME` |
+| `17_sound_irq_io` | step 18, freeze 60 (`-DVICE_HOOKS`), own D64 | `storage_save_settings()` KERNAL write runs while the raster sound IRQ increments a tick counter; fails (blank screen) if the IRQ did not tick during the blocking I/O |
 | `06_settings` | step 3, freeze 140, own D64 | settings toggled in the UI; `ZOLIKY.CFG` exists on the D64 and its first 7 bytes are `5a 36 01 01 01 00 01` (magic, version, NORMAL, SFX on, music off, table blue, no HOF yet) |
 | `07_round_over` | step 11, freeze 140 (`-DVICE_HOOKS`), own D64 | round-over win screen drawn, high score inserted, `ZOLIKY.CFG` written to the D64 |
 | `08_saved_game` | step 4, freeze 600, own D64 | play, SAVE GAME, quit to title, CONTINUE: `ZOLIKY.SAV` exists on the D64 and the reloaded game screen is shown |
 
-Latest run: 19 checks, 0 failures (the dump/screenshot outputs are in
+Latest run: 24 checks, 0 failures (the dump/screenshot outputs are in
 `build/vice/`; `make shots` copies the curated screenshots to
 `build/shots/`).
 
@@ -221,8 +227,9 @@ menu, save, quit, continue and load paths.
   path is verified in VICE and through the input diagnostic screen, and the
   controller findings are documented in
   [CONTROLLER_COMPATIBILITY.md](CONTROLLER_COMPATIBILITY.md).
-* Audio quality is verified only by code review and register-level sanity
-  (no listening test); SID output is not analysed automatically.
+* Audio quality is verified only by code review, register-level sanity and
+  the `17_sound_irq_io` tick check (no listening test); SID output is not
+  analysed automatically.
 * Long multi-game stability beyond the 400 M-cycle autoplay runs, the
   120-game host simulation and the one-off differential audit above is not
   fuzzed in `make test`.

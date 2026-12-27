@@ -11,7 +11,7 @@ Ultimate-specific register or undocumented API is used.
 ### 1.1 Oscar64 suitability
 
 Oscar64 v1.32.273 compiles the complete game (≈ 37 KB of code + read-only
-data + BSS) as a single 36.7 KB `.PRG` that loads at `$0801` and starts with a
+data + BSS) as a single 36.6 KB `.PRG` that loads at `$0801` and starts with a
 BASIC stub. It provides everything the project needs: C99 without an OS,
 inline assembler (`sei`/`cli`), memory-mapped `vic`/`sid`/`cia` structs,
 KERNAL file helpers (`c64/kernalio.h`), explicit region/section placement
@@ -28,7 +28,7 @@ outliner):
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (50 bytes after the spacing polish).
+  head-room now free in `main` (166 bytes after the sound-IRQ layout).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -63,8 +63,11 @@ cell.** Reasons:
   and the game top row, banner and `STOCK` `PILE` `MELDS` headers use
   `gfx_text_off()`: a compact 6px-high glyph (`GFX_TEXT_C6`) leaves 1px of
   padding above and below inside the cell, so headers clear the cards below
-  and the yellow banner has breathing room; `GFX_TEXT_R1` adds 1px left
-  padding to the table headers.
+  and the yellow banner has breathing room; the action-bar buttons, status
+  row (including `JOLLY HAND READY!`) and normal/highlighted labels in the
+  pause, settings, title and round-over menus use the same compact glyph so
+  they get 1px top/bottom padding inside their cells/buttons; `GFX_TEXT_R1`
+  adds 1px left padding to the table headers.
 * Hardware sprites are used only for the **selection/cursor arrow** above the
   focused hand card (sprite 0, 24×21, yellow); the sprite pattern lives in the
   unused tail of the bitmap block. All other indicators are in-bitmap
@@ -82,7 +85,7 @@ Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
 at `$CC00`, game state at `$C000–$C621`, AI working memory (7.3 KB) in the
 RAM under the BASIC ROM (`$A000–$BC67`), and the program itself in
-`$0880–$9FFF` (code 35 536 B, data 1 684 B, BSS 490 B, 1 KB soft stack, 50 B
+`$0880–$9FFF` (code 35 676 B, data 1 684 B, BSS 490 B, 768 B soft stack, 166 B
 free). An earlier layout (bitmap at `$A000`, matrix at `$8400`) overlapped
 the colour matrix with code/rodata and was discarded.
 
@@ -132,8 +135,9 @@ AI bitmasks (13-bit hand masks) cheap on a 1 MHz 6502.
 ### 1.7 Performance constraints
 
 * One PAL frame is 19 656 cycles. `gfx_wait_frame()` synchronises to raster
-  line 0; the main loop runs `input_poll → script/test hook → sound_frame →
-  ui_frame` once per frame.
+  line 0; the main loop runs `input_poll → script/test hook → ui_frame` once
+  per frame, while a VIC raster IRQ at line 250 calls `sound_frame()` once
+  per PAL frame independently of how long `ui_frame` takes.
 * Drawing is byte-per-cell and only dirty regions are repainted; transitions
   (title, full table redraw) take at most a frame or two. There is no
   measurable flicker in captured VICE frames.
@@ -144,7 +148,10 @@ AI bitmasks (13-bit hand masks) cheap on a 1 MHz 6502.
   with 10–42 frame pauses) so the human can follow what happened and the
   machine never appears frozen.
 * Sound effects run on SID voice 3, music on voices 1–2 (`sound_frame` adds
-  envelopes/slides in software), a few hundred cycles per frame.
+  envelopes/slides in software), a few hundred cycles per frame. Because the
+  raster IRQ drives it, the music tempo stays locked to 50 Hz even while a
+  full-screen menu redraw is in progress or the main loop is blocked in a
+  KERNAL disk save/load (which can take ~125 frames on an emulated 1541).
 
 ### 1.8 Development and testing workflow
 
@@ -207,16 +214,22 @@ layer has no game-rule logic beyond presentation and input mapping.
 ### 3.1 Boot sequence (`main.c`)
 
 1. `enter_kernal_ram_mode()`: `SEI`, `$01 = $35` (RAM under both ROMs visible
-   + I/O), install `$FFFA–$FFFF` vectors pointing at a single `RTI` byte.
+   + I/O), install the NMI/RESET vectors `$FFFA–$FFFD` pointing at a single
+   `RTI` byte.
 2. `gfx_init()`: VIC bank 3, `$D018 = $38`, `$D011 = $3B`, `$D016 = $08`,
    border/background black, clear bitmap and colour matrix, set sprite
    pointers, load the arrow sprite.
-3. Seed RNG from SID noise, raster and CIA timer B; `rng_seed()`.
-4. `storage_defaults()`; `storage_load_settings()` (KERNAL call, returns to
+3. `sound_irq_init()`: install the RAM IRQ vector `$FFFE/$FFFF`
+   (`music_irq_hw`) and the KERNAL-mode `$0314/$0315` vector
+   (`music_irq_kernal`), disable CIA1 timer IRQs, enable the VIC raster IRQ
+   at line 250 and `CLI`. `sound_frame()` now runs once per PAL frame in the
+   IRQ; before `sound_init()` its state is zeroed so the tick is a no-op.
+4. Seed RNG from SID noise, raster and CIA timer B; `rng_seed()`.
+5. `storage_defaults()`; `storage_load_settings()` (KERNAL call, returns to
    `$35`); apply sound flags.
-5. `sound_init()`, `input_init()`, `storage_probe_save()`.
-6. `ui_init()`: apply settings, start music, draw title.
-7. Main loop: `gfx_wait_frame(); input_poll(); sound_frame(); ui_frame();`.
+6. `sound_init()` (critical section), `input_init()`, `storage_probe_save()`.
+7. `ui_init()`: apply settings, start music, draw title.
+8. Main loop: `gfx_wait_frame(); input_poll(); ui_frame();`.
 
 ### 3.2 UI state machine (`ui.c`)
 
@@ -225,7 +238,10 @@ Screens: `SCR_TITLE`, `SCR_GAME`, `SCR_HELP`, `SCR_MENU` (pause),
 `*_frame()`. Each `ui_enter_*()` switches screen, hides sprites where
 irrelevant, draws the static screen and calls `input_flush()`. Overlays
 (help, pause, settings) remember a return screen and redraw what they covered
-when left (`ui_leave_overlay()`).
+when left (`ui_leave_overlay()`). Entering the pause menu always records
+`SCR_GAME` as its return target, and returning from the help/settings
+sub-screens restores that target too, so `RESUME` always goes back to the
+game.
 
 ### 3.3 Title screen
 
@@ -233,6 +249,8 @@ Logo rows 2–5, tagline row 6, then one blank row and a fan of five 8×8-cell
 pixel-doubled cards (rows 8–15, outer cards lowered one row) with one blank
 row above the menu. The two-column menu occupies rows 18–21, leaving row 22
 blank below `HIGH SCORES`, and the hint line sits on row 23 above the frame.
+Menu labels (highlighted and normal) use the compact padded glyph; highlight
+bars get 1px top/bottom text padding.
 
 ### 3.4 Game screen
 
@@ -247,11 +265,14 @@ Layout constants at the top of `ui.c` mirror the reference mock-up:
   with paging `1/2` when needed, `N MELDS`, felt pattern green or blue);
 * row 16: action bar (`DRAW`, `TAKE PILE`, `JOLLY`, `MELD`, `DISCARD`,
   `UNDO`, `SORT`, `MENU`), enabled actions blue/white, focused action
-  highlighted yellow, disabled grey; CPU turn only shows `MENU`;
+  highlighted yellow, disabled grey; CPU turn only shows `MENU`; labels use
+  the compact padded glyph so text has 1px top/bottom padding inside each
+  button;
 * row 17: status line – either the transient message (`g_msg`, `g_msgTimer`)
   or a context help text from `status_default()` (stock/pile/meld focus,
   round 1–2 notice, jolly ready, opening progress `n/36 PTS`, selection
-  hints, …);
+  hints, …), also using the compact padded glyph so `JOLLY HAND READY!` and
+  other messages have 1px top padding;
 * rows 18–24: hand of 3×5-cell cards, pitch 2 columns, focused/selected
   cards lifted one row and highlighted; sprite 0 arrow above the focused
   card; zone focus (hand / actions / table) shown by the orange focus frames
@@ -304,10 +325,25 @@ in Settings; both persist in `ZOLIKY.CFG`. `music_stop()` silences the music
 voices on the round-over screen; `music_start()` restarts it on returning to
 the title/game.
 
+`music_irq_tick()` (compiled as an Oscar64 `__interrupt` function so its
+zero-page temporaries are preserved) calls `sound_frame()` from the 50 Hz
+VIC raster IRQ at line 250. Two small assembly wrappers enter it:
+`music_irq_hw` (RAM vector at `$FFFE`, used in `$35` mode; saves A/X/Y, clears
+`$D019` bit 0 and ends in `RTI`) and `music_irq_kernal` (`$0314` target while
+the KERNAL ROM is visible in `$36` mode; clears `$D019`, calls the tick and
+jumps to `$EA81` to restore the KERNAL-saved registers and `RTI`). CIA1
+timer IRQs are disabled so this is the only IRQ source. Public sound state
+mutators (`sfx_play`, `music_start`, `music_stop`, `sound_init`) wrap their
+updates in short `SEI`/`CLI` critical sections. This keeps the music tempo
+locked to 50 Hz while menus redraw or the main loop blocks in KERNAL disk
+I/O; `storage.c` leaves interrupts enabled across `kernal_leave()`.
+
 ### 3.7 Storage (`storage.c`)
 
 KERNAL only: `@0:ZOLIKY.CFG,P,W/R` and `@0:ZOLIKY.SAV,P,W/R` on drive 8 via
-`krnio_open/read/write/close`, wrapped in `kernal_enter()`/`kernal_leave()`.
+`krnio_open/read/write/close`, wrapped in `kernal_enter()` (`$01=$36`, `CLI`)
+and `kernal_leave()` (`$01=$35`; interrupts stay enabled so the raster sound
+IRQ keeps running through the transfer via the `$0314` KERNAL-mode handler).
 Both files begin with a magic/version header; the save adds length and a
 rotating 16-bit checksum over the `GameState` bytes. Loads of the save are
 staged in the AI scratch area and copied into `game` only after validation.

@@ -14,14 +14,14 @@ memory.
 |---|---|---|---|
 | `$0000–$00FF` | 256 B | Zero page: Oscar64 runtime pointers, KERNAL | always RAM |
 | `$0100–$01FF` | 256 B | Hardware stack (6502 SP) | always RAM |
-| `$0200–$03FF` | 512 B | KERNAL/DOS buffers (used during file I/O) | always RAM |
+| `$0200–$03FF` | 512 B | KERNAL/DOS buffers (used during file I/O); `$0314/$0315` hold the KERNAL-mode IRQ vector (`music_irq_kernal`) | always RAM |
 | `$0400–$07E7` | 1000 B | Unused (the VIC does not use the text screen) | always RAM, free |
 | `$0801–$0853` | 83 B | BASIC `SYS` stub + Oscar64 startup code | always RAM |
-| `$0880–$934F` | 35 536 B | `code` – engine, AI, UI, renderer, sound, storage, font/asset data inlined by the compiler | always RAM |
-| `$9350–$99E3` | 1 684 B | `data` – read-only tables and all strings | always RAM |
-| `$99E4–$9BCD` | 490 B | `bss` – small globals (input, sound, cfg, UI flags) – zeroed by startup | always RAM |
-| `$9BCE–$9BFF` | 50 B | Free (head-room for code/data growth) | always RAM |
-| `$9C00–$9FFF` | 1 024 B | Soft stack: `SSTACK` at `$9FFD`, grows down to `$9C00`; `heap` size is 0 | always RAM |
+| `$0880–$93DB` | 35 676 B | `code` – engine, AI, UI, renderer, sound, storage, font/asset data inlined by the compiler | always RAM |
+| `$93DC–$9A6F` | 1 684 B | `data` – read-only tables and all strings | always RAM |
+| `$9A70–$9C59` | 490 B | `bss` – small globals (input, sound, cfg, UI flags) – zeroed by startup | always RAM |
+| `$9C5A–$9CFF` | 166 B | Free (head-room for code/data growth) | always RAM |
+| `$9D00–$9FFF` | 768 B | Soft stack region (`#pragma stacksize(768)`): runtime stack `$9D00–$9E8D` (SP starts at `$9E8B`) plus compiler static frames `$9E8D–$9FFF`; `heap` size is 0 | always RAM |
 | `$A000–$BC67` | 7 272 B | `bss_ai` – CPU AI working memory (`ai_ram`: candidate tables, seen bitmap, DP memo, discard stats) | RAM under BASIC ROM (`$01=$35` or `$36`) |
 | `$BC68–$BFFF` | ~920 B | Free | RAM under BASIC ROM |
 | `$C000–$C621` | 1 569 B | `bss_high` – game state (`game` 1173 B), `sbufA`, meld layout arrays, engine/rules scratch | always RAM |
@@ -32,11 +32,13 @@ memory.
 | `$E000–$FF3F` | 8 000 B | VIC hires bitmap (320×200, 1 bpp, cell-major) | RAM under KERNAL ROM (`$01=$35` only) |
 | `$FF40–$FF7F` | 64 B | Sprite 0 pattern (arrow above the focused hand card) | RAM under KERNAL ROM |
 | `$FF80–$FFF9` | 122 B | Unused tail of the bitmap block | RAM under KERNAL ROM |
-| `$FFFA–$FFFF` | 6 B | CPU NMI/RESET/IRQ vectors, all pointing at `rti_opcode` (`RTI`) | RAM under KERNAL ROM |
+| `$FFFA–$FFFF` | 6 B | CPU vectors: NMI/RESET (`$FFFA–$FFFD`) point at `rti_opcode` (`RTI`); RAM IRQ vector `$FFFE–$FFFF` points at `music_irq_hw` (used while `$01=$35`; in `$36` KERNAL mode the ROM vector runs and calls `$0314` = `music_irq_kernal`) | RAM under KERNAL ROM |
 
-Counted total: `code+data+bss` = 37 710 B plus the 1 024 B soft stack =
-38 734 B in the main region (50 B free before the stack), AI working memory
-7 272 B, VIC data 9 064 B, I/O 4 096 B.
+Counted total: `code+data+bss` = 37 850 B plus the 768 B soft stack =
+38 618 B in the main region (166 B free before the stack), AI working memory
+7 272 B, VIC data 9 064 B, I/O 4 096 B. The compiler static stack frames
+occupy `$9E8D–$9FFF` (371 B); the runtime stack only needs ~28 B of its 397 B
+dynamic area (`main` 6 B + `dp_solve` 22 B), leaving a wide safety margin.
 
 Sections are produced by Oscar64 and can be inspected in `build/zoliky64.map`
 (rebuilt by `make`).
@@ -82,8 +84,8 @@ The present layout moves all VIC memory to addresses the linker never uses:
    both LORAM and HIRAM are 1. The human UI, renderer and storage code never
    need it.
 5. **Program in `$0880–$9FFF`** – 38.8 KB contiguous for code, read-only data,
-   small BSS and a 1 KB soft stack. Heap size is 0 (`#pragma heapsize(0)`),
-   there is no `malloc` anywhere.
+   small BSS and a 768 B soft stack (`#pragma stacksize(768)`). Heap size is 0
+   (`#pragma heapsize(0)`), there is no `malloc` anywhere.
 
 ## CPU banking (`$01`)
 
@@ -94,12 +96,21 @@ The present layout moves all VIC memory to addresses the linker never uses:
 | `$34` | `$34` | RAM | RAM (I/O hidden!) | RAM | never used: I/O stays visible only when CHAREN=1 and at least one of LORAM/HIRAM is 1 |
 
 * `main()` calls `enter_kernal_ram_mode()` first: `SEI`, `$01 = $35`, then
-  writes the RAM vectors at `$FFFA–$FFFF` to point at a single `RTI` opcode
-  (`rti_opcode`). With HIRAM=0 the 6510 fetches vectors from RAM; IRQs are
-  masked and a RESTORE-key NMI just returns.
+  writes the NMI/RESET vectors at `$FFFA–$FFFD` to point at a single `RTI`
+  opcode (`rti_opcode`). With HIRAM=0 the 6510 fetches vectors from RAM; a
+  RESTORE-key NMI just returns.
+* After `gfx_init()` the boot sequence calls `sound_irq_init()`. It installs
+  the RAM IRQ vector at `$FFFE–$FFFF` (`music_irq_hw`), installs the
+  KERNAL-mode `$0314/$0315` vector (`music_irq_kernal`), disables CIA1 timer
+  IRQs (`cia1.icr = 0x7F`), enables the VIC raster IRQ at line 250
+  (`$D012 = 250`, `$D01A = 1`) and runs `CLI`. From then on `sound_frame()`
+  runs once per PAL frame from the raster IRQ, independent of the main loop.
 * `storage.c` wraps every KERNAL call with `kernal_enter()` (`$01 = $36`,
-  `CLI`) and `kernal_leave()` (`SEI`, `$01 = $35`). KERNAL IRQs are enabled
-  only inside those short windows.
+  `CLI`) and `kernal_leave()` (`$01 = $35`, interrupts stay enabled). During
+  the `$36` window the KERNAL ROM IRQ vector runs and jumps through `$0314`
+  to `music_irq_kernal`, which acknowledges the VIC raster IRQ, calls the
+  sound tick and returns through the KERNAL's `$EA81` register restore/RTI.
+  In `$35` mode the RAM vector goes directly to `music_irq_hw`.
 * The AI runs in `$35` where `$A000–$BFFF` is already RAM, so no extra
   switching is needed. (An earlier draft switched to `$36` around
   `ai_cpu_move()`; it was unnecessary and has been removed.)
@@ -114,7 +125,7 @@ declares the regions:
 
 ```c
 #pragma heapsize(0)
-#pragma stacksize(1024)
+#pragma stacksize(768)
 
 #pragma region( main, 0x0880, 0xa000, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
@@ -123,6 +134,9 @@ declares the regions:
 #pragma region( bss_ai, 0xA000, 0xC000, , , {bss_ai} )
 ```
 
+* `tests/vice/script_main.c` uses the same region layout with test-only
+  headroom and a 1 024 B stack for the scripted VICE scenarios; the shipped
+  `src/main.c` uses `stacksize(768)`.
 * `bss_ai` is used by `src/game/ai.c` (`ai_ram`, 7 272 bytes).
 * `bss_high` is used by `src/c64/ui.c` (`game`, `sbufA`, `meld_posX`,
   `meld_bandOf`), `src/game/engine.c` (`e_sel`, `e_cand`, `e_move`) and
@@ -141,7 +155,8 @@ declares the regions:
 |---|---|---|
 | Initial working build (`-O2 -Oo`) | did not fit | `-O2` inlining made code too large |
 | `-Os -Oo`, bitmap at `$A000`, matrix at `$8400` | ~38 400 B main + 3 072 `bss_ram` + 5 770 `bss_kernal` | Bug: colour matrix `$8400–$87E7` overlapped code/data |
-| Final layout (`-Os -Oo`, heap 0) | 37 710 B `code+data+bss` (+ 1 024 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 50 B free before the stack in `main` (PRG 37 349 B), no overlap |
+| 0.1.7–0.1.8 (`-Os -Oo`, heap 0) | 37 710 B `code+data+bss` (+ 1 024 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 50 B free before the stack in `main` (PRG 37 349 B), no overlap |
+| 0.1.9 raster-IRQ sound (768 B stack) | 37 850 B `code+data+bss` (+ 768 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 166 B free before the stack in `main` (PRG 37 489 B), no overlap |
 
 `-Os -Oo` (size optimisation + outliner) is required; `-O2` / `-O2 -Oo`
 either overflow the region or trigger a compiler assertion in Oscar64
@@ -162,8 +177,9 @@ a failed load never corrupts the current game.
 ## Memory-map maintenance checklist
 
 * After changing code or data, run `make` and check `build/zoliky64.map`:
-  `bss` must stay below `$9C00` (stack start), `bss_high` below `$CC00`,
-  `bss_ai` below `$C000`, and no section may cross `$CC00` or `$E000`.
+  `bss` must stay below `$9D00` (production stack start; 166 B head-room
+  before it after 0.1.9), `bss_high` below `$CC00`, `bss_ai` below `$C000`,
+  and no section may cross `$CC00` or `$E000`.
 * The scripted test builds add test-only code and borrow headroom from the
   start of the AI region: `tests/vice/script_main.c` extends the main region
   to `$A100` for plain scenarios and to `$A300` with `VICE_HOOKS` defined,

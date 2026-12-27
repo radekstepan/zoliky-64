@@ -52,6 +52,8 @@ extern void input_inject(uint16_t ev);
 #ifdef VICE_HOOKS
 extern void ui_hook_game_over(uint8_t won, int8_t score);
 extern void ui_hook_meld_demo(uint8_t opened);
+extern uint8_t ui_hook_screen(void);
+extern uint16_t sound_hook_get_ticks(void);
 #endif
 
 static uint8_t rti_opcode = 0x40;
@@ -161,6 +163,57 @@ static void script(uint16_t f)
     if (f == 40) input_inject(EV(IN_FIRE));
     else if (f == 120) input_inject(EV(IN_LEFT));
     return;
+#elif SCRIPT_STEP == 16
+    /* pause -> SETTINGS -> toggle TABLE -> BACK -> RESUME must return to the
+     * game (blue table; requires -DVICE_HOOKS). The table toggle writes
+     * ZOLIKY.CFG while the sound IRQ keeps running during KERNAL I/O. */
+    switch (f) {
+    case 40:  input_inject(EV(IN_FIRE)); break;   /* NEW GAME */
+    case 120: input_inject(EV(IN_MENU)); break;   /* pause menu */
+    case 130: case 136: case 142: case 148:
+              input_inject(EV(IN_DOWN)); break;   /* focus SETTINGS */
+    case 154: input_inject(EV(IN_FIRE)); break;   /* enter SETTINGS */
+    case 164: case 170:
+              input_inject(EV(IN_DOWN)); break;   /* focus TABLE */
+    case 176: input_inject(EV(IN_FIRE)); break;   /* toggle TABLE -> BLUE */
+    case 190: input_inject(EV(IN_DOWN)); break;   /* focus BACK */
+    case 196: input_inject(EV(IN_FIRE)); break;   /* back to pause menu */
+    case 210: case 216: case 222: case 228:
+              input_inject(EV(IN_UP)); break;     /* focus RESUME */
+    case 234: input_inject(EV(IN_FIRE)); break;   /* resume -> game */
+    case 245:
+        if (ui_hook_screen() != SCR_GAME) {
+            gfx_clear(COL_BLACK);
+            for (;;) gfx_wait_frame();
+        }
+        break;
+    default: break;
+    }
+    return;
+#elif SCRIPT_STEP == 17
+    /* direct pause -> RESUME must return to the game, not the title */
+    if (f == 40) input_inject(EV(IN_FIRE));
+    else if (f == 120) input_inject(EV(IN_MENU));
+    else if (f == 132) input_inject(EV(IN_FIRE)); /* RESUME */
+    else if (f == 145) {
+        if (ui_hook_screen() != SCR_GAME) {
+            gfx_clear(COL_BLACK);
+            for (;;) gfx_wait_frame();
+        }
+    }
+    return;
+#elif SCRIPT_STEP == 18
+    /* sound raster IRQ must keep ticking while KERNAL disk I/O blocks the
+     * main loop: save settings, check the IRQ tick counter advanced. */
+    if (f == 40) {
+        uint16_t before = sound_hook_get_ticks();
+        storage_save_settings();
+        if (sound_hook_get_ticks() == before) {
+            gfx_clear(COL_BLACK);
+            for (;;) gfx_wait_frame();
+        }
+    }
+    return;
 #elif SCRIPT_STEP == 10
     /* slow, well-aligned autoplay: one full human turn every 200 frames, always
      * drawing from the stock and discarding the drawn card, so the CPU turn
@@ -268,6 +321,7 @@ int main(void)
 
     enter_kernal_ram_mode();
     gfx_init();
+    sound_irq_init();
     seed = rng_mix((uint16_t)((sid.random << 8) | vic.raster),
                    (uint16_t)(cia1.tb ^ (uint16_t)(cia1.todt << 8)));
     rng_seed(seed);
@@ -286,7 +340,6 @@ int main(void)
         gfx_wait_frame();
         input_poll();
         script(f++);
-        sound_frame();
         ui_frame();
 #if SCRIPT_FREEZE > 0
         /* stop the world right after the target frame has been fully drawn, so a

@@ -450,10 +450,10 @@ static void title_draw_menu(void)
             if (c == t_col && r == t_row) {
                 for (k = 0; k < 16; k++) gfx_cell_zero((uint8_t)(x0 + k), (uint8_t)(18 + r), COL_BLACK, COL_YELLOW);
                 gfx_cell(x0, (uint8_t)(18 + r), font_glyphs[63 + CH_RARR], COL_BLACK, COL_YELLOW);
-                gfx_text((uint8_t)(x0 + 2), (uint8_t)(18 + r), label, COL_BLACK, COL_YELLOW);
+                gfx_text_off((uint8_t)(x0 + 2), (uint8_t)(18 + r), label, COL_BLACK, COL_YELLOW, GFX_TEXT_C6);
             } else {
                 uint8_t col = (c == 0 && r == 0) ? COL_WHITE : COL_CYAN;
-                gfx_text((uint8_t)(x0 + 2), (uint8_t)(18 + r), label, col, COL_BLUE);
+                gfx_text_off((uint8_t)(x0 + 2), (uint8_t)(18 + r), label, col, COL_BLUE, GFX_TEXT_C6);
             }
         }
     }
@@ -875,12 +875,12 @@ static void draw_action_bar(void)
         if (g_zone == ZONE_ACTIONS && i == g_actionFocus) {
             for (k = 0; k < len; k++) gfx_cell_zero((uint8_t)(col + k), ACT_ROW, COL_BLACK, COL_YELLOW);
             gfx_cell_zero(col, ACT_ROW, COL_BLACK, COL_YELLOW);
-            gfx_text((uint8_t)(col + 1), ACT_ROW, lab, COL_BLACK, COL_YELLOW);
+            gfx_text_off((uint8_t)(col + 1), ACT_ROW, lab, COL_BLACK, COL_YELLOW, GFX_TEXT_C6);
         } else {
             uint8_t bg = g_actEn[i] ? COL_BLUE : COL_DKGREY;
             uint8_t fg = g_actEn[i] ? COL_WHITE : COL_GREY;
             gfx_bar(col, ACT_ROW, len, 1, fg, bg);
-            gfx_text((uint8_t)(col + 1), ACT_ROW, lab, fg, bg);
+            gfx_text_off((uint8_t)(col + 1), ACT_ROW, lab, fg, bg, GFX_TEXT_C6);
         }
         col = (uint8_t)(col + len + 1);
     }
@@ -993,11 +993,11 @@ static void draw_status(void)
     uint8_t color = COL_LTGREEN;
     gfx_bar(0, STATUS_ROW, 40, 1, color, COL_BLACK);
     if (g_msgTimer > 0 && g_msg[0]) {
-        gfx_text_center(STATUS_ROW, g_msg, g_msgColor, COL_BLACK);
+        gfx_text_center_off(STATUS_ROW, g_msg, g_msgColor, COL_BLACK, GFX_TEXT_C6);
     } else {
         color = status_default();
         if (s_len() > 40) sbufA[40] = 0;
-        gfx_text_center(STATUS_ROW, sbufA, color, COL_BLACK);
+        gfx_text_center_off(STATUS_ROW, sbufA, color, COL_BLACK, GFX_TEXT_C6);
     }
 }
 
@@ -1853,9 +1853,9 @@ static void menu_draw(void)
             uint8_t k;
             for (k = 0; k < 22; k++) gfx_cell_zero((uint8_t)(9 + k), row, COL_BLACK, COL_YELLOW);
             gfx_cell(9, row, font_glyphs[63 + CH_RARR], COL_BLACK, COL_YELLOW);
-            gfx_text(11, row, menu_labels[i], COL_BLACK, COL_YELLOW);
+            gfx_text_off(11, row, menu_labels[i], COL_BLACK, COL_YELLOW, GFX_TEXT_C6);
         } else {
-            gfx_text(11, row, menu_labels[i], col, COL_BLUE);
+            gfx_text_off(11, row, menu_labels[i], col, COL_BLUE, GFX_TEXT_C6);
         }
     }
     /* message / hint row */
@@ -1869,6 +1869,7 @@ static void menu_draw(void)
 static void ui_enter_menu(void)
 {
     screen = SCR_MENU;
+    return_scr = SCR_GAME;
     m_sel = 0;
     m_msg[0] = 0;
     m_msgColor = COL_YELLOW;
@@ -1954,6 +1955,7 @@ static void ui_leave_overlay(void)
 {
     if (return_scr == SCR_MENU) {
         screen = SCR_MENU;
+        return_scr = SCR_GAME;
         m_msg[0] = 0;
         menu_draw();
         input_flush();
@@ -1994,9 +1996,9 @@ static void settings_draw(void)
             uint8_t k;
             for (k = 0; k < 22; k++) gfx_cell_zero((uint8_t)(9 + k), row, COL_BLACK, COL_YELLOW);
             gfx_cell(9, row, font_glyphs[63 + CH_RARR], COL_BLACK, COL_YELLOW);
-            gfx_text(11, row, sbufA, COL_BLACK, COL_YELLOW);
+            gfx_text_off(11, row, sbufA, COL_BLACK, COL_YELLOW, GFX_TEXT_C6);
         } else {
-            gfx_text(11, row, sbufA, COL_CYAN, COL_BLUE);
+            gfx_text_off(11, row, sbufA, COL_CYAN, COL_BLUE, GFX_TEXT_C6);
         }
     }
     for (i = 1; i <= 38; i++) gfx_cell(i, 21, line_top, COL_PURPLE, COL_BLUE);
@@ -2282,9 +2284,9 @@ static void over_draw(void)
         uint8_t bg1 = (over_sel == 1) ? COL_YELLOW : COL_BLUE;
         uint8_t fg1 = (over_sel == 1) ? COL_BLACK : COL_CYAN;
         for (k = 0; k < 14; k++) gfx_cell_zero((uint8_t)(6 + k), 16, COL_BLACK, bg0);
-        gfx_text(7, 16, "PLAY AGAIN", fg0, bg0);
+        gfx_text_off(7, 16, "PLAY AGAIN", fg0, bg0, GFX_TEXT_C6);
         for (k = 0; k < 14; k++) gfx_cell_zero((uint8_t)(21 + k), 16, COL_BLACK, bg1);
-        gfx_text(22, 16, "MAIN MENU", fg1, bg1);
+        gfx_text_off(22, 16, "MAIN MENU", fg1, bg1, GFX_TEXT_C6);
     }
     for (i = 1; i <= 38; i++) gfx_cell(i, 21, line_top, COL_PURPLE, COL_BLUE);
     gfx_text_center(23, "LEFT/RIGHT: CHOOSE   FIRE: CONFIRM", COL_LTGREY, COL_BLUE);
@@ -2351,7 +2353,12 @@ void ui_frame(void)
 
 #ifdef VICE_HOOKS
 /* test-build-only hooks used by tests/vice/script_main.c (never compiled into
- * the shipped PRG): jump straight to the round-over screen */
+ * the shipped PRG): inspect the current screen and jump to round-over */
+uint8_t ui_hook_screen(void)
+{
+    return screen;
+}
+
 void ui_hook_game_over(uint8_t won, int8_t score)
 {
     game.lastWinner = won ? WIN_HUMAN : WIN_CPU;

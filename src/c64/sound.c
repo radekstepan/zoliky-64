@@ -1,5 +1,7 @@
 #include "sound.h"
 #include <c64/sid.h>
+#include <c64/vic.h>
+#include <c64/cia.h>
 
 bool snd_sfx_on = true;
 bool snd_music_on = true;
@@ -82,6 +84,7 @@ void sfx_play(uint8_t id)
     const SfxDef *d;
     if (!snd_sfx_on || id >= SFX_COUNT) return;
     d = &sfx_bank[id];
+    __asm { sei }
     sfx_id = id;
     sfx_active = true;
     sfx_note = 0;
@@ -92,6 +95,7 @@ void sfx_play(uint8_t id)
     sid.voices[2].pwm = d->pw;
     sid.voices[2].attdec = d->ad;
     sid.voices[2].susrel = d->sr;
+    __asm { cli }
 }
 
 /* ------------------------------- music ------------------------------- */
@@ -152,26 +156,25 @@ static void music_play_step(void)
 
 void music_start(void)
 {
+    __asm { sei }
     music_playing = true;
     music_step = 0;
     music_timer = 0;
+    __asm { cli }
 }
 
 void music_stop(void)
 {
+    __asm { sei }
     music_playing = false;
     music_silence();
-}
-
-void music_set_enabled(bool on)
-{
-    snd_music_on = on;
-    if (!on) music_silence();
+    __asm { cli }
 }
 
 void sound_init(void)
 {
     uint8_t i;
+    __asm { sei }
     for (i = 0; i < 3; i++) {
         sid.voices[i].freq = 0;
         sid.voices[i].pwm = 0x0800;
@@ -199,6 +202,64 @@ void sound_init(void)
     music_playing = false;
     music_step = 0;
     music_timer = 0;
+}
+
+/* Raster IRQ at line 250 (once per PAL frame) keeps sound/music running even
+ * while the main loop is busy redrawing a screen or blocked in KERNAL disk I/O.
+ * In $01=$35 mode the CPU IRQ vector comes from RAM ($FFFE); while KERNAL ROM
+ * is visible during disk I/O the KERNAL IRQ entry jumps through $0314. */
+#ifdef VICE_HOOKS
+volatile uint16_t sound_hook_ticks;
+uint16_t sound_hook_get_ticks(void)
+{
+    return sound_hook_ticks;
+}
+#endif
+
+__interrupt void music_irq_tick(void)
+{
+#ifdef VICE_HOOKS
+    sound_hook_ticks++;
+#endif
+    sound_frame();
+}
+
+__asm music_irq_hw
+{
+    pha
+    txa
+    pha
+    tya
+    pha
+    lda #$01
+    sta $d019
+    jsr music_irq_tick
+    pla
+    tay
+    pla
+    tax
+    pla
+    rti
+}
+
+__asm music_irq_kernal
+{
+    lda #$01
+    sta $d019
+    jsr music_irq_tick
+    jmp $ea81
+}
+
+void sound_irq_init(void)
+{
+    *((void **)0x0314) = music_irq_kernal;
+    *((void **)0xFFFE) = music_irq_hw;
+    cia1.icr = 0x7F;                    /* disable CIA1 timer IRQs */
+    if (cia1.icr) { }
+    vic.intr_ctrl = VIC_INTR_RST;
+    vic.intr_enable = VIC_INTR_RST;
+    vic.raster = 250;
+    __asm { cli }
 }
 
 void sound_frame(void)

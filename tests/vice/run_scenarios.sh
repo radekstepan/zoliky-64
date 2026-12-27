@@ -34,6 +34,21 @@ crop() {
     fi
 }
 
+# run_shot <raw> <out> <cycles> [x64sc args...]
+# VICE's -exitscreenshot occasionally captures a blank frame (~6 KB); retry
+# the same run up to three times. A real screen compresses to 15-40 KB.
+run_shot() {
+    local raw=$1 out=$2 cycles=$3
+    shift 3
+    local tries=0
+    while :; do
+        "$X64SC" "$@" -warp -limitcycles "$cycles" -exitscreenshot "$raw" >/dev/null 2>&1
+        crop "$raw" "$out"
+        if [ "$(wc -c < "$out" | tr -d ' ')" -ge 10000 ] || [ "$tries" -ge 2 ]; then break; fi
+        tries=$((tries + 1))
+    done
+}
+
 # shot <name> <script-step> <freeze> [d64] [script-defs] [cycles]
 # A blank disk image is always attached (boot.d64 unless step 3/4/11 pass their
 # own): with no drive 8 present the KERNAL boot probe waits for an IEC timeout.
@@ -43,12 +58,10 @@ shot() {
     local prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
     SCRIPT_DEFS="$defs" tests/vice/build_script.sh "$prg" "$step" "$freeze" >/dev/null 2>&1
     if [ ! -f "$prg" ]; then fail "build $name"; return 1; fi
-    local args=(-sounddev dummy -autostartprgmode 1 -autostart "$prg" -warp -limitcycles "$cycles" -exitscreenshot "$raw")
+    local args=(-sounddev dummy -autostartprgmode 1 -autostart "$prg")
     if [ -n "$d64" ]; then args+=(-8 "$d64"); fi
-    "$X64SC" "${args[@]}" >/dev/null 2>&1
-    crop "$raw" "$out"
+    run_shot "$raw" "$out" "$cycles" "${args[@]}"
     if [ "$MODE" = "shots" ]; then cp "$out" "$SHOTS/$name.png"; fi
-    # a black/blank screen compresses to ~1-6 KB, real screens are 15-40 KB
     local size
     size=$(wc -c < "$out" | tr -d ' ')
     if [ "$size" -lt 10000 ]; then fail "$name screenshot too small ($size bytes)"; else pass "$name screenshot ($size bytes)"; fi
@@ -72,24 +85,19 @@ mkd64 "$BOOT"
 
 # 1. production PRG boots to the title screen
 raw="$VICE/title.png"
-"$X64SC" -sounddev dummy -autostartprgmode 1 -autostart "$ROOT/build/zoliky64.prg" -8 "$BOOT" -warp \
-    -limitcycles 25000000 -exitscreenshot "$raw" >/dev/null 2>&1
-crop "$raw" "$VICE/title_2x.png"
+run_shot "$raw" "$VICE/title_2x.png" 25000000 -sounddev dummy -autostartprgmode 1 -autostart "$ROOT/build/zoliky64.prg" -8 "$BOOT"
 size=$(wc -c < "$VICE/title_2x.png" | tr -d ' ')
 if [ "$size" -ge 10000 ]; then pass "production PRG title screen ($size bytes)"; else fail "production PRG title screen ($size bytes)"; fi
 [ "$MODE" = "shots" ] && cp "$VICE/title_2x.png" "$SHOTS/01_title.png"
 
-# 1b. the D64 image boots through a real IEC LOAD (emulated 1541; slow)
-if [ ! -f "$ROOT/build/zoliky64.d64" ]; then
-    mkd64 "$ROOT/build/zoliky64.d64"
-    "$C1541" "$ROOT/build/zoliky64.d64" -write "$ROOT/build/zoliky64.prg" zoliky64.prg >/dev/null 2>&1
-fi
+# 1b. the D64 image boots through a real IEC LOAD (emulated 1541; slow);
+# rebuild it from the current PRG first so the boot test cannot run stale bytes
+mkd64 "$ROOT/build/zoliky64.d64"
+"$C1541" "$ROOT/build/zoliky64.d64" -write "$ROOT/build/zoliky64.prg" zoliky64.prg >/dev/null 2>&1
 raw="$VICE/d64boot.png"
-"$X64SC" -sounddev dummy -autostart "$ROOT/build/zoliky64.d64" -warp \
-    -limitcycles 250000000 -exitscreenshot "$raw" >/dev/null 2>&1
-crop "$raw" "$VICE/d64boot_2x.png"
+run_shot "$raw" "$VICE/d64boot_2x.png" 600000000 -sounddev dummy -autostart "$ROOT/build/zoliky64.d64"
 size=$(wc -c < "$VICE/d64boot_2x.png" | tr -d ' ')
-if [ "$size" -ge 10000 ]; then pass "D64 image boots via IEC LOAD ($size bytes)"; else fail "D64 image boot ($size bytes)"; fi
+if [ "$size" -ge 20000 ]; then pass "D64 image boots via IEC LOAD ($size bytes)"; else fail "D64 image boot ($size bytes)"; fi
 
 # 2. UI / gameplay scenarios (frame-exact freezes)
 shot 02_human_turn 8 165
@@ -102,6 +110,15 @@ shot 11_meld_open  13 120 "$BOOT" "-DVICE_HOOKS"
 shot 12_meld_add   13 168 "$BOOT" "-DVICE_HOOKS"
 shot 13_meld_swap  14 84  "$BOOT" "-DVICE_HOOKS"
 shot 14_hand_wrap  15 130
+mkd64 "$VICE/menu.d64"
+shot 15_pause_resume 16 260 "$VICE/menu.d64" "-DVICE_HOOKS"
+if d64_has "$VICE/menu.d64" "zoliky.cfg"; then pass "pause resume: ZOLIKY.CFG on disk"; else fail "pause resume: ZOLIKY.CFG missing"; fi
+"$C1541" "$VICE/menu.d64" -read zoliky.cfg "$VICE/menu.cfg" >/dev/null 2>&1
+hex=$(od -An -tx1 -N7 "$VICE/menu.cfg" 2>/dev/null | tr -d ' \n')
+if [ "$hex" = "5a360101010101" ]; then pass "pause resume: table blue cfg $hex"; else fail "pause resume: cfg bytes '$hex' (expected 5a360101010101)"; fi
+shot 16_pause_resume_direct 17 160 "$BOOT" "-DVICE_HOOKS"
+mkd64 "$VICE/tick.d64"
+shot 17_sound_irq_io 18 60 "$VICE/tick.d64" "-DVICE_HOOKS"
 
 # 3. settings are written to ZOLIKY.CFG on the disk image (step 3 toggles:
 #    SFX off/on, MUSIC off, TABLE blue)

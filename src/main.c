@@ -35,7 +35,7 @@
 
 /* no heap: all data is static; the soft stack is small (KERNAL calls are shallow) */
 #pragma heapsize(0)
-#pragma stacksize(1024)
+#pragma stacksize(768)
 
 #pragma region( main, 0x0880, 0xa000, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
@@ -69,6 +69,7 @@ int main(void)
 
     enter_kernal_ram_mode();     /* $01 = $35 so the bitmap under KERNAL is writable */
     gfx_init();                  /* VIC bank 3: bitmap $E000, colour matrix $CC00 */
+    sound_irq_init();            /* raster IRQ drives sound_frame every frame */
 
     /* seed the PRNG from the SID noise register, raster and CIA timer B */
     seed = rng_mix((uint16_t)((sid.random << 8) | vic.raster),
@@ -90,7 +91,6 @@ int main(void)
     for (;;) {
         gfx_wait_frame();
         input_poll();
-        sound_frame();
         ui_frame();
     }
     return 0;

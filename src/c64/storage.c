@@ -24,7 +24,6 @@ static void kernal_enter(void)
 
 static void kernal_leave(void)
 {
-    __asm { sei };
     *((volatile __memmap uint8_t *)0x01) = 0x35;   /* RAM under BASIC + KERNAL, I/O visible */
 }
 
