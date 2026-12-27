@@ -54,9 +54,12 @@ cell.** Reasons:
 * Card faces are **drawn procedurally** in `src/c64/cards_render.c` (corner
   rank + suit glyph, large pips, 3×5-cell focused hand cards and 2×3-cell
   meld cards) — no per-card bitmaps are stored, which keeps memory small and
-  makes every card crisp at both sizes. The corner rank/suit index has a 1px
-  left inset on full and mini cards, the full card's bottom suit pip uses its
-  own `pip_bottom` art one pixel lower (so it clears the 16×16 centre pip),
+  makes every card crisp at both sizes. The `10` corner index uses the custom
+  `CH_TEN` glyph — an upright `1` (centred stem with flag and base) followed
+  by a `0` — across the full 7-row digit height so it reads clearly on full,
+  title and mini cards. The corner rank/suit index has a 1px left inset on
+  full and mini cards, the full card's bottom suit pip uses its own
+  `pip_bottom` art one pixel lower (so it clears the 16×16 centre pip),
   and the game top row, banner and `STOCK` `PILE` `MELDS` headers use
   `gfx_text_off()`: a compact 6px-high glyph (`GFX_TEXT_C6`) leaves 1px of
   padding above and below inside the cell, so headers clear the cards below
