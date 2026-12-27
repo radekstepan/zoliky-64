@@ -9,6 +9,8 @@ Ultimate-specific hardware or APIs.
 
 ![Title screen](docs/screenshots/01_title.png)
 
+![Gameplay — human turn at the card table](docs/screenshots/02_human_turn.png)
+
 ## What is in the game
 
 * **Faithful zoliky-95 rules** (ported from the sibling web project): 2 decks

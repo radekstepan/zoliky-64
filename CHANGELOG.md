@@ -4,6 +4,14 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.14 — 2026-12-27
+
+### Patch changes
+
+- Show a gameplay screenshot (human turn at the card table) prominently at
+  the top of the README alongside the title screen. Changeset:
+  [`0015-readme-gameplay-screenshot.md`](.changeset/0015-readme-gameplay-screenshot.md)
+
 ## 0.1.13 — 2026-12-27
 
 ### Patch changes
