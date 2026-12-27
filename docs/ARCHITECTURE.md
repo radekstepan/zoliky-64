@@ -28,7 +28,7 @@ outliner):
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (130 bytes after the title-card frame polish).
+  head-room now free in `main` (156 bytes after the card-border/title-height polish).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -52,17 +52,23 @@ cell.** Reasons:
   by `tools/art/fontdata.py` + `gen_assets.py`), framed boxes, felt dither
   patterns, card backs and procedural mini cards for melds.
 * Card faces are **drawn procedurally** in `src/c64/cards_render.c` (corner
-  rank + suit glyph, large pips, 3×5-cell focused hand cards and 2×3-cell
-  meld cards) — no per-card bitmaps are stored, which keeps memory small and
-  makes every card crisp at both sizes. The `10` corner index uses the custom
-  `CH_TEN` glyph — an upright `1` (centred stem with flag and base) followed
-  by a `0` — across the full 7-row digit height so it reads clearly on full,
-  title and mini cards. The corner rank/suit index has a 1px left inset on
-  full and mini cards, the full card's bottom suit pip uses its own
-  `pip_bottom` art one pixel lower (so it clears the 16×16 centre pip).
-  Frame cells use a symmetric rounded 1px border on all four sides; full and
-  mini cards draw the side cells on every interior row so the right/bottom
-  borders stay continuous (the old bottom-right cell cut a 2px notch). The
+  rank + suit glyph, large pips, 5×5-cell full cards, 4×4-cell mini meld
+  cards and 8×9-cell title cards) — no per-card bitmaps are stored, which
+  keeps memory small and makes every card crisp at all sizes. Full cards are
+  40×40 px with dedicated frame columns at cells 0 and 4; the face sits in
+  columns 1–3 (index rank/small pip in column 1, 16×16 centre pip in columns
+  2–3, bottom pip in column 2). Mini meld cards are 32×32 px with frame
+  columns 0 and 3 and a 2×2-cell face inside; title cards are 8×9 cells with
+  the 3×3 face pixel-doubled into the six interior columns. Keeping coloured
+  face cells out of the border cells means the rounded 1px frame (1px left
+  and right outlines, 2px rounded corners) stays continuous on every row
+  instead of rank/pip cells poking out past the left and right sides. The
+  corner rank/suit index has a 1px left inset inside its interior column on
+  full and mini cards, and the full card's bottom suit pip uses its own
+  `pip_bottom` art one pixel lower (so it clears the 16×16 centre pip). The
+  `10` corner index uses the custom `CH_TEN` glyph — an upright `1` (centred
+  stem with flag and base) followed by a `0` — across the full 7-row digit
+  height so it reads clearly on full, title and mini cards. The
   game top row, banner and `STOCK` `PILE` `MELDS` headers use
   `gfx_text_off()`: a compact 6px-high glyph (`GFX_TEXT_C6`) leaves 1px of
   padding above and below inside the cell, so headers clear the cards below
@@ -249,10 +255,11 @@ game.
 
 ### 3.3 Title screen
 
-Logo rows 2–5, tagline row 6, then a fan of five 8×10-cell pixel-doubled
-cards with rounded 1px frames (centre cards on rows 7–16, outer cards lowered
-one row to rows 8–17). The two-column menu occupies rows 18–21, leaving row
-22 blank below `HIGH SCORES`, and the hint line sits on row 23 above the frame.
+Logo rows 2–5, tagline row 6, then a fan of five 8×9-cell pixel-doubled
+cards with rounded 1px frames (centre cards on rows 7–15, outer cards lowered
+one row to rows 8–16). Row 17 is left blank as a gap above the two-column
+menu on rows 18–21, leaving row 22 blank below `HIGH SCORES`; the hint line
+sits on row 23 above the frame.
 Menu labels (highlighted and normal) use the compact padded glyph; highlight
 bars get 1px top/bottom text padding.
 
@@ -265,7 +272,7 @@ Layout constants at the top of `ui.c` mirror the reference mock-up:
   yellow or `CPU IS THINKING…`). Row 0 uses the compact padded glyph and
   the banner text has 1px top/bottom padding inside its bar;
 * rows 3–15: table (stock back + count, discard top card, face-up Jolly Card
-  + `JOLLY` label, meld area with 2×3-cell mini cards in up to three bands
+  + `JOLLY` label, meld area with 4×4-cell mini cards in up to three bands
   with paging `1/2` when needed, `N MELDS`, felt pattern green or blue);
 * row 16: action bar (`DRAW`, `TAKE PILE`, `JOLLY`, `MELD`, `DISCARD`,
   `UNDO`, `SORT`, `MENU`), enabled actions blue/white, focused action
@@ -277,7 +284,7 @@ Layout constants at the top of `ui.c` mirror the reference mock-up:
   round 1–2 notice, jolly ready, opening progress `n/36 PTS`, selection
   hints, …), also using the compact padded glyph so `JOLLY HAND READY!` and
   other messages have 1px top padding;
-* rows 18–24: hand of 3×5-cell cards, pitch 2 columns, focused/selected
+* rows 18–24: hand of 5×5-cell cards, pitch 2 columns, focused/selected
   cards lifted one row and highlighted; sprite 0 arrow above the focused
   card; zone focus (hand / actions / table) shown by the orange focus frames
   on the stock, discard, jolly or focused meld.

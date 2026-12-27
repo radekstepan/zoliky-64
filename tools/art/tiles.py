@@ -2,8 +2,8 @@
 from artlib import rows_bits, Screen, BLACK, WHITE, RED, CYAN, PURPLE, GREEN, BLUE, YELLOW, ORANGE, BROWN, LTRED, DKGREY, GREY, LTGREEN, LTBLUE, LTGREY
 from fontdata import FONT
 
-FULL_W, FULL_H = 4, 5     # 32 x 40 px
-MINI_W, MINI_H = 3, 4     # 24 x 32 px
+FULL_W, FULL_H = 5, 5     # 40 x 40 px
+MINI_W, MINI_H = 4, 4     # 32 x 32 px
 
 
 def bmp(rows):
@@ -331,7 +331,7 @@ BACK_LAT = _back_cells()
 
 def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=False, face_down=False, ghost=False):
     """card: None (empty), ('back',) or dict(r=rank_idx, s=suit, joker=bool, rep=(suit,rank) or None)
-    Draws a 4x5 (or 3x4 mini) cell card. outline = colour used for the frame/shadow.
+    Draws a 5x5 (or 4x4 mini) cell card. outline = colour used for the frame/shadow.
     """
     if face_down:
         _draw_back(s, c, r)
@@ -344,18 +344,20 @@ def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=F
         _draw_mini(s, c, r, card, outline, ghost)
         return
 
-    # ---- full card 4x5 (asymmetric: index in col 0, big pip in cols 2-3) ----
+    # ---- full card 5x5 (pure frame columns 0 and 4, face in cols 1..3) ----
     frame_fg = WHITE if not ghost else LTGREY
     for yy in range(h):
         for xx in range(w):
             cc, rr = c + xx, r + yy
             if yy == 0:
-                pat = FRAME['tl'] if xx == 0 else FRAME['tr'] if xx == 3 else FRAME['t']
+                pat = FRAME['tl'] if xx == 0 else FRAME['tr'] if xx == 4 else FRAME['t']
                 s.cell(cc, rr, pat, frame_fg, outline)
             elif yy == 4:
-                pat = FRAME['bl'] if xx == 0 else FRAME['br'] if xx == 3 else FRAME['b']
+                pat = FRAME['bl'] if xx == 0 else FRAME['br'] if xx == 4 else FRAME['b']
                 s.cell(cc, rr, pat, frame_fg, outline)
-            elif yy == 3 and xx == 3:
+            elif xx == 0:
+                s.cell(cc, rr, FRAME['l'], frame_fg, outline)
+            elif xx == 4:
                 s.cell(cc, rr, FRAME['r'], frame_fg, outline)
             else:
                 # white interior cells, no outline
@@ -365,9 +367,9 @@ def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=F
     if card.get('joker'):
         ink = PURPLE if not ghost else GREY
         ink2 = ORANGE if not ghost else GREY
-        # corner: sparkle (1px left inset)
-        s.cell(c + 0, r + 1, shift1(STAR_SMALL), ink, white)
-        s.cell(c + 0, r + 2, shift1(STAR_SMALL), ink2, white)
+        # corner: sparkle (1px left inset) in the interior index column
+        s.cell(c + 1, r + 1, shift1(STAR_SMALL), ink, white)
+        s.cell(c + 1, r + 2, shift1(STAR_SMALL), ink2, white)
         # center big star 16x16 at (2..3, 1..2)
         for k, (dx, dy) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
             s.cell(c + 2 + dx, r + 1 + dy, STAR_BIG[k], ink, white)
@@ -381,9 +383,9 @@ def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=F
     ink2 = GREY if ghost else (RED if red else BLACK)
 
     rank_ch = '\x01' if rank == 8 else "23456789JQKA"[rank if rank < 8 else rank - 1]
-    # corner index: rank at (0,1), suit pip at (0,2), 1px left inset
-    s.cell(c + 0, r + 1, shift1(FONT[rank_ch]), ink, white)
-    s.cell(c + 0, r + 2, shift1(SMALL_PIP[suit]), ink, white)
+    # corner index: rank at (1,1), suit pip at (1,2), 1px left inset
+    s.cell(c + 1, r + 1, shift1(FONT[rank_ch]), ink, white)
+    s.cell(c + 1, r + 2, shift1(SMALL_PIP[suit]), ink, white)
     # center big pip 16x16 at cells (2..3, 1..2)
     for k, (dx, dy) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
         s.cell(c + 2 + dx, r + 1 + dy, BIG_PIP[suit][k], ink2, white)
@@ -392,42 +394,39 @@ def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=F
 
 
 def _draw_mini(s, c, r, card, outline, ghost):
-    """3x4 cell card (24x32 px) for table melds"""
+    """4x4 cell card (32x32 px) for table melds"""
     white = WHITE if not ghost else LTGREY
-    # frame cells for 3x4
+    # pure frame columns 0 and 3; face lives in cells 1..2, rows 1..2
     for yy in range(MINI_H):
         for xx in range(MINI_W):
             cc, rr = c + xx, r + yy
             if yy == 0:
-                pat = FRAME['tl'] if xx == 0 else FRAME['tr'] if xx == 2 else FRAME['t']
+                pat = FRAME['tl'] if xx == 0 else FRAME['tr'] if xx == 3 else FRAME['t']
                 s.cell(cc, rr, pat, white, outline)
             elif yy == 3:
-                pat = FRAME['bl'] if xx == 0 else FRAME['br'] if xx == 2 else FRAME['b']
+                pat = FRAME['bl'] if xx == 0 else FRAME['br'] if xx == 3 else FRAME['b']
                 s.cell(cc, rr, pat, white, outline)
-            elif xx == 2:
-                s.cell(cc, rr, FRAME['r'], white, outline)
             elif xx == 0:
                 s.cell(cc, rr, FRAME['l'], white, outline)
+            elif xx == 3:
+                s.cell(cc, rr, FRAME['r'], white, outline)
             else:
                 s.cell(cc, rr, [0] * 8, white, white)
 
     if card.get('joker'):
         ink = PURPLE if not ghost else GREY
         ink2 = ORANGE if not ghost else GREY
-        # corner: 8x8 joker mark (1px left inset)
-        s.cell(c + 0, r + 1, shift1(FONT['\x0a']), ink, white)
-        s.cell(c + 0, r + 2, shift1(FONT['\x0a']), ink2, white)
         if ghost and card.get('rep') is not None:
             rs, rr_ = card['rep']
             rank_ch = '\x01' if rr_ == 8 else "23456789JQKA"[rr_ if rr_ < 8 else rr_ - 1]
-            s.cell(c + 1, r + 1, FONT[rank_ch], GREY, white)
+            s.cell(c + 1, r + 1, shift1(FONT[rank_ch]), GREY, white)
             s.cell(c + 2, r + 1, SMALL_PIP[rs], GREY, white)
             s.cell(c + 1, r + 2, FONT['\x0a'], ink, white)
             s.cell(c + 2, r + 2, FONT['\x0a'], ink2, white)
         else:
             s.cell(c + 1, r + 1, FONT['\x0a'], ink, white)
             s.cell(c + 2, r + 1, FONT['\x0a'], ink2, white)
-            s.cell(c + 1, r + 2, [0] * 8, white, white)
+            s.cell(c + 1, r + 2, FONT['\x0a'], ink2, white)
             s.cell(c + 2, r + 2, FONT['\x0a'], ink, white)
         return
 
@@ -436,26 +435,24 @@ def _draw_mini(s, c, r, card, outline, ghost):
     red = suit in (0, 2)
     ink = (RED if red else BLACK) if not ghost else GREY
     rank_ch = '\x01' if rank == 8 else "23456789JQKA"[rank if rank < 8 else rank - 1]
-    s.cell(c + 0, r + 1, shift1(FONT[rank_ch]), ink, white)
-    s.cell(c + 0, r + 2, shift1(SMALL_PIP[suit]), ink, white)
-    s.cell(c + 1, r + 1, SMALL_PIP[suit], ink, white)
+    s.cell(c + 1, r + 1, shift1(FONT[rank_ch]), ink, white)
+    s.cell(c + 1, r + 2, shift1(SMALL_PIP[suit]), ink, white)
     s.cell(c + 2, r + 1, [0] * 8, white, white)
-    s.cell(c + 1, r + 2, [0] * 8, white, white)
     s.cell(c + 2, r + 2, SMALL_PIP[suit], ink, white)
 
 
 def _draw_back(s, c, r):
-    """card back stamp 4x5 cells"""
+    """card back stamp 5x5 cells"""
     for yy in range(5):
-        for xx in range(4):
+        for xx in range(5):
             cc, rr = c + xx, r + yy
             if yy == 0 and xx == 0:
                 s.cell(cc, rr, FRAME['tl'], LTBLUE, BLACK)
-            elif yy == 0 and xx == 3:
+            elif yy == 0 and xx == 4:
                 s.cell(cc, rr, FRAME['tr'], LTBLUE, BLACK)
             elif yy == 4 and xx == 0:
                 s.cell(cc, rr, FRAME['bl'], LTBLUE, BLACK)
-            elif yy == 4 and xx == 3:
+            elif yy == 4 and xx == 4:
                 s.cell(cc, rr, FRAME['br'], LTBLUE, BLACK)
             elif yy == 0:
                 s.cell(cc, rr, FRAME['t'], LTBLUE, BLACK)
@@ -463,14 +460,14 @@ def _draw_back(s, c, r):
                 s.cell(cc, rr, FRAME['b'], LTBLUE, BLACK)
             elif xx == 0:
                 s.cell(cc, rr, FRAME['l'], LTBLUE, BLACK)
-            elif xx == 3:
+            elif xx == 4:
                 s.cell(cc, rr, FRAME['r'], LTBLUE, BLACK)
             else:
                 s.cell(cc, rr, BACK_LAT, CYAN, BLUE)
 
 
 def stamp_scaled(s, c, r, card, scale=2, outline=BLACK):
-    """draw a card at integer cell scale (scale=2 -> 8x10 cells)"""
+    """draw a card at integer cell scale (scale=2 -> 10x10 cells)"""
     tmp = Screen()
     draw_card(tmp, 0, 0, card, outline=outline)
     for yy in range(FULL_H):

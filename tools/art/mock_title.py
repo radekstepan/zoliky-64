@@ -2,7 +2,7 @@
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from artlib import Screen, rows_bits, ZERO, BLACK, WHITE, RED, CYAN, PURPLE, GREEN, BLUE, YELLOW, ORANGE, BROWN, LTRED, DKGREY, GREY, LTGREEN, LTBLUE, LTGREY
-from tiles import draw_card, stamp_scaled
+from tiles import draw_card, FRAME, SMALL_PIP, BIG_PIP, PIP_BOTTOM, STAR_SMALL, STAR_BIG, shift1
 from fontdata import FONT, _G5
 
 OUT = "/private/var/folders/bg/b63cs5lj109dtpgb4fd6_hp80000gn/T/opencode/title_mock.png"
@@ -88,6 +88,46 @@ def bg_texture(s):
         s.cell(39, r, rows_bits(["#......."] * 8), PURPLE, BLUE)
 
 
+def _expand_nibble(n):
+    x = n & 15
+    x = (x | (x << 2)) & 0x33
+    x = (x | (x << 1)) & 0x55
+    return ((x << 1) | x) & 0xFF
+
+
+def draw_title_card(s, col, row, card):
+    """8x9-cell title card: rounded frame + pixel-doubled 3x3 face."""
+    for y in range(9):
+        for x in range(8):
+            if y == 0:
+                pat = FRAME['tl'] if x == 0 else FRAME['tr'] if x == 7 else FRAME['t']
+                s.cell(col + x, row + y, pat, WHITE, BLACK)
+            elif y == 8:
+                pat = FRAME['bl'] if x == 0 else FRAME['br'] if x == 7 else FRAME['b']
+                s.cell(col + x, row + y, pat, WHITE, BLACK)
+            elif x == 0:
+                s.cell(col + x, row + y, FRAME['l'], WHITE, BLACK)
+            elif x == 7:
+                s.cell(col + x, row + y, FRAME['r'], WHITE, BLACK)
+            else:
+                s.cell(col + x, row + y, [0] * 8, WHITE, WHITE)
+    tmp = Screen()
+    draw_card(tmp, 0, 0, card)
+    for sy in range(1, 4):
+        for sx in range(1, 4):
+            pat = tmp.pat[sy * 40 + sx]
+            cb = tmp.col[sy * 40 + sx]
+            ox = 1 + (sx - 1) * 2
+            for dy in range(2):
+                for dx in range(2):
+                    out = []
+                    for rr in range(8):
+                        src = pat[dy * 4 + (rr >> 1)]
+                        nib = (src >> 4) if dx == 0 else (src & 0x0F)
+                        out.append(_expand_nibble(nib))
+                    s.cell(col + ox + dx, row + sy * 2 + dy, out, cb >> 4, cb & 15)
+
+
 def main():
     s = Screen()
     s.fill(BLUE, BLUE)
@@ -96,11 +136,11 @@ def main():
     for (dc, dr, pat, fg, bg) in cells:
         s.cell(6 + dc, 1 + dr, pat, fg, bg)
     s.text_center(5, "CZECH RUMMY - THE LOST DISKETTE", CYAN, BLUE)
-    # card fan: 5 big cards, pitch 7 cols (1 col overlap)
+    # card fan: 5 title cards, pitch 7 cols (1 col overlap), 8x9 cells
     fan = [dict(r=12, s=0), dict(r=11, s=1), dict(joker=True), dict(r=10, s=2), dict(r=9, s=3)]
-    dys = [2, 1, 0, 1, 2]
+    dys = [1, 0, 0, 0, 1]
     for i, cd in enumerate(fan):
-        stamp_scaled(s, 2 + i * 7, 7 + dys[i], cd, scale=2)
+        draw_title_card(s, 2 + i * 7, 7 + dys[i], cd)
     # menu in two columns
     left_items = ["NEW GAME", "DIFF NORMAL", "CONTINUE", "HIGH SCORES"]
     right_items = ["HOW TO PLAY", "INPUT TEST", "SETTINGS"]
@@ -108,7 +148,7 @@ def main():
     idx = 0
     for c0, items in ((2, left_items), (21, right_items)):
         for k, it in enumerate(items):
-            row = 19 + k
+            row = 18 + k
             if idx == sel:
                 for c in range(c0, c0 + 16):
                     s.cell(c, row, ZERO, BLACK, YELLOW)

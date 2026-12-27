@@ -200,9 +200,10 @@ same run up to three times, and the D64 boot test rebuilds
 | `07_round_over` | step 11, freeze 140 (`-DVICE_HOOKS`), own D64 | round-over win screen drawn, high score inserted, `ZOLIKY.CFG` written to the D64 |
 | `08_saved_game` | step 4, freeze 600, own D64 | play, SAVE GAME, quit to title, CONTINUE: `ZOLIKY.SAV` exists on the D64 and the reloaded game screen is shown |
 
-Latest run: 24 checks, 0 failures (the dump/screenshot outputs are in
-`build/vice/`; `make shots` copies the curated screenshots to
-`build/shots/`).
+Latest full run: 24 checks, 0 failures (before 0.1.12; the dump/screenshot
+outputs are in `build/vice/` and `make shots` copies the curated screenshots
+to `build/shots/`). 0.1.12 re-ran the 41 host tests (0 failures) and refreshed
+every curated screenshot in `docs/screenshots/` through background VICE.
 
 Step 13 also contains an invalid-meld attempt (selecting 2♦, 3♠, 4♠ and
 pressing M, frozen at frame 80 in the `shots` output list below) that shows

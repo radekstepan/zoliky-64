@@ -158,6 +158,7 @@ declares the regions:
 | 0.1.7–0.1.8 (`-Os -Oo`, heap 0) | 37 710 B `code+data+bss` (+ 1 024 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 50 B free before the stack in `main` (PRG 37 349 B), no overlap |
 | 0.1.9 raster-IRQ sound (768 B stack) | 37 850 B `code+data+bss` (+ 768 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 166 B free before the stack in `main` (PRG 37 489 B), no overlap |
 | 0.1.11 rounded card frames + 8×10 title cards | 37 886 B `code+data+bss` (+ 768 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 130 B free before the stack in `main` (PRG 37 525 B), no overlap |
+| 0.1.12 5×5 full cards + 4×4 mini cards + 8×9 title cards | 37 860 B `code+data+bss` (+ 768 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 156 B free before the stack in `main` (PRG 37 454 B), no overlap |
 
 `-Os -Oo` (size optimisation + outliner) is required; `-O2` / `-O2 -Oo`
 either overflow the region or trigger a compiler assertion in Oscar64
@@ -178,12 +179,12 @@ a failed load never corrupts the current game.
 ## Memory-map maintenance checklist
 
 * After changing code or data, run `make` and check `build/zoliky64.map`:
-  `bss` must stay below `$9D00` (production stack start; 130 B head-room
-  before it after 0.1.11), `bss_high` below `$CC00`, `bss_ai` below `$C000`,
+  `bss` must stay below `$9D00` (production stack start; 156 B head-room
+  before it after 0.1.12), `bss_high` below `$CC00`, `bss_ai` below `$C000`,
   and no section may cross `$CC00` or `$E000`.
 * The scripted test builds add test-only code and borrow headroom from the
   start of the AI region: `tests/vice/script_main.c` extends the main region
-  to `$A100` for plain scenarios and to `$A300` with `VICE_HOOKS` defined,
+  to `$A200` for plain scenarios and to `$A380` with `VICE_HOOKS` defined,
   moving `bss_ai` to match (still under the BASIC ROM).
 * Do not place code, strings or BSS at `$8400–$87E7` (old screen) or `$CC00–
   $CFFF` (new screen/sprite pointers).

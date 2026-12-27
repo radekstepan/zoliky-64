@@ -681,20 +681,20 @@ static void draw_piles(void)
     gfx_text_off(PILE_STOCK_COL, 3, "STOCK", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
     gfx_text_off(PILE_DISC_COL, 3, "PILE", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
 
-    /* stock card back 4x5 */
+    /* stock card back 5x5 */
     {
         /* highlight the stock back when it is the focused table target */
         uint8_t foc = (g_zone == ZONE_TABLE && table_focus_kind() == 0);
         if (foc) {
             uint8_t x, y;
             for (y = 0; y < 5; y++) {
-                for (x = 0; x < 4; x++) {
+                for (x = 0; x < 5; x++) {
                     const uint8_t *pat;
                     uint8_t fg, bg;
-                    if (y == 0) { pat = frame_cells[x == 0 ? FC_TL : (x == 3 ? FC_TR : FC_T)]; fg = COL_YELLOW; bg = COL_BLACK; }
-                    else if (y == 4) { pat = frame_cells[x == 0 ? FC_BL : (x == 3 ? FC_BR : FC_B)]; fg = COL_YELLOW; bg = COL_BLACK; }
+                    if (y == 0) { pat = frame_cells[x == 0 ? FC_TL : (x == 4 ? FC_TR : FC_T)]; fg = COL_YELLOW; bg = COL_BLACK; }
+                    else if (y == 4) { pat = frame_cells[x == 0 ? FC_BL : (x == 4 ? FC_BR : FC_B)]; fg = COL_YELLOW; bg = COL_BLACK; }
                     else if (x == 0) { pat = frame_cells[FC_L]; fg = COL_LTBLUE; bg = COL_BLACK; }
-                    else if (x == 3) { pat = frame_cells[FC_R]; fg = COL_LTBLUE; bg = COL_BLACK; }
+                    else if (x == 4) { pat = frame_cells[FC_R]; fg = COL_LTBLUE; bg = COL_BLACK; }
                     else { pat = back_lat; fg = COL_CYAN; bg = COL_BLUE; }
                     gfx_cell((uint8_t)(PILE_STOCK_COL + x), (uint8_t)(PILE_CARD_ROW + y), pat, fg, bg);
                 }
@@ -711,16 +711,16 @@ static void draw_piles(void)
     if (game.discardLen > 0) {
         Card *top = &game.discard[game.discardLen - 1];
         uint8_t outline = (g_zone == ZONE_TABLE && table_focus_kind() == 1) ? COL_CYAN : COL_BLACK;
-        card_draw_full(PILE_DISC_COL, PILE_CARD_ROW, top, outline, 4);
+        card_draw_full(PILE_DISC_COL, PILE_CARD_ROW, top, outline, 5);
     } else {
-        gfx_bar(PILE_DISC_COL, PILE_CARD_ROW, 4, 5, COL_DKGREY, COL_DKGREY);
+        gfx_bar(PILE_DISC_COL, PILE_CARD_ROW, 5, 5, COL_DKGREY, COL_DKGREY);
     }
 
     /* jolly card (face-up bottom card of the stock) */
     gfx_text_off(0, 10, "JOLLY", (game.round >= 3) ? COL_YELLOW : COL_GREY, COL_BLACK, GFX_TEXT_R1);
     if (game.hasBottom) {
         uint8_t outline = (g_zone == ZONE_TABLE && table_focus_kind() == 2) ? COL_CYAN : COL_BLACK;
-        card_draw_full(0, 11, &game.bottom, outline, 4);
+        card_draw_full(0, 11, &game.bottom, outline, 5);
     }
 }
 
@@ -731,10 +731,13 @@ static uint8_t layout_melds(uint8_t *posX, uint8_t *bandOf)
     for (i = 0; i < game.meldCount; i++) {
         uint8_t n = game.meldLen[i];
         uint8_t w = (uint8_t)(2 * (n - 1) + CARD_MINI_W);
-        if (x > 0 && x + 1 + w > MELD_AREA_W) { band++; x = 0; }
+        if (x > 0) {
+            if (x + 1 + w <= MELD_AREA_W) x++;
+            else if (x + w > MELD_AREA_W) { band++; x = 0; }
+        }
         posX[i] = x;
         bandOf[i] = band;
-        x = (uint8_t)(x + w + 1);
+        x = (uint8_t)(x + w);
     }
     return (uint8_t)(game.meldCount ? band + 1 : 0);
 }
@@ -1032,7 +1035,7 @@ static void draw_hand(void)
         if ((int8_t)i == focus) continue;
         if (sel_get(game.pHand[i].id)) continue;
         card_draw_full((uint8_t)(x0 + i * pitch), HAND_ROW, &game.pHand[i], COL_BLACK,
-                       (i == n - 1) ? 4 : 2);
+                       (i == n - 1) ? 5 : 2);
     }
     /* 2. selected cards lifted one row with yellow outline and a tab */
     for (i = 0; i < n; i++) {
@@ -1042,12 +1045,12 @@ static void draw_hand(void)
         c = (uint8_t)(x0 + i * pitch);
         gfx_cell_zero(c, (uint8_t)(HAND_ROW - 2), COL_YELLOW, COL_YELLOW);
         gfx_cell_zero((uint8_t)(c + 1), (uint8_t)(HAND_ROW - 2), COL_YELLOW, COL_YELLOW);
-        card_draw_full(c, (uint8_t)(HAND_ROW - 1), &game.pHand[i], COL_YELLOW, 4);
+        card_draw_full(c, (uint8_t)(HAND_ROW - 1), &game.pHand[i], COL_YELLOW, 5);
     }
     /* 3. focused card on top, lifted one row, cyan outline */
     if (focus >= 0 && focus < (int8_t)n) {
         uint8_t c = (uint8_t)(x0 + (uint8_t)focus * pitch);
-        card_draw_full(c, (uint8_t)(HAND_ROW - 1), &game.pHand[focus], COL_CYAN, 4);
+        card_draw_full(c, (uint8_t)(HAND_ROW - 1), &game.pHand[focus], COL_CYAN, 5);
     }
 }
 
@@ -1057,7 +1060,7 @@ static void ui_update_sprites(void)
         uint8_t c;
         clamp_hand_focus();
         c = (uint8_t)(g_handX0 + (uint8_t)g_handFocus * 2);
-        gfx_sprite_show(0, (int16_t)(24 + c * 8 + 2), (uint8_t)(50 + HAND_TOP * 8));
+        gfx_sprite_show(0, (int16_t)(24 + c * 8 + 8), (uint8_t)(50 + HAND_TOP * 8));
     } else {
         gfx_sprite_hide(0);
     }

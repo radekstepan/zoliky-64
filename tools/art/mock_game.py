@@ -92,7 +92,7 @@ def draw_piles(s, deck_count=86, discard=None, bottom=None, round_no=4):
         draw_card(s, 6, 4, discard)
     else:
         for yy in range(5):
-            for xx in range(4):
+            for xx in range(5):
                 s.cell(6 + xx, 4 + yy, ZERO, DKGREY, DKGREY)
     s.text(0, 10, "JOLLY", (YELLOW if (round_no >= 3) else GREY), BLACK)
     if bottom is not None:
@@ -115,11 +115,14 @@ def draw_melds(s, melds, focus=None, pending=None, page=0):
     x = 0
     for idx, m in enumerate(melds):
         w = meld_width(len(m['cards']))
-        if x > 0 and x + 1 + w > MELD_AREA_W:
-            rows.append([])
-            x = 0
+        if x > 0:
+            if x + 1 + w <= MELD_AREA_W:
+                x += 1
+            elif x + w > MELD_AREA_W:
+                rows.append([])
+                x = 0
         rows[-1].append((idx, x, w))
-        x += w + 1
+        x += w
     # show up to 3 rows
     for ri, row in enumerate(rows[:3]):
         y = MELD_Y + ri * 4

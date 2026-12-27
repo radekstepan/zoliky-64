@@ -4,6 +4,23 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.12 — 2026-12-27
+
+### Patch changes
+
+- Shorten the title/landing-screen cards from 8×10 to 8×9 cells (centre rows
+  7–15, outer rows 8–16) so row 17 is a clear gap above the menu on row 18.
+- Fix gameplay cards poking out past their left and right outlines: full
+  cards are now 5×5 cells (40×40 px) and mini meld cards 4×4 cells (32×32
+  px) with dedicated frame columns and rows, so coloured rank/suit cells no
+  longer overwrite the rounded 1px side borders. The corner index moves into
+  its own interior column (and keeps a 1px inset), sitting a bit less far to
+  the left. Card backs are 5×5, hand layout/pitch, pile labels, meld band
+  packing (squeezes a gap before wrapping), cursor arrow and mocks updated.
+- Memory map updated: PRG 37,454 B, code 35,641 B, data 1,684 B, BSS 535 B,
+  768 B stack, 156 B free in `main`. Changeset:
+  [`0013-card-borders-title-gap.md`](.changeset/0013-card-borders-title-gap.md)
+
 ## 0.1.11 — 2026-12-27
 
 ### Patch changes
