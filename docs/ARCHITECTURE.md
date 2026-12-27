@@ -28,7 +28,7 @@ outliner):
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (71 bytes after the title/hand polish).
+  head-room now free in `main` (50 bytes after the spacing polish).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -57,8 +57,11 @@ cell.** Reasons:
   makes every card crisp at both sizes. The corner rank/suit index has a 1px
   left inset on full and mini cards, the full card's bottom suit pip uses its
   own `pip_bottom` art one pixel lower (so it clears the 16×16 centre pip),
-  and the banner / `STOCK` `PILE` `MELDS` headers use `gfx_text_off()` for
-  1px top and left padding.
+  and the game top row, banner and `STOCK` `PILE` `MELDS` headers use
+  `gfx_text_off()`: a compact 6px-high glyph (`GFX_TEXT_C6`) leaves 1px of
+  padding above and below inside the cell, so headers clear the cards below
+  and the yellow banner has breathing room; `GFX_TEXT_R1` adds 1px left
+  padding to the table headers.
 * Hardware sprites are used only for the **selection/cursor arrow** above the
   focused hand card (sprite 0, 24×21, yellow); the sprite pattern lives in the
   unused tail of the bitmap block. All other indicators are in-bitmap
@@ -76,7 +79,7 @@ Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
 at `$CC00`, game state at `$C000–$C621`, AI working memory (7.3 KB) in the
 RAM under the BASIC ROM (`$A000–$BC67`), and the program itself in
-`$0880–$9FFF` (code 35 515 B, data 1 684 B, BSS 490 B, 1 KB soft stack, 71 B
+`$0880–$9FFF` (code 35 536 B, data 1 684 B, BSS 490 B, 1 KB soft stack, 50 B
 free). An earlier layout (bitmap at `$A000`, matrix at `$8400`) overlapped
 the colour matrix with code/rodata and was discarded.
 
@@ -221,13 +224,21 @@ irrelevant, draws the static screen and calls `input_flush()`. Overlays
 (help, pause, settings) remember a return screen and redraw what they covered
 when left (`ui_leave_overlay()`).
 
-### 3.3 Game screen
+### 3.3 Title screen
+
+Logo rows 2–5, tagline row 6, then one blank row and a fan of five 8×8-cell
+pixel-doubled cards (rows 8–15, outer cards lowered one row) with one blank
+row above the menu. The two-column menu occupies rows 18–21, leaving row 22
+blank below `HIGH SCORES`, and the hint line sits on row 23 above the frame.
+
+### 3.4 Game screen
 
 Layout constants at the top of `ui.c` mirror the reference mock-up:
 
 * rows 0–2: top bar (title, difficulty, round; CPU card count + pips +
   `OPENED`/`NO MELDS YET`/`NOT OPENED`; banner: `YOUR TURN…` highlighted
-  yellow or `MILEK IS THINKING…`);
+  yellow or `MILEK IS THINKING…`). Row 0 uses the compact padded glyph and
+  the banner text has 1px top/bottom padding inside its bar;
 * rows 3–15: table (stock back + count, discard top card, face-up Jolly Card
   + `JOLLY` label, meld area with 2×3-cell mini cards in up to three bands
   with paging `1/2` when needed, `N MELDS`, felt pattern green or blue);
@@ -260,7 +271,7 @@ CPU turns are paced by `cpu_tick()` with `g_cpuState` 0 draw → 1 think →
 placed melds. `handle_game_over()` records the score, updates the Hall of
 Fame (saving `ZOLIKY.CFG` if ranked) and enters the round-over screen.
 
-### 3.4 Rendering layer
+### 3.5 Rendering layer
 
 `gfx.c` exposes cell-granular primitives (`gfx_cell`, `gfx_cell_zero`,
 `gfx_bar`, `gfx_box`, `gfx_felt`, `gfx_text`, `gfx_text_center`,
@@ -279,7 +290,7 @@ Fame (saving `ZOLIKY.CFG` if ranked) and enters the round-over screen.
 (80 glyphs, big pips, star, frame cells, felt pattern, back lattice) from
 the same Python font/tile definitions used to render the reference mock-ups.
 
-### 3.5 Sound (`sound.c`)
+### 3.6 Sound (`sound.c`)
 
 SID 6581/8580 compatible register writes. Voice 3 plays a bank of short SFX
 (select, move, deal, draw, discard, meld, invalid, jolly, win, lose) with
@@ -290,7 +301,7 @@ in Settings; both persist in `ZOLIKY.CFG`. `music_stop()` silences the music
 voices on the round-over screen; `music_start()` restarts it on returning to
 the title/game.
 
-### 3.6 Storage (`storage.c`)
+### 3.7 Storage (`storage.c`)
 
 KERNAL only: `@0:ZOLIKY.CFG,P,W/R` and `@0:ZOLIKY.SAV,P,W/R` on drive 8 via
 `krnio_open/read/write/close`, wrapped in `kernal_enter()`/`kernal_leave()`.
@@ -301,7 +312,7 @@ Settings (33 bytes) are saved immediately whenever changed; the save file is
 written from the pause menu (`SAVE GAME`) and offered through `CONTINUE` on
 the title and `LOAD GAME` in the pause menu when present.
 
-### 3.7 AI (`src/game/ai.c`)
+### 3.8 AI (`src/game/ai.c`)
 
 * Candidate generation enumerates every valid set and run subset of the
   13-card hand (≤ 5-card melds, jokers included via representation search).

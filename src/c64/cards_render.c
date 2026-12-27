@@ -122,12 +122,12 @@ static uint8_t expand_nibble(uint8_t n)
     return (uint8_t)((x << 1) | x);
 }
 
-/* draw a big 8x10-cell title card: a 1px full frame around an 8-cell-high
- * white interior, with the 4x3-cell face (rank, small pip, 16x16 centre pip,
- * bottom pip) pixel-doubled into 6x8 cells. The 2-cell-wide index column is
- * narrowed to 2 cells (the blank spacer column is dropped) so every card
- * keeps its full border even when the next card overlaps one border column.
- * Tiling whole cells 2x2 instead would duplicate rank glyphs and frame edges. */
+/* draw a big 8x8-cell title card: a 1px full frame around the white interior,
+ * with the 4x3-cell face (rank, small pip, 16x16 centre pip, bottom pip)
+ * pixel-doubled into 6x6 cells centred inside the frame. The blank spacer
+ * column is dropped so every card keeps its full border even when the next
+ * card overlaps one border column. Tiling whole cells 2x2 instead would
+ * duplicate rank glyphs and frame edges. */
 void card_draw_full_scaled(uint8_t col, uint8_t row, const Card *c)
 {
     uint8_t dx, dy, rr, sx, sy;
@@ -135,7 +135,7 @@ void card_draw_full_scaled(uint8_t col, uint8_t row, const Card *c)
 
     build_full(c, COL_BLACK);
 
-    gfx_box(col, row, 8, 10, COL_WHITE, COL_BLACK);
+    gfx_box(col, row, 8, 8, COL_WHITE, COL_BLACK);
 
     for (sy = 1; sy <= 3; sy++) {
         for (sx = 0; sx <= 3; sx++) {
@@ -151,7 +151,7 @@ void card_draw_full_scaled(uint8_t col, uint8_t row, const Card *c)
                                                          : (uint8_t)(src & 0x0F));
                     }
                     gfx_cell_packed((uint8_t)(col + ox + dx),
-                                    (uint8_t)(row + sy * 2 + dy), pat, stamp_col[i]);
+                                    (uint8_t)(row + sy * 2 - 1 + dy), pat, stamp_col[i]);
                 }
             }
         }

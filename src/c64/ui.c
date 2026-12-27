@@ -433,8 +433,8 @@ static void title_draw_menu(void)
     static const char *const right_items[3] = { "HOW TO PLAY", "INPUT TEST", "SETTINGS" };
     uint8_t r, c, k;
 
-    /* clear menu area rows 19..22 with the dotted background */
-    for (r = 19; r <= 22; r++) title_bg_cells(r, 1, 38);
+    /* clear menu area rows 18..22 with the dotted background */
+    for (r = 18; r <= 22; r++) title_bg_cells(r, 1, 38);
 
     for (c = 0; c < 2; c++) {
         uint8_t x0 = (c == 0) ? 2 : 21;
@@ -448,12 +448,12 @@ static void title_draw_menu(void)
                 label = sbufA;
             }
             if (c == t_col && r == t_row) {
-                for (k = 0; k < 16; k++) gfx_cell_zero((uint8_t)(x0 + k), (uint8_t)(19 + r), COL_BLACK, COL_YELLOW);
-                gfx_cell(x0, (uint8_t)(19 + r), font_glyphs[63 + CH_RARR], COL_BLACK, COL_YELLOW);
-                gfx_text((uint8_t)(x0 + 2), (uint8_t)(19 + r), label, COL_BLACK, COL_YELLOW);
+                for (k = 0; k < 16; k++) gfx_cell_zero((uint8_t)(x0 + k), (uint8_t)(18 + r), COL_BLACK, COL_YELLOW);
+                gfx_cell(x0, (uint8_t)(18 + r), font_glyphs[63 + CH_RARR], COL_BLACK, COL_YELLOW);
+                gfx_text((uint8_t)(x0 + 2), (uint8_t)(18 + r), label, COL_BLACK, COL_YELLOW);
             } else {
                 uint8_t col = (c == 0 && r == 0) ? COL_WHITE : COL_CYAN;
-                gfx_text((uint8_t)(x0 + 2), (uint8_t)(19 + r), label, col, COL_BLUE);
+                gfx_text((uint8_t)(x0 + 2), (uint8_t)(18 + r), label, col, COL_BLUE);
             }
         }
     }
@@ -471,7 +471,7 @@ static void title_draw_backdrop(void)
 {
     uint8_t r, c;
     Card cd;
-    static const uint8_t dys[5] = { 2, 1, 0, 1, 2 };
+    static const uint8_t dys[5] = { 1, 0, 0, 0, 1 };
     static const uint8_t fan_suit[5] = { SUIT_HEARTS, SUIT_SPADES, 0xFF, SUIT_DIAMONDS, SUIT_CLUBS };
     static const uint8_t fan_rank[5] = { RANK_ACE, RANK_KING, 0, RANK_QUEEN, RANK_JACK };
 
@@ -499,7 +499,7 @@ static void title_draw_backdrop(void)
             cd.id = suit_rank_code(fan_suit[c], fan_rank[c]);
             cd.rep = NO_REP;
         }
-        card_draw_full_scaled((uint8_t)(2 + c * 7), (uint8_t)(7 + dys[c]), &cd);
+        card_draw_full_scaled((uint8_t)(2 + c * 7), (uint8_t)(8 + dys[c]), &cd);
     }
 
     t_msg[0] = 0;
@@ -614,15 +614,15 @@ static void draw_top(void)
 
     gfx_bar(0, 0, 40, 2, COL_BLUE, COL_BLUE);
 
-    gfx_text(1, 0, "ZOLIKY/64", COL_YELLOW, COL_BLUE);
-    gfx_text(13, 0, "CPU MILEK", COL_WHITE, COL_BLUE);
-    gfx_text(23, 0, "(", COL_CYAN, COL_BLUE);
-    gfx_text(24, 0, diff_names[cfg.difficulty], COL_CYAN, COL_BLUE);
-    gfx_text((uint8_t)(24 + gfx_strlen(diff_names[cfg.difficulty])), 0, ")", COL_CYAN, COL_BLUE);
+    gfx_text_off(1, 0, "ZOLIKY/64", COL_YELLOW, COL_BLUE, GFX_TEXT_C6);
+    gfx_text_off(13, 0, "CPU MILEK", COL_WHITE, COL_BLUE, GFX_TEXT_C6);
+    gfx_text_off(23, 0, "(", COL_CYAN, COL_BLUE, GFX_TEXT_C6);
+    gfx_text_off(24, 0, diff_names[cfg.difficulty], COL_CYAN, COL_BLUE, GFX_TEXT_C6);
+    gfx_text_off((uint8_t)(24 + gfx_strlen(diff_names[cfg.difficulty])), 0, ")", COL_CYAN, COL_BLUE, GFX_TEXT_C6);
     s_reset();
     s_app("ROUND ");
     s_appu(game.round);
-    gfx_text((uint8_t)(39 - s_len()), 0, sbufA, COL_YELLOW, COL_BLUE);
+    gfx_text_off((uint8_t)(39 - s_len()), 0, sbufA, COL_YELLOW, COL_BLUE, GFX_TEXT_C6);
 
     /* row 1: CPU card count, card pips, opened state */
     s_reset();
@@ -644,10 +644,10 @@ static void draw_top(void)
     /* row 2: banner */
     if (game.turn == TURN_HUMAN && game.lastWinner == WIN_NONE) {
         gfx_bar(0, 2, 40, 1, COL_BLACK, COL_YELLOW);
-        gfx_text_center_off(2, banner_text(), COL_BLACK, COL_YELLOW, GFX_TEXT_D1);
+        gfx_text_center_off(2, banner_text(), COL_BLACK, COL_YELLOW, GFX_TEXT_C6);
     } else {
         gfx_bar(0, 2, 40, 1, COL_CYAN, COL_DKGREY);
-        gfx_text_center_off(2, banner_text(), COL_CYAN, COL_DKGREY, GFX_TEXT_D1);
+        gfx_text_center_off(2, banner_text(), COL_CYAN, COL_DKGREY, GFX_TEXT_C6);
     }
 }
 
@@ -678,8 +678,8 @@ static uint8_t meld_base_target(void)
 
 static void draw_piles(void)
 {
-    gfx_text_off(PILE_STOCK_COL, 3, "STOCK", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_D1);
-    gfx_text_off(PILE_DISC_COL, 3, "PILE", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_D1);
+    gfx_text_off(PILE_STOCK_COL, 3, "STOCK", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
+    gfx_text_off(PILE_DISC_COL, 3, "PILE", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
 
     /* stock card back 4x5 */
     {
@@ -755,7 +755,7 @@ static void draw_melds(void)
     uint8_t *bandOf = meld_bandOf;
     uint8_t bands, topBand = 0, fi, i, ci;
 
-    gfx_text_off(MELD_X, 3, "MELDS", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_D1);
+    gfx_text_off(MELD_X, 3, "MELDS", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
 
     if (game.meldCount == 0) {
         if (game.round < 3) {
@@ -799,7 +799,7 @@ static void draw_melds(void)
         s_app("/");
         s_appu((uint8_t)((bands + MELD_BANDS - 1) / MELD_BANDS));
     }
-    gfx_text_off((uint8_t)(40 - s_len()), 3, sbufA, COL_YELLOW, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_D1);
+    gfx_text_off((uint8_t)(40 - s_len()), 3, sbufA, COL_YELLOW, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
 }
 
 static void draw_table(void)

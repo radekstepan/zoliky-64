@@ -35,11 +35,11 @@ uint8_t gfx_strlen(const char *s);
 void gfx_text(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg);
 void gfx_text_center(uint8_t row, const char *s, uint8_t fg, uint8_t bg);
 void gfx_text_right(uint8_t right_col, uint8_t row, const char *s, uint8_t fg, uint8_t bg);
-/* text with 1px padding: GFX_TEXT_R1 shifts the glyphs 1px right (left
- * padding), GFX_TEXT_D1 shifts them 1px down (top padding); ASCII row 7 is
- * blank so the down shift loses nothing */
+/* text rendering options: GFX_TEXT_R1 shifts the glyphs 1px right (left
+ * padding); GFX_TEXT_C6 renders a compact 6px-high glyph (font row 5 is
+ * dropped) with 1px blank scanlines above and below inside the cell */
 #define GFX_TEXT_R1 0x01
-#define GFX_TEXT_D1 0x02
+#define GFX_TEXT_C6 0x02
 void gfx_text_off(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg, uint8_t flags);
 void gfx_text_center_off(uint8_t row, const char *s, uint8_t fg, uint8_t bg, uint8_t flags);
 

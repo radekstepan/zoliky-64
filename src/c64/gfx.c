@@ -222,7 +222,12 @@ void gfx_text_off(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t b
         g = font_glyphs[ch];
         sp[i] = cb;
         for (k = 0; k < 8; k++) {
-            uint8_t v = ((flags & GFX_TEXT_D1) && k > 0) ? g[k - 1] : ((flags & GFX_TEXT_D1) ? 0 : g[k]);
+            uint8_t v;
+            if (flags & GFX_TEXT_C6) {
+                v = (k == 0 || k == 7) ? 0 : g[(k == 6) ? 6 : (uint8_t)(k - 1)];
+            } else {
+                v = g[k];
+            }
             if (flags & GFX_TEXT_R1) v = (uint8_t)(v >> 1);
             dp[k] = v;
         }
