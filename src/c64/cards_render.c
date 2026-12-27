@@ -124,19 +124,29 @@ static uint8_t expand_nibble(uint8_t n)
     return (uint8_t)((x << 1) | x);
 }
 
-/* draw an 8x9-cell rounded card frame (white face, black outline) */
+/* draw an 8x9-cell rounded title card frame: white face with a black 1px
+ * outline; the four outer corners are rounded white shapes on the blue
+ * backdrop (a hires cell only holds two colours, so the corner geometry
+ * lives in its own cell). */
 static void title_card_frame(uint8_t col, uint8_t row)
 {
     uint8_t x, y;
     for (y = 0; y < 9; y++) {
         for (x = 0; x < 8; x++) {
-            const uint8_t *pat = 0;
-            if (y == 0) pat = frame_cells[x == 0 ? FC_TL : (x == 7 ? FC_TR : FC_T)];
-            else if (y == 8) pat = frame_cells[x == 0 ? FC_BL : (x == 7 ? FC_BR : FC_B)];
-            else if (x == 0) pat = frame_cells[FC_L];
+            const uint8_t *pat;
+            uint8_t bg = COL_BLACK;
+            if (y == 0 || y == 8) {
+                if (x == 0 || x == 7) {
+                    pat = title_corner_cells[(uint8_t)((y ? 2 : 0) + (x ? 1 : 0))];
+                    bg = COL_BLUE;
+                } else pat = frame_cells[(y == 0) ? FC_T : FC_B];
+            } else if (x == 0) pat = frame_cells[FC_L];
             else if (x == 7) pat = frame_cells[FC_R];
-            if (pat) gfx_cell((uint8_t)(col + x), (uint8_t)(row + y), pat, COL_WHITE, COL_BLACK);
-            else gfx_cell_zero((uint8_t)(col + x), (uint8_t)(row + y), COL_WHITE, COL_WHITE);
+            else {
+                gfx_cell_zero((uint8_t)(col + x), (uint8_t)(row + y), COL_WHITE, COL_WHITE);
+                continue;
+            }
+            gfx_cell((uint8_t)(col + x), (uint8_t)(row + y), pat, COL_WHITE, bg);
         }
     }
 }

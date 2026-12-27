@@ -499,7 +499,7 @@ static void title_draw_backdrop(void)
             cd.id = suit_rank_code(fan_suit[c], fan_rank[c]);
             cd.rep = NO_REP;
         }
-        card_draw_full_scaled((uint8_t)(2 + c * 7), (uint8_t)(7 + dys[c]), &cd);
+        card_draw_full_scaled((uint8_t)(2 + c * 7), (uint8_t)(8 + dys[c]), &cd);
     }
 
     t_msg[0] = 0;
@@ -1037,20 +1037,28 @@ static void draw_hand(void)
         card_draw_full((uint8_t)(x0 + i * pitch), HAND_ROW, &game.pHand[i], COL_BLACK,
                        (i == n - 1) ? 5 : 2);
     }
-    /* 2. selected cards lifted one row with yellow outline and a tab */
-    for (i = 0; i < n; i++) {
-        uint8_t c;
-        if ((int8_t)i == focus) continue;
-        if (!sel_get(game.pHand[i].id)) continue;
-        c = (uint8_t)(x0 + i * pitch);
-        gfx_cell_zero(c, (uint8_t)(HAND_ROW - 2), COL_YELLOW, COL_YELLOW);
-        gfx_cell_zero((uint8_t)(c + 1), (uint8_t)(HAND_ROW - 2), COL_YELLOW, COL_YELLOW);
-        card_draw_full(c, (uint8_t)(HAND_ROW - 1), &game.pHand[i], COL_YELLOW, 5);
-    }
-    /* 3. focused card on top, lifted one row, cyan outline */
-    if (focus >= 0 && focus < (int8_t)n) {
-        uint8_t c = (uint8_t)(x0 + (uint8_t)focus * pitch);
-        card_draw_full(c, (uint8_t)(HAND_ROW - 1), &game.pHand[focus], COL_CYAN, 5);
+    /* 2. selected cards lifted one row with yellow outline and a tab;
+     * the focused card is drawn last on top: yellow if selected, else cyan */
+    for (i = 0; i <= n; i++) {
+        int8_t idx;
+        uint8_t c, outline;
+        bool selected;
+        if (i == n) {
+            if (focus < 0 || focus >= (int8_t)n) continue;
+            idx = focus;
+        } else {
+            idx = (int8_t)i;
+            if (idx == focus) continue;
+            if (!sel_get(game.pHand[idx].id)) continue;
+        }
+        selected = sel_get(game.pHand[idx].id);
+        c = (uint8_t)(x0 + (uint8_t)idx * pitch);
+        outline = selected ? COL_YELLOW : COL_CYAN;
+        if (selected) {
+            gfx_cell_zero(c, (uint8_t)(HAND_ROW - 2), COL_YELLOW, COL_YELLOW);
+            gfx_cell_zero((uint8_t)(c + 1), (uint8_t)(HAND_ROW - 2), COL_YELLOW, COL_YELLOW);
+        }
+        card_draw_full(c, (uint8_t)(HAND_ROW - 1), &game.pHand[idx], outline, 5);
     }
 }
 
@@ -1265,6 +1273,11 @@ static void do_discard(void)
     uint8_t n = collect_selected(ids);
     uint8_t r;
     char cn[6];
+    if (n == 0 && g_zone == ZONE_HAND && game.pCount > 0) {
+        clamp_hand_focus();
+        ids[0] = game.pHand[g_handFocus].id;
+        n = 1;
+    }
     if (n != 1) {
         sfx_play(SFX_INVALID);
         g_set_msg("SELECT ONE CARD TO DISCARD", COL_LTRED, 60);
@@ -2068,7 +2081,7 @@ static void hof_draw(void)
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
     gfx_text_center(1, "HALL OF FAME", COL_YELLOW, COL_BLUE);
     for (i = 1; i <= 38; i++) gfx_cell(i, 2, line_bot, COL_PURPLE, COL_BLUE);
-    gfx_text(4, 4, "RANK  SCORE  LEVEL   ROUNDS  RESULT", COL_CYAN, COL_BLUE);
+    gfx_text(4, 4, "RANK  SCORE LEVEL   ROUNDS RESULT", COL_CYAN, COL_BLUE);
     if (cfg.hofCount == 0) {
         gfx_text_center(9, "NO SCORES YET.", COL_LTGREY, COL_BLUE);
         gfx_text_center(10, "WIN A GAME TO GET LISTED!", COL_LTGREY, COL_BLUE);
@@ -2081,13 +2094,13 @@ static void hof_draw(void)
         s_appu((uint8_t)(i + 1));
         s_app("    ");
         s_appi(e->score);
-        gfx_text(5, row, sbufA, (i == 0) ? COL_YELLOW : COL_WHITE, COL_BLUE);
-        gfx_text(12, row, diff_names[e->difficulty <= 2 ? e->difficulty : 1], COL_CYAN, COL_BLUE);
+        gfx_text(4, row, sbufA, (i == 0) ? COL_YELLOW : COL_WHITE, COL_BLUE);
+        gfx_text(16, row, diff_names[e->difficulty <= 2 ? e->difficulty : 1], COL_CYAN, COL_BLUE);
         s_reset();
         s_app("R");
         s_appu(e->rounds);
-        gfx_text(20, row, sbufA, COL_LTBLUE, COL_BLUE);
-        gfx_text(28, row, e->won ? "WIN" : "LOSS", e->won ? COL_LTGREEN : COL_LTRED, COL_BLUE);
+        gfx_text(24, row, sbufA, COL_LTBLUE, COL_BLUE);
+        gfx_text(31, row, e->won ? "WIN" : "LOSS", e->won ? COL_LTGREEN : COL_LTRED, COL_BLUE);
     }
     for (i = 1; i <= 38; i++) gfx_cell(i, 21, line_top, COL_PURPLE, COL_BLUE);
     gfx_text_center(23, "FIRE / DEL: BACK", COL_LTGREY, COL_BLUE);

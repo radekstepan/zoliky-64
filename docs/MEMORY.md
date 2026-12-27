@@ -159,6 +159,7 @@ declares the regions:
 | 0.1.9 raster-IRQ sound (768 B stack) | 37 850 B `code+data+bss` (+ 768 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 166 B free before the stack in `main` (PRG 37 489 B), no overlap |
 | 0.1.11 rounded card frames + 8×10 title cards | 37 886 B `code+data+bss` (+ 768 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 130 B free before the stack in `main` (PRG 37 525 B), no overlap |
 | 0.1.12 5×5 full cards + 4×4 mini cards + 8×9 title cards | 37 860 B `code+data+bss` (+ 768 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 156 B free before the stack in `main` (PRG 37 454 B), no overlap |
+| 0.1.13 rounded/lower title cards + selection/discard polish | 37 941 B `code+data+bss` (+ 768 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 75 B free before the stack in `main` (PRG 37 535 B), no overlap |
 
 `-Os -Oo` (size optimisation + outliner) is required; `-O2` / `-O2 -Oo`
 either overflow the region or trigger a compiler assertion in Oscar64
@@ -174,13 +175,16 @@ v1.32.273. Adding `-Oz` saves about 100 bytes only.
 Files are written as KERNAL sequential files (`@0:NAME,P,W` / `,P,R`) through
 `krnio_open`/`krnio_read`/`krnio_write`. A save is loaded into the AI scratch
 area first and only copied over `game` after the header and checksum match, so
-a failed load never corrupts the current game.
+a failed load never corrupts the current game. The files live on the D64
+mounted as drive 8; `make run` and `./zoliky64.sh` attach
+`build/zoliky64.d64`, and `make d64` preserves an existing `ZOLIKY.CFG` /
+`ZOLIKY.SAV` pair when rebuilding that image.
 
 ## Memory-map maintenance checklist
 
 * After changing code or data, run `make` and check `build/zoliky64.map`:
-  `bss` must stay below `$9D00` (production stack start; 156 B head-room
-  before it after 0.1.12), `bss_high` below `$CC00`, `bss_ai` below `$C000`,
+  `bss` must stay below `$9D00` (production stack start; 75 B head-room
+  before it after 0.1.13), `bss_high` below `$CC00`, `bss_ai` below `$C000`,
   and no section may cross `$CC00` or `$E000`.
 * The scripted test builds add test-only code and borrow headroom from the
   start of the AI region: `tests/vice/script_main.c` extends the main region

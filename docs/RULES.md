@@ -134,7 +134,10 @@ Ported from `zoliky-95/src/core/ai.ts` (`src/game/ai.c`):
   difficulty and "NEW HIGH SCORE!" if it entered the Hall of Fame.
 * The Hall of Fame keeps the best **5** scores (`HOF_MAX` in `storage.h`),
   sorted descending, with difficulty and rounds; ties go below. It is shown
-  from *Title → HIGH SCORES* and saved in `ZOLIKY.CFG`.
+  from *Title → HIGH SCORES* and saved immediately in `ZOLIKY.CFG` on
+  **drive 8** (the D64 attached by `./zoliky64.sh` / `make run`, i.e.
+  `build/zoliky64.d64`). Without a drive-8 disk image the game runs but
+  cannot persist scores or settings.
 * A game is a single round: the round-over screen offers `PLAY AGAIN` or
   `MAIN MENU`.
 
@@ -149,7 +152,7 @@ Stored in `ZOLIKY.CFG` (33 bytes) and editable on the **SETTINGS** screen
 | `sfx_on` | 0 / 1 | SID sound effects |
 | `music_on` | 0 / 1 | SID background music loop |
 | `table_color` | 0 = green, 1 = blue | Felt colour on the table screen |
-| `hof` | 5 entries | High scores (score, rounds, difficulty, won) |
+| `hof` | 5 entries | High scores (score, rounds, difficulty, won), shown aligned under `RANK SCORE LEVEL ROUNDS RESULT` |
 
 Saved games (`ZOLIKY.SAV`) contain the complete `GameState` (hands, stock,
 discard, table melds, round, opening flags, Jolly Card, counters) and can be

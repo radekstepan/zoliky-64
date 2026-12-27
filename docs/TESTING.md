@@ -202,8 +202,12 @@ same run up to three times, and the D64 boot test rebuilds
 
 Latest full run: 24 checks, 0 failures (before 0.1.12; the dump/screenshot
 outputs are in `build/vice/` and `make shots` copies the curated screenshots
-to `build/shots/`). 0.1.12 re-ran the 41 host tests (0 failures) and refreshed
-every curated screenshot in `docs/screenshots/` through background VICE.
+to `build/shots/`). 0.1.13 re-ran the 41 host tests and both differential
+suites (0 failures), checked the title screen, yellow selected/focused cards,
+immediate `X` discard (selected and focused-only), loaded a persisted high
+score back from `ZOLIKY.CFG` on a D64, verified `make d64` preserves existing
+CFG/SAV files, and refreshed every curated screenshot in `docs/screenshots/`
+through background VICE.
 
 Step 13 also contains an invalid-meld attempt (selecting 2♦, 3♠, 4♠ and
 pressing M, frozen at frame 80 in the `shots` output list below) that shows

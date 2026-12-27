@@ -2,7 +2,7 @@
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from artlib import Screen, rows_bits, ZERO, BLACK, WHITE, RED, CYAN, PURPLE, GREEN, BLUE, YELLOW, ORANGE, BROWN, LTRED, DKGREY, GREY, LTGREEN, LTBLUE, LTGREY
-from tiles import draw_card, FRAME, SMALL_PIP, BIG_PIP, PIP_BOTTOM, STAR_SMALL, STAR_BIG, shift1
+from tiles import draw_card, FRAME, TITLE_CORNERS, SMALL_PIP, BIG_PIP, PIP_BOTTOM, STAR_SMALL, STAR_BIG, shift1
 from fontdata import FONT, _G5
 
 OUT = "/private/var/folders/bg/b63cs5lj109dtpgb4fd6_hp80000gn/T/opencode/title_mock.png"
@@ -96,15 +96,21 @@ def _expand_nibble(n):
 
 
 def draw_title_card(s, col, row, card):
-    """8x9-cell title card: rounded frame + pixel-doubled 3x3 face."""
+    """8x9-cell title card: rounded white corners on blue + frame + doubled 3x3 face."""
     for y in range(9):
         for x in range(8):
-            if y == 0:
-                pat = FRAME['tl'] if x == 0 else FRAME['tr'] if x == 7 else FRAME['t']
-                s.cell(col + x, row + y, pat, WHITE, BLACK)
+            if y == 0 and x == 0:
+                s.cell(col + x, row + y, TITLE_CORNERS['tl'], WHITE, BLUE)
+            elif y == 0 and x == 7:
+                s.cell(col + x, row + y, TITLE_CORNERS['tr'], WHITE, BLUE)
+            elif y == 8 and x == 0:
+                s.cell(col + x, row + y, TITLE_CORNERS['bl'], WHITE, BLUE)
+            elif y == 8 and x == 7:
+                s.cell(col + x, row + y, TITLE_CORNERS['br'], WHITE, BLUE)
+            elif y == 0:
+                s.cell(col + x, row + y, FRAME['t'], WHITE, BLACK)
             elif y == 8:
-                pat = FRAME['bl'] if x == 0 else FRAME['br'] if x == 7 else FRAME['b']
-                s.cell(col + x, row + y, pat, WHITE, BLACK)
+                s.cell(col + x, row + y, FRAME['b'], WHITE, BLACK)
             elif x == 0:
                 s.cell(col + x, row + y, FRAME['l'], WHITE, BLACK)
             elif x == 7:
@@ -140,7 +146,7 @@ def main():
     fan = [dict(r=12, s=0), dict(r=11, s=1), dict(joker=True), dict(r=10, s=2), dict(r=9, s=3)]
     dys = [1, 0, 0, 0, 1]
     for i, cd in enumerate(fan):
-        draw_title_card(s, 2 + i * 7, 7 + dys[i], cd)
+        draw_title_card(s, 2 + i * 7, 8 + dys[i], cd)
     # menu in two columns
     left_items = ["NEW GAME", "DIFF NORMAL", "CONTINUE", "HIGH SCORES"]
     right_items = ["HOW TO PLAY", "INPUT TEST", "SETTINGS"]

@@ -22,7 +22,7 @@ matrix directly has no side effects.
 | `D` | `IN_DRAW` | Draw from the stock pile |
 | `P` | `IN_TAKE` | Take the top discard / add selected cards to a meld |
 | `M` | `IN_MELD` | Meld the selected cards |
-| `X` | `IN_DISCARD` | Discard the selected card |
+| `X` | `IN_DISCARD` | Discard the selected card (or the focused hand card when none is selected) |
 | `J` | `IN_JOLLY` | Take the face-up jolly card (Jolly Hand) |
 | `U` | `IN_UNDO` | Undo draw / take back melds placed this turn |
 | `S` | `IN_SORT` | Sort hand |
@@ -95,7 +95,7 @@ action is reached in Zoliky/64:
 | A | Select / confirm | **Fire** (stick button, SPACE or RETURN) |
 | B | Cancel / deselect | Key `DEL` (or `DEL` in menus) |
 | X | Draw card | Key `D` |
-| Y | Discard selected card | Key `X` |
+| Y | Discard focused/selected card | Key `X` |
 | LB / RB | Previous / next meld | Stick/cursor Left/Right while in the table zone |
 | LT / RT | Sort hand (rank / suit) | Key `S` (single sort as in zoliky-95) |
 | Start | Pause / game menu | Key `RUN/STOP` or `Q` |

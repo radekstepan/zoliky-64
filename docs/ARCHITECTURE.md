@@ -28,7 +28,7 @@ outliner):
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (156 bytes after the card-border/title-height polish).
+  head-room now free in `main` (75 bytes after the title-rounding/selection polish).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -59,7 +59,8 @@ cell.** Reasons:
   columns 1–3 (index rank/small pip in column 1, 16×16 centre pip in columns
   2–3, bottom pip in column 2). Mini meld cards are 32×32 px with frame
   columns 0 and 3 and a 2×2-cell face inside; title cards are 8×9 cells with
-  the 3×3 face pixel-doubled into the six interior columns. Keeping coloured
+  the 3×3 face pixel-doubled into the six interior columns and their own
+  rounded white-on-blue corner cells. Keeping coloured
   face cells out of the border cells means the rounded 1px frame (1px left
   and right outlines, 2px rounded corners) stays continuous on every row
   instead of rank/pip cells poking out past the left and right sides. The
@@ -256,10 +257,14 @@ game.
 ### 3.3 Title screen
 
 Logo rows 2–5, tagline row 6, then a fan of five 8×9-cell pixel-doubled
-cards with rounded 1px frames (centre cards on rows 7–15, outer cards lowered
-one row to rows 8–16). Row 17 is left blank as a gap above the two-column
-menu on rows 18–21, leaving row 22 blank below `HIGH SCORES`; the hint line
-sits on row 23 above the frame.
+cards with rounded 1px frames (centre cards on rows 8–16, outer cards lowered
+one row to rows 9–17). The cards sit one row lower than before; the outer
+cards end on row 17 directly above the two-column menu on rows 18–21, which
+leaves row 22 blank below `HIGH SCORES` and the hint line on row 23 above
+the frame. Title cards use dedicated blue-backed rounded corner cells so the
+white card silhouette itself has noticeably rounder outer corners (the
+2-colour hires cell holds white + blue there; straight edges keep the black
+1px outline from the shared frame cells).
 Menu labels (highlighted and normal) use the compact padded glyph; highlight
 bars get 1px top/bottom text padding.
 
@@ -285,9 +290,11 @@ Layout constants at the top of `ui.c` mirror the reference mock-up:
   hints, …), also using the compact padded glyph so `JOLLY HAND READY!` and
   other messages have 1px top padding;
 * rows 18–24: hand of 5×5-cell cards, pitch 2 columns, focused/selected
-  cards lifted one row and highlighted; sprite 0 arrow above the focused
-  card; zone focus (hand / actions / table) shown by the orange focus frames
-  on the stock, discard, jolly or focused meld.
+  cards lifted one row and highlighted with a yellow outline and tab (the
+  focused card stays yellow when selected; unselected focus uses cyan);
+  sprite 0 arrow above the focused card; zone focus (hand / actions / table)
+  shown by the orange focus frames on the stock, discard, jolly or focused
+  meld.
 
 Rendering dirty flags (`g_dirty`) decide which strips are repainted:
 `game_render_dirty()` calls `draw_top`, `draw_table`, `draw_action_bar`,
@@ -303,8 +310,11 @@ play the matching SFX and set a status message; invalid actions call
 
 CPU turns are paced by `cpu_tick()` with `g_cpuState` 0 draw → 1 think →
 2 discard → 3 wrap-up and `g_cpuTimer` delays; `g_cpuFlashTimer` flashes newly
-placed melds. `handle_game_over()` records the score, updates the Hall of
-Fame (saving `ZOLIKY.CFG` if ranked) and enters the round-over screen.
+placed melds. `do_discard()` accepts the single selected card, or falls back
+to the focused hand card when nothing is selected, so `X` discards
+immediately. `handle_game_over()` records the score, updates the Hall of
+Fame (saving `ZOLIKY.CFG` if ranked) and enters the round-over screen; the
+Hall of Fame columns are aligned under `RANK SCORE LEVEL ROUNDS RESULT`.
 
 ### 3.5 Rendering layer
 
@@ -322,7 +332,7 @@ Fame (saving `ZOLIKY.CFG` if ranked) and enters the round-over screen.
   suits and custom icons to be embedded in ordinary C strings.
 
 `tools/art/gen_assets.py` deterministically regenerates `assets_data.c`
-(80 glyphs, big pips, star, frame cells, felt pattern, back lattice) from
+(80 glyphs, big pips, star, frame cells, title corner cells, felt pattern, back lattice) from
 the same Python font/tile definitions used to render the reference mock-ups.
 
 ### 3.6 Sound (`sound.c`)
@@ -360,7 +370,10 @@ rotating 16-bit checksum over the `GameState` bytes. Loads of the save are
 staged in the AI scratch area and copied into `game` only after validation.
 Settings (33 bytes) are saved immediately whenever changed; the save file is
 written from the pause menu (`SAVE GAME`) and offered through `CONTINUE` on
-the title and `LOAD GAME` in the pause menu when present.
+the title and `LOAD GAME` in the pause menu when present. The files live on
+the D64 mounted as drive 8; the launcher and `make run` attach
+`build/zoliky64.d64` (and `make d64` preserves existing CFG/SAV files when
+rebuilding it), so high scores and settings survive emulator restarts.
 
 ### 3.8 AI (`src/game/ai.c`)
 

@@ -61,6 +61,8 @@ def main():
     order = ['tl', 't', 'tr', 'r', 'b', 'br', 'bl', 'l']
     lines.append(fmt_2d("frame_cells", [tiles.FRAME[k] for k in order], comment="TL, T, TR, R, B, BR, BL, L"))
     lines.append("")
+    lines.append(fmt_2d("title_corner_cells", [tiles.TITLE_CORNERS[k] for k in ['tl', 'tr', 'bl', 'br']], comment="title card rounded corners: TL, TR, BL, BR"))
+    lines.append("")
     felt = rows_bits([
         "#.......",
         "........",

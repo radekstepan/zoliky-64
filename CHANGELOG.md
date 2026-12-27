@@ -4,6 +4,28 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.13 — 2026-12-27
+
+### Patch changes
+
+- Move the title-screen card fan one row lower (centre rows 8–16, outer rows
+  9–17) and give the cards noticeably rounder outer corners using dedicated
+  white-on-blue title corner cells; update the title mock and docs.
+- Keep selected hand cards yellow even while focused (selected cards lift
+  with a yellow outline and tab; unselected focus remains cyan), and make `X`
+  discard the single selected card — or the focused hand card immediately
+  when nothing is selected.
+- Fix Hall of Fame column alignment so the score is not overwritten by the
+  level label.
+- Persist high scores reliably in emulator runs: `make run` now creates and
+  attaches `build/zoliky64.d64` on drive 8 (like `./zoliky64.sh`), and
+  `make d64` preserves existing `ZOLIKY.CFG` / `ZOLIKY.SAV` files. Document
+  that `ZOLIKY.CFG` (with the Hall of Fame) lives on the drive-8 D64 and is
+  not written when the bare PRG is launched without a disk image.
+- Memory map updated: PRG 37,535 B, code 35,690 B, data 1,716 B, BSS 535 B,
+  768 B stack, 75 B free in `main`. Changeset:
+  [`0014-title-rounding-discard-hof.md`](.changeset/0014-title-rounding-discard-hof.md)
+
 ## 0.1.12 — 2026-12-27
 
 ### Patch changes

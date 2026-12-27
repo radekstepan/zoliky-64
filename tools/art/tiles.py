@@ -310,6 +310,53 @@ FRAME = {
     ]),
 }
 
+# title-screen card corner cells: rounded white corners on blue background
+# (only two colours fit in a hires cell, so the outer corner silhouette is
+# rounded and sits directly on the blue backdrop instead of filling a black
+# square); order TL, TR, BL, BR
+TITLE_CORNERS = {
+    'tl': bmp([
+        "........",
+        "...#####",
+        "..######",
+        ".#######",
+        ".#######",
+        ".#######",
+        ".#######",
+        ".#######",
+    ]),
+    'tr': bmp([
+        "........",
+        "#####...",
+        "######..",
+        "#######.",
+        "#######.",
+        "#######.",
+        "#######.",
+        "#######.",
+    ]),
+    'bl': bmp([
+        ".#######",
+        ".#######",
+        ".#######",
+        ".#######",
+        ".#######",
+        "..######",
+        "...#####",
+        "........",
+    ]),
+    'br': bmp([
+        "#######.",
+        "#######.",
+        "#######.",
+        "#######.",
+        "#######.",
+        "######..",
+        "#####...",
+        "........",
+    ]),
+}
+
 # card back pattern (4x5 cells, 8x8 each) - white/ltblue lattice on blue
 def _back_cells():
     # diagonal weave with a small diamond in the middle

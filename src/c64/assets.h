@@ -38,6 +38,7 @@ extern const uint8_t pip_bottom[4][8];       /* full-card bottom pip, 1px lower 
 extern const uint8_t pip_big[4][4][8];       /* [suit][TL,TR,BL,BR] */
 extern const uint8_t star_big[4][8];
 extern const uint8_t frame_cells[8][8];
+extern const uint8_t title_corner_cells[4][8];  /* TL, TR, BL, BR (white on blue) */
 extern const uint8_t felt_pat[8];
 extern const uint8_t back_lat[8];
 

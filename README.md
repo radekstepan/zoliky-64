@@ -22,8 +22,9 @@ Ultimate-specific hardware or APIs.
   Rules validation and meld organisation are checked against the TypeScript
   engine on 1,500 exported cases (0 mismatches).
 * **Hires bitmap card table** (320×200, 2 colours per cell): custom 80-glyph
-  font, card backs, 3×5-cell hand cards, 2×3-cell meld cards, pips and suit
-  symbols, framed selection/highlight, felt dither, hardware sprite arrow over
+  font, card backs, 5×5-cell full cards, 4×4-cell meld cards, rounded
+  title cards, pips and suit symbols, framed selection/highlight, felt
+  dither, hardware sprite arrow over
   the focused card, separate title, help, pause, settings, Hall of Fame,
   input-test and round-over screens.
 * **SID sound**: ten sound effects on voice 3 and an optional quiet two-voice
@@ -62,10 +63,17 @@ arguments are passed to VICE.
 ### VICE manually
 
 ```sh
-make run                    # builds and starts x64sc with the PRG
+make d64                    # build build/zoliky64.d64 (preserves existing saves)
+make run                    # builds, creates the D64 if needed, attaches it on drive 8
 # or, from the repository root:
-x64sc -autostartprgmode 1 -autostart build/zoliky64.prg
+x64sc -autostartprgmode 1 -autostart build/zoliky64.prg -8 build/zoliky64.d64
 ```
+
+High scores, settings and saved games are written to `ZOLIKY.CFG` /
+`ZOLIKY.SAV` inside the disk image attached on **drive 8**
+(`build/zoliky64.d64` when using `./zoliky64.sh` or `make run`). If you start
+the bare PRG without a disk image on drive 8, the game still runs, but those
+files cannot be written and scores/settings disappear when VICE exits.
 
 ### Real C64 / C64 Ultimate
 
@@ -87,7 +95,7 @@ x64sc -autostartprgmode 1 -autostart build/zoliky64.prg
 | Draw from stock | `D` | Action bar → `DRAW` + Fire |
 | Take top discard / add to meld | `P` | Action bar / table + Fire |
 | Meld selected cards | `M` | Action bar → `MELD` + Fire |
-| Discard selected card | `X` | Action bar → `DISCARD` + Fire |
+| Discard focused/selected card | `X` | Action bar → `DISCARD` + Fire |
 | Take Jolly Card | `J` | Table `JOLLY` / action bar |
 | Undo draw / take back melds | `U` | Action bar → `UNDO` |
 | Sort hand | `S` | Action bar → `SORT` |
@@ -96,8 +104,11 @@ x64sc -autostartprgmode 1 -autostart build/zoliky64.prg
 
 Game keys: in the hand zone Left/Right moves the arrow (wrapping from the
 first card to the last and back), Fire selects cards (they lift and turn
-yellow), Up enters the action bar, Down from the table returns. In the table zone Left/Right cycles stock → pile → jolly → melds and
-Fire acts on the focused target. See
+yellow; a selected focused card keeps its yellow outline), Up enters the
+action bar, Down from the table returns. `X` immediately discards the single
+selected card, or the focused hand card when nothing is selected. In the
+table zone Left/Right cycles stock → pile → jolly → melds and Fire acts on
+the focused target. See
 [docs/CONTROLLER_MAPPING.md](docs/CONTROLLER_MAPPING.md) for the
 screen-by-screen map and the Xbox-vs-DB9 discussion.
 

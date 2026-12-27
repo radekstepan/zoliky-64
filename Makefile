@@ -41,12 +41,20 @@ $(PRG): $(PROD_SRCS) $(HEADERS) | $(BUILD)
 	$(OSCAR64) $(OSC_FLAGS) -o=$(PRG) $(PROD_SRCS)
 	@ls -l $(PRG)
 
-# Blank 35-track D64 with the PRG on it; the game stores ZOLIKY.CFG and
-# ZOLIKY.SAV next to it on drive 8.
+# 35-track D64 with the PRG on it; the game stores ZOLIKY.CFG and ZOLIKY.SAV
+# next to it on drive 8. Rebuilding preserves an existing CFG/SAV pair.
 d64: $(PRG)
+	@if [ -f $(D64) ]; then \
+	  rm -f $(BUILD)/zoliky.cfg $(BUILD)/zoliky.sav; \
+	  $(C1541) $(D64) -read zoliky.cfg $(BUILD)/zoliky.cfg >/dev/null 2>&1 || true; \
+	  $(C1541) $(D64) -read zoliky.sav $(BUILD)/zoliky.sav >/dev/null 2>&1 || true; \
+	fi
 	rm -f $(D64)
 	$(C1541) -format "zoliky64,64" d64 $(D64)
 	$(C1541) $(D64) -write $(PRG) zoliky64.prg
+	@if [ -f $(BUILD)/zoliky.cfg ]; then $(C1541) $(D64) -write $(BUILD)/zoliky.cfg zoliky.cfg >/dev/null 2>&1 || true; fi
+	@if [ -f $(BUILD)/zoliky.sav ]; then $(C1541) $(D64) -write $(BUILD)/zoliky.sav zoliky.sav >/dev/null 2>&1 || true; fi
+	@rm -f $(BUILD)/zoliky.cfg $(BUILD)/zoliky.sav
 	@echo "created $(D64)"
 
 # ---------------------------------------------------------------------------
@@ -77,7 +85,8 @@ shots: $(PRG)
 	tests/vice/run_scenarios.sh shots
 
 run: $(PRG)
-	$(X64SC) -autostartprgmode 1 -autostart $(PRG)
+	@[ -f $(D64) ] || $(MAKE) d64
+	$(X64SC) -autostartprgmode 1 -autostart $(PRG) -8 $(D64)
 
 assets:
 	python3 tools/art/gen_assets.py
