@@ -4,6 +4,27 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.11 — 2026-12-27
+
+### Patch changes
+
+- Fix the card frame art: the bottom-right frame cell had a 2px cut-out and
+  the full-card renderer skipped the left/right frame cells on the middle
+  rows, which left a curved notch at the bottom-right corner of hand, discard
+  pile and Jolly cards (and broke side outlines on selected cards). Frame
+  cells now form a symmetric rounded 1px border on all four sides, and full
+  and mini cards draw every frame cell on the top, bottom and side edges.
+- Rename the CPU opponent from `MILEK` to `CPU` in all screen labels, status
+  messages, round-over text, docs and art mock-ups.
+- Make the landing/title-screen cards taller card-shaped 8x10-cell cards
+  (was 8x8 squares) with rounded 1px frames and the same pixel-doubled face;
+  the fan sits on rows 7–16 with outer cards lowered one row to rows 8–17.
+  Memory map updated: PRG 37,525 B, code 35,712 B, data 1,684 B, BSS 490 B,
+  768 B stack, 130 B free in `main`. Scripted VICE test builds now borrow
+  0x200 bytes (plain, was 0x100) and 0x380 bytes (hooks, was 0x300) of
+  test-only headroom from the AI region.
+  Changeset: [`0012-card-frames-cpu-title-cards.md`](.changeset/0012-card-frames-cpu-title-cards.md)
+
 ## 0.1.10 — 2026-12-27
 
 ### Patch changes

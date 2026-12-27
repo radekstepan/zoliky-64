@@ -151,7 +151,7 @@ before the tests above were added:
 * `tests/vice/script_main.c` is a test-only `main()` around the real UI,
   engine and C64 layers (same sources, same memory layout and build flags,
   except the scripted test builds borrow test-only headroom from the start of
-  the AI region: 0x100 bytes for plain scenarios and 0x300 bytes for
+  the AI region: 0x200 bytes for plain scenarios and 0x380 bytes for
   `VICE_HOOKS` scenarios).
 * It injects logical input events at exact frame numbers via
   `input_inject()` (a test hook in `input.c`) and can freeze the main loop
@@ -184,7 +184,7 @@ same run up to three times, and the D64 boot test rebuilds
 | production PRG title | `build/zoliky64.prg`, 25 M cycles | boots to the title screen (non-blank) |
 | D64 image boot | `build/zoliky64.d64` via real IEC LOAD (emulated 1541, 600 M cycles) | the disk delivers `ZOLIKY64.PRG` and the game reaches the title screen (screenshot must be the full ~29 KB title, not the 13 KB BASIC screen) |
 | `02_human_turn` | step 8, freeze 165 | new game → draw: hand, lifted focused card, action bar, status text |
-| `03_cpu_turn` | step 9, freeze 174 | CPU turn: "MILEK DRAWS A CARD" status message, card counts |
+| `03_cpu_turn` | step 9, freeze 174 | CPU turn: "CPU DRAWS A CARD" status message, card counts |
 | `04_help` | step 2, freeze 140 | pause → HOW TO PLAY page 1 |
 | `05_menu` | step 1, freeze 140 | pause menu |
 | `09_diag` | step 5, freeze 100 | INPUT TEST diagnostic screen (live port/keyboard state) |
@@ -212,7 +212,7 @@ menu, save, quit, continue and load paths.
 ### Additional manual/exploratory runs done during development
 
 * Long autoplay runs (step 10: draw, discard, 200-frame cycle) reached round
-  34 with `MILEK ... OPENED`, a 1-meld table and the CPU flashing its new
+  34 with `CPU ... OPENED`, a 1-meld table and the CPU flashing its new
   meld, proving the exact-DP AI works on the real 6502 build (not just the
   host).
 * Step 3 settings run, step 4 save/load, step 5 input test and HOF, step 11

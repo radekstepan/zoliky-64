@@ -499,7 +499,7 @@ static void title_draw_backdrop(void)
             cd.id = suit_rank_code(fan_suit[c], fan_rank[c]);
             cd.rep = NO_REP;
         }
-        card_draw_full_scaled((uint8_t)(2 + c * 7), (uint8_t)(8 + dys[c]), &cd);
+        card_draw_full_scaled((uint8_t)(2 + c * 7), (uint8_t)(7 + dys[c]), &cd);
     }
 
     t_msg[0] = 0;
@@ -605,7 +605,7 @@ static const char *banner_text(void)
         if (game.phase == PHASE_DRAW) return "YOUR TURN: DRAW A CARD";
         return "YOUR TURN: MELD, EXTEND OR DISCARD";
     }
-    return "MILEK IS THINKING...";
+    return "CPU IS THINKING...";
 }
 
 static void draw_top(void)
@@ -615,7 +615,7 @@ static void draw_top(void)
     gfx_bar(0, 0, 40, 2, COL_BLUE, COL_BLUE);
 
     gfx_text_off(1, 0, "ZOLIKY/64", COL_YELLOW, COL_BLUE, GFX_TEXT_C6);
-    gfx_text_off(13, 0, "CPU MILEK", COL_WHITE, COL_BLUE, GFX_TEXT_C6);
+    gfx_text_off(16, 0, "CPU", COL_WHITE, COL_BLUE, GFX_TEXT_C6);
     gfx_text_off(23, 0, "(", COL_CYAN, COL_BLUE, GFX_TEXT_C6);
     gfx_text_off(24, 0, diff_names[cfg.difficulty], COL_CYAN, COL_BLUE, GFX_TEXT_C6);
     gfx_text_off((uint8_t)(24 + gfx_strlen(diff_names[cfg.difficulty])), 0, ")", COL_CYAN, COL_BLUE, GFX_TEXT_C6);
@@ -894,7 +894,7 @@ static uint8_t status_default(void)
 
     if (game.turn != TURN_HUMAN) {
         s_reset();
-        s_app("WATCH THE TABLE - MILEK IS PLAYING");
+        s_app("WATCH THE TABLE - CPU IS PLAYING");
         kc = COL_CYAN;
     } else if (g_zone == ZONE_TABLE) {
         uint8_t kind = table_focus_kind();
@@ -1283,7 +1283,7 @@ static void do_discard(void)
     s_reset();
     s_app("YOU DISCARDED ");
     s_app(cn);
-    s_app(" - MILEK'S TURN");
+    s_app(" - CPU'S TURN");
     g_set_msg(sbufA, COL_LTGREEN, 60);
     g_zone = ZONE_NONE;
     g_cpuState = 0;
@@ -1499,12 +1499,12 @@ static void cpu_tick(void)
         uint8_t src = game_cpu_draw(&game);
         if (src == 1) {
             sfx_play(SFX_MOVE);
-            g_set_msg("MILEK TAKES FROM THE PILE", COL_CYAN, 40);
+            g_set_msg("CPU TAKES FROM THE PILE", COL_CYAN, 40);
         } else if (src == 0) {
             sfx_play(SFX_DRAW);
-            g_set_msg("MILEK DRAWS A CARD", COL_CYAN, 30);
+            g_set_msg("CPU DRAWS A CARD", COL_CYAN, 30);
         } else {
-            g_set_msg("MILEK CANNOT DRAW", COL_CYAN, 40);
+            g_set_msg("CPU CANNOT DRAW", COL_CYAN, 40);
         }
         g_cpuState = 1;
         g_cpuTimer = 14;
@@ -1518,18 +1518,18 @@ static void cpu_tick(void)
         g_cpuFlashTimer = (game.meldCount > oldMelds) ? 50 : 0;
         if (game.meldCount > oldMelds) {
             s_reset();
-            s_app("MILEK MELDS ");
+            s_app("CPU MELDS ");
             s_appu((uint8_t)(game.meldCount - oldMelds));
             s_app((game.meldCount - oldMelds == 1) ? " COMBINATION!" : " COMBINATIONS!");
             g_set_msg(sbufA, COL_CYAN, 55);
             sfx_play(SFX_MELD);
             g_cpuTimer = 42;
         } else if (game.cpuSwapped) {
-            g_set_msg("MILEK SWAPS A JOKER!", COL_CYAN, 55);
+            g_set_msg("CPU SWAPS A JOKER!", COL_CYAN, 55);
             sfx_play(SFX_MOVE);
             g_cpuTimer = 42;
         } else {
-            g_set_msg("MILEK IS THINKING...", COL_CYAN, 20);
+            g_set_msg("CPU IS THINKING...", COL_CYAN, 20);
             g_cpuTimer = 10;
         }
         g_cpuState = 2;
@@ -1551,7 +1551,7 @@ static void cpu_tick(void)
             if (game.discardLen > 0) card_name(&game.discard[game.discardLen - 1], cn);
             else { cn[0] = '?'; cn[1] = 0; }
             s_reset();
-            s_app("MILEK DISCARDS ");
+            s_app("CPU DISCARDS ");
             s_app(cn);
             g_set_msg(sbufA, COL_CYAN, 30);
         }
@@ -2234,12 +2234,12 @@ static void over_draw(void)
     if (over_won) {
         big_text(12, 4, "YOU WIN!", COL_WHITE, COL_YELLOW, COL_BLUE);
     } else {
-        big_text(9, 4, "MILEK WINS!", COL_CYAN, COL_LTBLUE, COL_BLUE);
+        big_text(9, 4, "CPU WINS!", COL_CYAN, COL_LTBLUE, COL_BLUE);
     }
 
     if (over_won) {
         s_reset();
-        s_app("MILEK HAD ");
+        s_app("CPU HAD ");
         s_appu((uint8_t)(-over_score));
         s_app(" CARDS LEFT.");
         gfx_text_center(8, sbufA, COL_LTBLUE, COL_BLUE);

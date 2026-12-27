@@ -103,7 +103,7 @@ drawing (`game_attempt_jolly`, `game_can_take_jolly`):
 * once the player has opened, the Jolly Hand is no longer available
   (`RES_ERR_JOLLY_OPENED`).
 
-### CPU opponent (MILEK)
+### CPU opponent
 
 Ported from `zoliky-95/src/core/ai.ts` (`src/game/ai.c`):
 
@@ -179,7 +179,7 @@ The table below lists every parameter that a different variant would touch.
 | Hand / meld table limits | 16 cards, 16 melds, 16 meld cards, 16 additions | `MAX_HAND`, `MAX_MELDS`, `MAX_MELD_CARDS`, `MAX_ADDS` in `engine.h` |
 | AI candidate / memo limits | 512 candidates, 512 memo entries, 13-card hand | `MAX_CAND`, `MEMO_SIZE`, `MAX_AI_HAND` in `ai.c` |
 | CPU pacing in the UI | 14/42/10 frame delays | `cpu_tick()` in `src/c64/ui.c` |
-| CPU name | `MILEK` | `banner_text()` and strings in `src/c64/ui.c` |
+| CPU label | `CPU` | `banner_text()` and strings in `src/c64/ui.c` |
 | Hall of Fame size | 5 | `HOF_MAX` in `src/c64/storage.h` |
 
 Changing any rule that affects decisions or validation must be mirrored in

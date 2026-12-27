@@ -63,7 +63,8 @@ static void build_full(const Card *c, uint8_t outline)
             const uint8_t *pat = 0;
             if (y == 0) pat = frame_cells[x == 0 ? FC_TL : (x == 3 ? FC_TR : FC_T)];
             else if (y == 4) pat = frame_cells[x == 0 ? FC_BL : (x == 3 ? FC_BR : FC_B)];
-            else if (y == 3 && x == 3) pat = frame_cells[FC_R];
+            else if (x == 0) pat = frame_cells[FC_L];
+            else if (x == 3) pat = frame_cells[FC_R];
             if (pat) st_cell(x, y, pat, white, outline);
             else st_zero(x, y, white, white);
         }
@@ -122,12 +123,29 @@ static uint8_t expand_nibble(uint8_t n)
     return (uint8_t)((x << 1) | x);
 }
 
-/* draw a big 8x8-cell title card: a 1px full frame around the white interior,
- * with the 4x3-cell face (rank, small pip, 16x16 centre pip, bottom pip)
- * pixel-doubled into 6x6 cells centred inside the frame. The blank spacer
- * column is dropped so every card keeps its full border even when the next
- * card overlaps one border column. Tiling whole cells 2x2 instead would
- * duplicate rank glyphs and frame edges. */
+/* draw an 8x10-cell rounded card frame (white face, black outline) */
+static void title_card_frame(uint8_t col, uint8_t row)
+{
+    uint8_t x, y;
+    for (y = 0; y < 10; y++) {
+        for (x = 0; x < 8; x++) {
+            const uint8_t *pat = 0;
+            if (y == 0) pat = frame_cells[x == 0 ? FC_TL : (x == 7 ? FC_TR : FC_T)];
+            else if (y == 9) pat = frame_cells[x == 0 ? FC_BL : (x == 7 ? FC_BR : FC_B)];
+            else if (x == 0) pat = frame_cells[FC_L];
+            else if (x == 7) pat = frame_cells[FC_R];
+            if (pat) gfx_cell((uint8_t)(col + x), (uint8_t)(row + y), pat, COL_WHITE, COL_BLACK);
+            else gfx_cell_zero((uint8_t)(col + x), (uint8_t)(row + y), COL_WHITE, COL_WHITE);
+        }
+    }
+}
+
+/* draw a big 8x10-cell title card: rounded 1px frame around the white
+ * interior, with the 4x3-cell face (rank, small pip, 16x16 centre pip,
+ * bottom pip) pixel-doubled into 6x6 cells centred inside the frame. The
+ * blank spacer column is dropped so every card keeps its full border even
+ * when the next card overlaps one border column. Tiling whole cells 2x2
+ * instead would duplicate rank glyphs and frame edges. */
 void card_draw_full_scaled(uint8_t col, uint8_t row, const Card *c)
 {
     uint8_t dx, dy, rr, sx, sy;
@@ -135,7 +153,7 @@ void card_draw_full_scaled(uint8_t col, uint8_t row, const Card *c)
 
     build_full(c, COL_BLACK);
 
-    gfx_box(col, row, 8, 8, COL_WHITE, COL_BLACK);
+    title_card_frame(col, row);
 
     for (sy = 1; sy <= 3; sy++) {
         for (sx = 0; sx <= 3; sx++) {
@@ -151,7 +169,7 @@ void card_draw_full_scaled(uint8_t col, uint8_t row, const Card *c)
                                                          : (uint8_t)(src & 0x0F));
                     }
                     gfx_cell_packed((uint8_t)(col + ox + dx),
-                                    (uint8_t)(row + sy * 2 - 1 + dy), pat, stamp_col[i]);
+                                    (uint8_t)(row + sy * 2 + dy), pat, stamp_col[i]);
                 }
             }
         }

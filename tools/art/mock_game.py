@@ -48,7 +48,7 @@ def felt(s):
             s.cell(c, r, FELT_PAT, GREEN, BLACK)
 
 
-def draw_top(s, cpu_name="MILEK", diff="NORMAL", cards=11, opened=True, round_no=4, status="CPU IS THINKING...", status_style="cpu", open_pts=0, open_pure=False, round3=True):
+def draw_top(s, cpu_name="CPU", diff="NORMAL", cards=11, opened=True, round_no=4, status="CPU IS THINKING...", status_style="cpu", open_pts=0, open_pure=False, round3=True):
     # rows 0..1: blue info panel, row 2: status banner
     for r in (0, 1):
         for c in range(40):
@@ -187,7 +187,7 @@ def draw_hand(s, hand, focus_idx=0, selected=None):
 def main():
     s = Screen()
     s.fill(BLACK, BLACK)
-    draw_top(s, cpu_name="MILEK", diff="HARD", cards=11, opened=False, round_no=6,
+    draw_top(s, cpu_name="CPU", diff="HARD", cards=11, opened=False, round_no=6,
              status="YOUR TURN: MELD, EXTEND OR DISCARD", status_style="human",
              open_pts=30, open_pure=False)
     felt(s)

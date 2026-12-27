@@ -1,7 +1,7 @@
 # Žolíky/64 — Czech Rummy for the Commodore 64 & C64 Ultimate
 
 A complete, native C64 card game: Czech Rummy (*Žolíky*) played against the
-computer opponent **MILEK** on a green or blue card table, in the style of
+computer opponent (**CPU**) on a green or blue card table, in the style of
 late-1980s C64 games. Written in C with [Oscar64](https://github.com/drmortalwombat/oscar64),
 running on any PAL Commodore 64 (64 KB, VIC-II hires bitmap, SID, CIA) — and
 therefore on the Commodore 64 Ultimate as well, without using any

@@ -28,7 +28,7 @@ outliner):
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (166 bytes after the sound-IRQ layout).
+  head-room now free in `main` (130 bytes after the title-card frame polish).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -59,8 +59,11 @@ cell.** Reasons:
   by a `0` — across the full 7-row digit height so it reads clearly on full,
   title and mini cards. The corner rank/suit index has a 1px left inset on
   full and mini cards, the full card's bottom suit pip uses its own
-  `pip_bottom` art one pixel lower (so it clears the 16×16 centre pip),
-  and the game top row, banner and `STOCK` `PILE` `MELDS` headers use
+  `pip_bottom` art one pixel lower (so it clears the 16×16 centre pip).
+  Frame cells use a symmetric rounded 1px border on all four sides; full and
+  mini cards draw the side cells on every interior row so the right/bottom
+  borders stay continuous (the old bottom-right cell cut a 2px notch). The
+  game top row, banner and `STOCK` `PILE` `MELDS` headers use
   `gfx_text_off()`: a compact 6px-high glyph (`GFX_TEXT_C6`) leaves 1px of
   padding above and below inside the cell, so headers clear the cards below
   and the yellow banner has breathing room; the action-bar buttons, status
@@ -85,7 +88,7 @@ Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
 at `$CC00`, game state at `$C000–$C621`, AI working memory (7.3 KB) in the
 RAM under the BASIC ROM (`$A000–$BC67`), and the program itself in
-`$0880–$9FFF` (code 35 676 B, data 1 684 B, BSS 490 B, 768 B soft stack, 166 B
+`$0880–$9FFF` (code 35 712 B, data 1 684 B, BSS 490 B, 768 B soft stack, 130 B
 free). An earlier layout (bitmap at `$A000`, matrix at `$8400`) overlapped
 the colour matrix with code/rodata and was discarded.
 
@@ -246,10 +249,10 @@ game.
 
 ### 3.3 Title screen
 
-Logo rows 2–5, tagline row 6, then one blank row and a fan of five 8×8-cell
-pixel-doubled cards (rows 8–15, outer cards lowered one row) with one blank
-row above the menu. The two-column menu occupies rows 18–21, leaving row 22
-blank below `HIGH SCORES`, and the hint line sits on row 23 above the frame.
+Logo rows 2–5, tagline row 6, then a fan of five 8×10-cell pixel-doubled
+cards with rounded 1px frames (centre cards on rows 7–16, outer cards lowered
+one row to rows 8–17). The two-column menu occupies rows 18–21, leaving row
+22 blank below `HIGH SCORES`, and the hint line sits on row 23 above the frame.
 Menu labels (highlighted and normal) use the compact padded glyph; highlight
 bars get 1px top/bottom text padding.
 
@@ -259,7 +262,7 @@ Layout constants at the top of `ui.c` mirror the reference mock-up:
 
 * rows 0–2: top bar (title, difficulty, round; CPU card count + pips +
   `OPENED`/`NO MELDS YET`/`NOT OPENED`; banner: `YOUR TURN…` highlighted
-  yellow or `MILEK IS THINKING…`). Row 0 uses the compact padded glyph and
+  yellow or `CPU IS THINKING…`). Row 0 uses the compact padded glyph and
   the banner text has 1px top/bottom padding inside its bar;
 * rows 3–15: table (stock back + count, discard top card, face-up Jolly Card
   + `JOLLY` label, meld area with 2×3-cell mini cards in up to three bands
@@ -369,7 +372,7 @@ the title and `LOAD GAME` in the pause menu when present.
 
 ## 4. Deliberate limitations and possible extensions
 
-* One human vs one CPU opponent named MILEK (zoliky-95 scope); the rules
+* One human vs one CPU opponent labelled CPU (zoliky-95 scope); the rules
   engine has fixed opening/round values rather than a rule-editor UI, because
   the full feature set fills the 64 KB address space (see [RULES.md](RULES.md)
   for every constant to change for house rules).
