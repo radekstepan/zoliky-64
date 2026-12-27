@@ -207,7 +207,10 @@ suites (0 failures), checked the title screen, yellow selected/focused cards,
 immediate `X` discard (selected and focused-only), loaded a persisted high
 score back from `ZOLIKY.CFG` on a D64, verified `make d64` preserves existing
 CFG/SAV files, and refreshed every curated screenshot in `docs/screenshots/`
-through background VICE.
+through background VICE. 0.1.15 re-ran the 41 host tests and both
+differential suites (0 failures), verified the shifted discard pile gap and
+raised title fan through background VICE, and refreshed the affected
+screenshots.
 
 Step 13 also contains an invalid-meld attempt (selecting 2♦, 3♠, 4♠ and
 pressing M, frozen at frame 80 in the `shots` output list below) that shows

@@ -30,7 +30,7 @@
 
 /* screen layout constants (must match tools/art/mock_game.py) */
 #define PILE_STOCK_COL 0
-#define PILE_DISC_COL  6
+#define PILE_DISC_COL  5
 #define PILE_CARD_ROW  4
 #define MELD_X         11
 #define MELD_Y         4
@@ -499,7 +499,7 @@ static void title_draw_backdrop(void)
             cd.id = suit_rank_code(fan_suit[c], fan_rank[c]);
             cd.rep = NO_REP;
         }
-        card_draw_full_scaled((uint8_t)(2 + c * 7), (uint8_t)(8 + dys[c]), &cd);
+        card_draw_full_scaled((uint8_t)(2 + c * 7), (uint8_t)(7 + dys[c]), &cd);
     }
 
     t_msg[0] = 0;
@@ -679,7 +679,7 @@ static uint8_t meld_base_target(void)
 static void draw_piles(void)
 {
     gfx_text_off(PILE_STOCK_COL, 3, "STOCK", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
-    gfx_text_off(PILE_DISC_COL, 3, "PILE", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
+    gfx_text_off((uint8_t)(PILE_DISC_COL + 1), 3, "PILE", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
 
     /* stock card back 5x5 */
     {
@@ -809,7 +809,7 @@ static void draw_table(void)
 {
     gfx_felt(0, 3, 40, 13, table_color);
     /* header label plates */
-    gfx_bar(0, 3, 5, 1, COL_LTGREEN, COL_BLACK);
+    gfx_bar(0, 3, 4, 1, COL_LTGREEN, COL_BLACK);
     gfx_bar(PILE_DISC_COL, 3, 4, 1, COL_LTGREEN, COL_BLACK);
     gfx_bar(MELD_X, 3, 13, 1, COL_YELLOW, COL_BLACK);
     gfx_bar(26, 3, 14, 1, COL_YELLOW, COL_BLACK);

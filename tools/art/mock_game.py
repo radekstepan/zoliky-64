@@ -30,7 +30,7 @@ FELT_DARK = rows_bits([
 
 # layout constants (must match src/c64/ui.c)
 COLS, ROWS = 40, 25
-PILE_X0, PILE_X1 = 0, 6
+PILE_X0, PILE_X1 = 0, 5
 MELD_X, MELD_Y = 11, 4
 MELD_AREA_W = 29
 ACT_ROW, STATUS_ROW = 16, 17
@@ -89,11 +89,11 @@ def draw_piles(s, deck_count=86, discard=None, bottom=None, round_no=4):
     _draw_back(s, 0, 4)
     s.text(1, 9, str(deck_count).rjust(2), YELLOW, BLACK)
     if discard is not None:
-        draw_card(s, 6, 4, discard)
+        draw_card(s, 5, 4, discard)
     else:
         for yy in range(5):
             for xx in range(5):
-                s.cell(6 + xx, 4 + yy, ZERO, DKGREY, DKGREY)
+                s.cell(5 + xx, 4 + yy, ZERO, DKGREY, DKGREY)
     s.text(0, 10, "JOLLY", (YELLOW if (round_no >= 3) else GREY), BLACK)
     if bottom is not None:
         draw_card(s, 0, 11, bottom)

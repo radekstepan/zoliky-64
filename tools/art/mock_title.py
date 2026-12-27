@@ -146,7 +146,7 @@ def main():
     fan = [dict(r=12, s=0), dict(r=11, s=1), dict(joker=True), dict(r=10, s=2), dict(r=9, s=3)]
     dys = [1, 0, 0, 0, 1]
     for i, cd in enumerate(fan):
-        draw_title_card(s, 2 + i * 7, 8 + dys[i], cd)
+        draw_title_card(s, 2 + i * 7, 7 + dys[i], cd)
     # menu in two columns
     left_items = ["NEW GAME", "DIFF NORMAL", "CONTINUE", "HIGH SCORES"]
     right_items = ["HOW TO PLAY", "INPUT TEST", "SETTINGS"]

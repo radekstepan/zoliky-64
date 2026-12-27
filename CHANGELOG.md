@@ -4,6 +4,19 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.15 — 2026-12-27
+
+### Patch changes
+
+- Shift the discard pile one column left (cols 5–9) so there is a one-column
+  felt gap (col 10) between the pile and the meld area at col 11; keep the
+  `STOCK PILE MELDS` headers separated and update the game mock.
+- Raise the title-screen card fan one row (centre rows 7–15, outer rows 8–16),
+  restoring row 17 as a clear gap above the menu on row 18.
+- Memory map updated: PRG 37,532 B, code 35,687 B, data 1,716 B, BSS 535 B,
+  768 B stack, 78 B free in `main`. Changeset:
+  [`0016-pile-gap-title-up.md`](.changeset/0016-pile-gap-title-up.md)
+
 ## 0.1.14 — 2026-12-27
 
 ### Patch changes

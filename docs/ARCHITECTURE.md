@@ -257,11 +257,10 @@ game.
 ### 3.3 Title screen
 
 Logo rows 2–5, tagline row 6, then a fan of five 8×9-cell pixel-doubled
-cards with rounded 1px frames (centre cards on rows 8–16, outer cards lowered
-one row to rows 9–17). The cards sit one row lower than before; the outer
-cards end on row 17 directly above the two-column menu on rows 18–21, which
-leaves row 22 blank below `HIGH SCORES` and the hint line on row 23 above
-the frame. Title cards use dedicated blue-backed rounded corner cells so the
+cards with rounded 1px frames (centre cards on rows 7–15, outer cards lowered
+one row to rows 8–16). Row 17 is a clear gap above the two-column menu on rows
+18–21, which leaves row 22 blank below `HIGH SCORES` and the hint line on row
+23 above the frame. Title cards use dedicated blue-backed rounded corner cells so the
 white card silhouette itself has noticeably rounder outer corners (the
 2-colour hires cell holds white + blue there; straight edges keep the black
 1px outline from the shared frame cells).
@@ -276,9 +275,11 @@ Layout constants at the top of `ui.c` mirror the reference mock-up:
   `OPENED`/`NO MELDS YET`/`NOT OPENED`; banner: `YOUR TURN…` highlighted
   yellow or `CPU IS THINKING…`). Row 0 uses the compact padded glyph and
   the banner text has 1px top/bottom padding inside its bar;
-* rows 3–15: table (stock back + count, discard top card, face-up Jolly Card
-  + `JOLLY` label, meld area with 4×4-cell mini cards in up to three bands
-  with paging `1/2` when needed, `N MELDS`, felt pattern green or blue);
+* rows 3–15: table (stock back + count at cols 0–4, discard top card at
+  cols 5–9 leaving a one-column gap before the meld area at col 11, face-up
+  Jolly Card + `JOLLY` label, meld area with 4×4-cell mini cards in up to
+  three bands with paging `1/2` when needed, `N MELDS`, felt pattern green or
+  blue);
 * row 16: action bar (`DRAW`, `TAKE PILE`, `JOLLY`, `MELD`, `DISCARD`,
   `UNDO`, `SORT`, `MENU`), enabled actions blue/white, focused action
   highlighted yellow, disabled grey; CPU turn only shows `MENU`; labels use
