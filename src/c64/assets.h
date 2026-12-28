@@ -35,8 +35,10 @@ enum {
 extern const uint8_t font_glyphs[FONT_COUNT][8];
 extern const uint8_t pip_small[4][8];        /* hearts, spades, diamonds, clubs (7px wide) */
 extern const uint8_t pip_bottom[4][8];       /* full-card bottom pip, 1px lower */
-extern const uint8_t pip_big[4][4][8];       /* [suit][TL,TR,BL,BR] */
+extern const uint8_t pip_big[4][4][8];       /* [suit][TL,TR,BL,BR] (title cards) */
 extern const uint8_t star_big[4][8];
+extern const uint8_t pip_tall[4][2][8];      /* narrow full-card centre pip [suit][top,bottom] */
+extern const uint8_t star_tall[2][8];
 extern const uint8_t frame_cells[8][8];
 extern const uint8_t title_corner_cells[4][8];  /* TL, TR, BL, BR (white on blue) */
 extern const uint8_t felt_pat[8];

@@ -56,24 +56,24 @@ cell.** Reasons:
   by `tools/art/fontdata.py` + `gen_assets.py`), framed boxes, felt dither
   patterns, card backs and procedural mini cards for melds.
 * Card faces are **drawn procedurally** in `src/c64/cards_render.c` (corner
-  rank + suit glyph, large pips, 5×5-cell full cards, 4×4-cell mini meld
-  cards and 8×9-cell title cards) — no per-card bitmaps are stored, which
+  rank + suit glyph, tall pips, narrow 4×5-cell full cards, 4×4-cell mini
+  meld cards and 8×9-cell title cards) — no per-card bitmaps are stored, which
   keeps memory small and makes every card crisp at all sizes. Full cards are
-  40×40 px with dedicated frame columns at cells 0 and 4; the face sits in
-  columns 1–3 (index rank/small pip in column 1, 16×16 centre pip in columns
-  2–3, bottom pip in column 2). Mini meld cards are 32×32 px with frame
-  columns 0 and 3 and a 2×2-cell face inside; title cards are 8×9 cells with
-  the 3×3 face pixel-doubled into the six interior columns and their own
-  rounded white-on-blue corner cells. Keeping coloured
-  face cells out of the border cells means the rounded 1px frame (1px left
-  and right outlines, 2px rounded corners) stays continuous on every row
-  instead of rank/pip cells poking out past the left and right sides. The
-  corner rank/suit index has a 1px left inset inside its interior column on
-  full and mini cards, and the full card's bottom suit pip uses its own
-  `pip_bottom` art one pixel lower (so it clears the 16×16 centre pip). The
-  `10` corner index uses the custom `CH_TEN` glyph — an upright `1` (centred
-  stem with flag and base) followed by a `0` — across the full 7-row digit
-  height so it reads clearly on full, title and mini cards. The
+  32×40 px with dedicated frame columns at cells 0 and 3; the face sits in
+  columns 1–2 (index rank/small pip in column 1, 8×16 `pip_tall`/`star_tall`
+  centre pip and bottom pip in column 2). Mini meld cards are 32×32 px with
+  frame columns 0 and 3 and a 2×2-cell face inside. Title cards remain 8×9
+  cells with the 3×3 face (16×16 `pip_big`/`star_big`) pixel-doubled into the
+  six interior columns and their own rounded white-on-blue corner cells.
+  Keeping coloured face cells out of the border cells means the rounded 1px
+  frame (1px left and right outlines, 2px rounded corners) stays continuous
+  on every row instead of rank/pip cells poking out past the left and right
+  sides. The corner rank/suit index has a 1px left inset inside its interior
+  column on full and mini cards, and the full card's bottom suit pip uses its
+  own `pip_bottom` art one pixel lower (so it clears the tall centre pip).
+  The `10` corner index uses the custom `CH_TEN` glyph — an upright `1`
+  (centred stem with flag and base) followed by a `0` — across the full
+  7-row digit height so it reads clearly on full, title and mini cards. The
   game top row, banner and `STOCK` `PILE` `MELDS` headers use
   `gfx_text_off()`: a compact 6px-high glyph (`GFX_TEXT_C6`) leaves 1px of
   padding above and below inside the cell, so headers clear the cards below
@@ -97,11 +97,11 @@ cell.** Reasons:
 
 Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
-at `$CC00`, game state at `$C000–$C621`, AI working memory (6 056 B) in the
-RAM under the BASIC ROM (`$A000–$B7A7`), the relocated BAL8TRO music runtime
-at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`, and the program itself in
-`$0880–$9FFF` (code 36 163 B, data 1 652 B, BSS 520 B, 432 B soft stack,
-17 B padding). The PRG also carries a boot-only `mus_boot` image at
+at `$CC00`, game state at `$C000–$C621`, the AI/UI/sound/input working region
+(6 012 B, including the 5 720 B `ai_ram`) in the RAM under the BASIC ROM
+(`$A000–$B77C`), the relocated BAL8TRO music runtime at `$0400–$07FF`,
+`$BA00–$BFFF` and `$C622–$CBFF`, and the program itself in `$0880–$9FFF`
+(code 36 340 B, data 1 732 B, BSS 3 B, 704 B soft stack, 5 B padding). The PRG also carries a boot-only `mus_boot` image at
 `$CC00–$CFFF` (over the colour-matrix range), copied to `$0400` before
 `gfx_init()` clears the matrix, which is why the PRG is 51 201 B. An earlier
 layout (bitmap at `$A000`, matrix at `$8400`) overlapped the colour matrix
@@ -300,11 +300,11 @@ Layout constants at the top of `ui.c` mirror the reference mock-up:
   `OPENED`/`NO MELDS YET`/`NOT OPENED`; banner: `YOUR TURN…` highlighted
   yellow or `CPU IS THINKING…`). Row 0 uses the compact padded glyph and
   the banner text has 1px top/bottom padding inside its bar;
-* rows 3–15: table (stock back + count at cols 0–4, discard top card at
-  cols 5–9 leaving a one-column gap before the meld area at col 11, face-up
-  Jolly Card + `JOLLY` label, meld area with 4×4-cell mini cards in up to
-  three bands with paging `1/2` when needed, `N MELDS`, felt pattern green or
-  blue);
+* rows 3–15: table (4×5 stock back at cols 0–3 with the remaining deck count
+  on row 9 at col 2, discard top card at cols 5–8 with its `PILE` header
+  aligned at col 5, face-up Jolly Card + `JOLLY` label, meld area at col 11
+  with 4×4-cell mini cards in up to three bands with paging `1/2` when
+  needed, `N MELDS`, felt pattern green or blue);
 * row 16: action bar (`DRAW`, `TAKE PILE`, `JOLLY`, `MELD`, `DISCARD`,
   `UNDO`, `SORT`, `MENU`), enabled actions blue/white, focused action
   highlighted yellow, disabled grey; CPU turn only shows `MENU`; labels use
@@ -315,12 +315,14 @@ Layout constants at the top of `ui.c` mirror the reference mock-up:
   round 1–2 notice, jolly ready, opening progress `n/36 PTS`, selection
   hints, …), also using the compact padded glyph so `JOLLY HAND READY!` and
   other messages have 1px top padding;
-* rows 18–24: hand of 5×5-cell cards, pitch 2 columns, focused/selected
-  cards lifted one row and highlighted with a yellow outline and tab (the
-  focused card stays yellow when selected; unselected focus uses cyan);
-  sprite 0 arrow above the focused card; zone focus (hand / actions / table)
-  shown by the orange focus frames on the stock, discard, jolly or focused
-  meld.
+* rows 18–24: hand of narrow 4×5-cell cards, pitch 3 columns for a normal
+  hand of up to 13 cards (pitch 2 for 14–16 cards), so each overlapped card
+  shows three columns — frame, rank/small suit and the tall centre suit pip —
+  and the 13-card hand spans all 40 columns; focused/selected cards lift one
+  row with a yellow outline and tab (the focused card stays yellow when
+  selected; unselected focus uses cyan); sprite 0 arrow above the focused
+  card; zone focus (hand / actions / table) shown by the orange focus frames
+  on the stock, discard, jolly or focused meld.
 
 Rendering dirty flags (`g_dirty`) decide which strips are repainted:
 `game_render_dirty()` calls `draw_top`, `draw_table`, `draw_action_bar`,
@@ -457,16 +459,21 @@ rebuilding it), so high scores and settings survive emulator restarts.
 * `dp_solve(mask)` computes the best `(card count, points)` partition of a
   hand mask with an open-addressing memo table of 512 entries; it also tracks
   the best partition containing a pure run so an unopened CPU knows whether it
-  can satisfy the opening requirement.
+  can satisfy the opening requirement. The recursive solver reaches up to 14
+  frames on a 13-card hand (14×22 B + main's 6 B = 314 B of soft stack); the
+  704 B stack budget leaves 331 B of dynamic area below the initial SP, so a
+  full round-3 hard CPU turn no longer overflows into `bss`/game state (the
+  earlier 432 B budget had only 59 B of dynamic area and froze mid-turn).
 * `reconstruct()` recovers the chosen melds; `pick_best_discard()` scores
   each remaining card by meld potential, static value and opponent
   observation; `find_joker_swaps()` finds swap opportunities on table sets.
 * Difficulty tuning (easy/normal/hard) as listed in [RULES.md](RULES.md).
-* All AI working arrays (`ai_ram`, 6 056 bytes, 480 candidate entries; max
-  observed 387) live in the `bss_ai` region (`$A000–$B7A7`); the rest of the code never touches that memory during
-  normal play. The old 1 024 B `ai_seen` bitmap was removed to make room for
-  the relocated `mus_r1` music region at `$BA00–$BFFF`; the exact DP results
-  and search behaviour are unchanged.
+* All AI working arrays (`ai_ram`, 5 720 bytes, 424 candidate entries; max
+  observed 387) live in the `bss_ai` region (`$A000–$B77C`), together with
+  the relocated UI/sound/cfg/input state; the rest of the code never touches
+  that memory during normal play. The old 1 024 B `ai_seen` bitmap was removed
+  to make room for the relocated `mus_r1` music region at `$BA00–$BFFF`; the
+  exact DP results and search behaviour are unchanged.
 
 ## 4. Deliberate limitations and possible extensions
 

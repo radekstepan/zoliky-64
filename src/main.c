@@ -7,20 +7,23 @@
  *
  * Memory map (see docs/MEMORY.md):
  *   $0801-$087F  BASIC stub + Oscar64 startup
- *   $0880-$9FFF  program: code, data, BSS, heap, soft stack ($9E50-$9FFF)
- *   $A000-$BFFF  AI working memory (bss_ai) - RAM under BASIC ROM, visible in
- *                gameplay ($01=$35) and during KERNAL I/O ($01=$36)
- *   $C000-$CBFF  game state + UI/engine scratch (bss_high)
+ *   $0880-$9D3F  program: code, data, 3 B IEC bss, 5 B padding
+ *   $9D40-$9FFF  soft stack (704 B: 333 B STACK + 367 B static + 4 B sstack)
+ *   $A000-$B77B  AI/UI/sound/cfg/input working region (bss_ai) - RAM under
+ *                BASIC ROM, visible in gameplay ($01=$35) and KERNAL I/O ($36)
+ *   $B77C-$B9FF  free
+ *   $BA00-$BFFF  relocated BAL8TRO music player (mus_r1)
+ *   $C000-$C621  game state + UI/engine scratch (bss_high)
+ *   $C622-$CBFF  relocated BAL8TRO music data (mus_r2)
  *   $CC00-$CFE7  VIC hires colour matrix, $CFF8-$CFFF sprite pointers (VIC bank 3)
  *   $D000-$DFFF  I/O
  *   $E000-$FF3F  hires bitmap (8000 bytes, RAM under KERNAL ROM)
  *   $FF40-$FF7F  sprite 0 pattern (unused tail of the bitmap block)
  *   $FFFA-$FFFF  CPU vectors (RAM, active while KERNAL is banked out)
  *
- * CPU banking: gameplay runs with $01=$35 (RAM under KERNAL visible, BASIC ROM
- * still mapped in, I/O visible). KERNAL calls temporarily switch to $01=$36
- * (KERNAL + I/O visible, BASIC off); the CPU AI switches to $01=$36 while it
- * uses its working arrays under BASIC and then switches back.
+ * CPU banking: gameplay runs with $01=$35 (RAM under both ROMs visible, I/O
+ * visible). KERNAL/disk I/O windows use $01=$36 (KERNAL + I/O visible, BASIC
+ * RAM); the CPU AI runs in $35 where $A000-$BFFF is already RAM.
  */
 #include <c64/vic.h>
 #include <c64/cia.h>
@@ -33,9 +36,9 @@
 #include "c64/storage.h"
 #include "c64/ui.h"
 
-/* no heap: all data is static; the soft stack is small (static call analysis) */
+/* no heap; 704 B soft stack covers recursive dp_solve worst-case dynamic use */
 #pragma heapsize(0)
-#pragma stacksize(432)
+#pragma stacksize(704)
 
 #pragma region( main, 0x0880, 0xA000, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )

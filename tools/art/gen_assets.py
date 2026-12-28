@@ -58,6 +58,19 @@ def main():
         lines.append("    { " + fmt_bytes(cell) + " },")
     lines.append("};")
     lines.append("")
+    lines.append("const uint8_t pip_tall[4][2][8] = {")
+    for s in range(4):
+        lines.append("    { /* suit %d */" % s)
+        for cell in tiles.PIP_TALL[s]:
+            lines.append("        { " + fmt_bytes(cell) + " },")
+        lines.append("    },")
+    lines.append("};")
+    lines.append("")
+    lines.append("const uint8_t star_tall[2][8] = {")
+    for cell in tiles.STAR_TALL:
+        lines.append("    { " + fmt_bytes(cell) + " },")
+    lines.append("};")
+    lines.append("")
     order = ['tl', 't', 'tr', 'r', 'b', 'br', 'bl', 'l']
     lines.append(fmt_2d("frame_cells", [tiles.FRAME[k] for k in order], comment="TL, T, TR, R, B, BR, BL, L"))
     lines.append("")

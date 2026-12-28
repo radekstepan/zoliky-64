@@ -39,17 +39,29 @@ crop() {
 
 # run_shot <raw> <out> <cycles> [x64sc args...]
 # VICE's -exitscreenshot occasionally captures a blank frame (~6 KB); retry
-# the same run up to three times. A real screen compresses to 15-40 KB.
+# the same run up to three times. Restore the attached D64 to its pre-run
+# state before every retry: a stateful scenario (settings/save/music toggle)
+# would otherwise boot from the files written by the failed attempt.
 run_shot() {
     local raw=$1 out=$2 cycles=$3
     shift 3
-    local tries=0
+    local tries=0 d64="" prev="" arg d64bak=""
+    for arg in "$@"; do
+        if [ "$prev" = "-8" ]; then d64=$arg; break; fi
+        prev=$arg
+    done
+    if [ -n "$d64" ] && [ -f "$d64" ]; then
+        d64bak="${d64}.runbak"
+        cp "$d64" "$d64bak"
+    fi
     while :; do
         "$VICE_RUN" "$@" -warp -limitcycles "$cycles" -exitscreenshot "$raw" >/dev/null 2>&1
         crop "$raw" "$out"
         if [ "$(wc -c < "$out" | tr -d ' ')" -ge 10000 ] || [ "$tries" -ge 2 ]; then break; fi
         tries=$((tries + 1))
+        if [ -n "$d64bak" ]; then cp "$d64bak" "$d64"; fi
     done
+    if [ -n "$d64bak" ]; then rm -f "$d64bak"; fi
 }
 
 # shot <name> <script-step> <freeze> [d64] [script-defs] [cycles]
@@ -114,7 +126,7 @@ shot 12_meld_add   13 168 "$BOOT" "-DVICE_HOOKS"
 shot 13_meld_swap  14 84  "$BOOT" "-DVICE_HOOKS"
 shot 14_hand_wrap  15 130
 mkd64 "$VICE/menu.d64"
-shot 15_pause_resume 16 260 "$VICE/menu.d64" "-DVICE_HOOKS"
+shot 15_pause_resume 16 260 "$VICE/menu.d64" "-DVICE_HOOKS" 60000000
 if d64_has "$VICE/menu.d64" "zoliky.cfg"; then pass "pause resume: ZOLIKY.CFG on disk"; else fail "pause resume: ZOLIKY.CFG missing"; fi
 "$C1541" "$VICE/menu.d64" -read zoliky.cfg "$VICE/menu.cfg" >/dev/null 2>&1
 hex=$(od -An -tx1 -N7 "$VICE/menu.cfg" 2>/dev/null | tr -d ' \n')
@@ -150,6 +162,10 @@ if d64_has "$VICE/music.d64" "zoliky.cfg"; then pass "music toggle: ZOLIKY.CFG o
 "$C1541" "$VICE/music.d64" -read zoliky.cfg "$VICE/music.cfg" >/dev/null 2>&1
 hex=$(od -An -tx1 -N7 "$VICE/music.cfg" 2>/dev/null | tr -d ' \n')
 if [ "$hex" = "5a360101010100" ]; then pass "music toggle: cfg bytes $hex"; else fail "music toggle: cfg bytes '$hex' (expected 5a360101010100)"; fi
+
+# 7. a 13-card round-3 CPU turn must finish with the expected meld/discard
+#    (catches the recursive DP overflowing the soft stack into bss/state)
+shot 19_cpu_ai_hard 20 620 "$BOOT" "-DVICE_HOOKS" 30000000
 
 echo "== $PASSES passed, $FAILS failed"
 [ "$FAILS" -eq 0 ]

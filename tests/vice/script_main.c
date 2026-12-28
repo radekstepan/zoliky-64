@@ -16,7 +16,7 @@
 #include "../../src/c64/ui.h"
 
 #pragma heapsize(0)
-#pragma stacksize(512)
+#pragma stacksize(704)
 /* the scripted builds carry test-only code, so they borrow the start of the
  * AI region (ai_ram uses 6248 bytes of its 8 KB): 0x180 bytes for the hook
  * builds, leaving a 24-byte gap before the music blob at $BA00 */
@@ -53,6 +53,8 @@ extern void ui_hook_game_over(uint8_t won, int8_t score);
 extern void ui_hook_meld_demo(uint8_t opened);
 extern uint8_t ui_hook_screen(void);
 extern uint16_t sound_hook_get_ticks(void);
+extern void ui_hook_cpu_ai_setup(void);
+extern uint8_t ui_hook_cpu_ai_ok(void);
 #endif
 
 static uint8_t rti_opcode = 0x40;
@@ -211,6 +213,15 @@ static void script(uint16_t f)
         if (ph == 10) input_inject(EV(IN_DRAW));
         else if (ph == 30) input_inject(EV(IN_FIRE));
         else if (ph == 40) input_inject(EV(IN_DISCARD));
+    }
+    return;
+#elif SCRIPT_STEP == 20
+    /* round-3 CPU AI through the real UI loop (requires -DVICE_HOOKS): a
+     * 13-card hard hand exercises the deepest recursive DP stack path */
+    if (f == 40) { ui_hook_cpu_ai_setup(); return; }
+    if (f >= 600 && !ui_hook_cpu_ai_ok()) {
+        gfx_clear(COL_BLACK);
+        for (;;) gfx_wait_frame();
     }
     return;
 #endif

@@ -30,7 +30,7 @@ FELT_DARK = rows_bits([
 
 # layout constants (must match src/c64/ui.c)
 COLS, ROWS = 40, 25
-PILE_X0, PILE_X1 = 0, 5
+PILE_X0, PILE_X1 = 0, 5   # stock 0..3, discard 5..8 (4x5 cards)
 MELD_X, MELD_Y = 11, 4
 MELD_AREA_W = 29
 ACT_ROW, STATUS_ROW = 16, 17
@@ -85,14 +85,14 @@ def draw_top(s, cpu_name="CPU", diff="NORMAL", cards=11, opened=True, round_no=4
 
 def draw_piles(s, deck_count=86, discard=None, bottom=None, round_no=4):
     s.text(0, 3, "STOCK", LTGREEN, BLACK)
-    s.text(6, 3, "PILE", LTGREEN, BLACK)
+    s.text(5, 3, "PILE", LTGREEN, BLACK)
     _draw_back(s, 0, 4)
-    s.text(1, 9, str(deck_count).rjust(2), YELLOW, BLACK)
+    s.text(2, 9, str(deck_count), YELLOW, BLACK)
     if discard is not None:
         draw_card(s, 5, 4, discard)
     else:
         for yy in range(5):
-            for xx in range(5):
+            for xx in range(4):
                 s.cell(5 + xx, 4 + yy, ZERO, DKGREY, DKGREY)
     s.text(0, 10, "JOLLY", (YELLOW if (round_no >= 3) else GREY), BLACK)
     if bottom is not None:
@@ -163,7 +163,7 @@ def draw_hand(s, hand, focus_idx=0, selected=None):
     """hand: list of card dicts; focus_idx: index or -1; selected: set of indices"""
     selected = selected or set()
     n = len(hand)
-    pitch = 2
+    pitch = 3 if n <= 13 else 2
     total = FULL_W + (n - 1) * pitch if n else 0
     x0 = (COLS - total) // 2
     # draw order: normal, selected, focused last

@@ -87,18 +87,23 @@ static uint8_t meld_posX[MAX_MELDS];
 static uint8_t meld_bandOf[MAX_MELDS];
 #pragma bss(bss)
 
+/* UI state and message buffers live in the AI region (free tail before the
+ * music blob); bss_ai is not zeroed at boot, so every field is explicitly
+ * initialized by ui_init()/game_enter_common()/screen entry before use */
+#pragma section( bss_ai, 0, , , bss )
+#pragma bss(bss_ai)
+static char    g_msg[42];
+static char    t_msg[42];
+static char    m_msg[42];
 static uint8_t screen;
 static uint8_t return_scr;
 static uint8_t table_color;
-
-/* ---------------- game UI state ---------------- */
 static uint8_t g_zone;
 static int8_t  g_handFocus;
 static uint8_t g_tableFocus;
 static uint8_t g_actionFocus;
 static uint8_t g_sel[14];
 static uint8_t g_dirty;
-static char    g_msg[42];
 static uint8_t g_msgColor;
 static uint16_t g_msgTimer;
 static uint8_t g_cpuState;
@@ -109,6 +114,18 @@ static uint8_t g_actList[8];
 static uint8_t g_actEn[8];
 static uint8_t g_actCount;
 static uint8_t g_handX0;
+static uint8_t t_row, t_col;
+static uint8_t t_msgColor;
+static uint8_t m_sel;
+static uint8_t m_msgColor;
+static uint8_t s_sel;
+static uint8_t help_page;
+static uint8_t over_sel;
+static uint8_t over_won;
+static int8_t  over_score;
+static uint16_t over_rounds;
+static uint8_t over_rank;
+#pragma bss(bss)
 
 /* forward declarations */
 static const char *res_text(uint8_t r);
@@ -122,23 +139,6 @@ static void ui_enter_over(void);
 static void ui_enter_game_loaded(void);
 static void handle_game_over(uint8_t winner);
 void game_start_new(void);
-
-/* ---------------- title state ---------------- */
-static uint8_t t_row, t_col;
-static char    t_msg[42];
-static uint8_t t_msgColor;
-
-/* ---------------- menu / overlays ---------------- */
-static uint8_t m_sel;
-static char    m_msg[42];
-static uint8_t m_msgColor;
-static uint8_t s_sel;
-static uint8_t help_page;
-static uint8_t over_sel;
-static uint8_t over_won;
-static int8_t  over_score;
-static uint16_t over_rounds;
-static uint8_t over_rank;
 
 /* ---------------- common art ---------------- */
 static const uint8_t dot_pat[8]    = { 0, 0, 0, 0, 0x04, 0, 0, 0 };
@@ -679,22 +679,22 @@ static uint8_t meld_base_target(void)
 static void draw_piles(void)
 {
     gfx_text_off(PILE_STOCK_COL, 3, "STOCK", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
-    gfx_text_off((uint8_t)(PILE_DISC_COL + 1), 3, "PILE", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
+    gfx_text_off(PILE_DISC_COL, 3, "PILE", COL_LTGREEN, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
 
-    /* stock card back 5x5 */
+    /* stock card back 4x5 */
     {
         /* highlight the stock back when it is the focused table target */
         uint8_t foc = (g_zone == ZONE_TABLE && table_focus_kind() == 0);
         if (foc) {
             uint8_t x, y;
             for (y = 0; y < 5; y++) {
-                for (x = 0; x < 5; x++) {
+                for (x = 0; x < 4; x++) {
                     const uint8_t *pat;
                     uint8_t fg, bg;
-                    if (y == 0) { pat = frame_cells[x == 0 ? FC_TL : (x == 4 ? FC_TR : FC_T)]; fg = COL_YELLOW; bg = COL_BLACK; }
-                    else if (y == 4) { pat = frame_cells[x == 0 ? FC_BL : (x == 4 ? FC_BR : FC_B)]; fg = COL_YELLOW; bg = COL_BLACK; }
+                    if (y == 0) { pat = frame_cells[x == 0 ? FC_TL : (x == 3 ? FC_TR : FC_T)]; fg = COL_YELLOW; bg = COL_BLACK; }
+                    else if (y == 4) { pat = frame_cells[x == 0 ? FC_BL : (x == 3 ? FC_BR : FC_B)]; fg = COL_YELLOW; bg = COL_BLACK; }
                     else if (x == 0) { pat = frame_cells[FC_L]; fg = COL_LTBLUE; bg = COL_BLACK; }
-                    else if (x == 4) { pat = frame_cells[FC_R]; fg = COL_LTBLUE; bg = COL_BLACK; }
+                    else if (x == 3) { pat = frame_cells[FC_R]; fg = COL_LTBLUE; bg = COL_BLACK; }
                     else { pat = back_lat; fg = COL_CYAN; bg = COL_BLUE; }
                     gfx_cell((uint8_t)(PILE_STOCK_COL + x), (uint8_t)(PILE_CARD_ROW + y), pat, fg, bg);
                 }
@@ -705,22 +705,22 @@ static void draw_piles(void)
     }
     s_reset();
     s_appu(game.deckLen);
-    gfx_text(1, 9, sbufA, COL_YELLOW, COL_BLACK);
+    gfx_text(2, 9, sbufA, COL_YELLOW, COL_BLACK);
 
     /* discard pile top card */
     if (game.discardLen > 0) {
         Card *top = &game.discard[game.discardLen - 1];
         uint8_t outline = (g_zone == ZONE_TABLE && table_focus_kind() == 1) ? COL_CYAN : COL_BLACK;
-        card_draw_full(PILE_DISC_COL, PILE_CARD_ROW, top, outline, 5);
+        card_draw_full(PILE_DISC_COL, PILE_CARD_ROW, top, outline, 4);
     } else {
-        gfx_bar(PILE_DISC_COL, PILE_CARD_ROW, 5, 5, COL_DKGREY, COL_DKGREY);
+        gfx_bar(PILE_DISC_COL, PILE_CARD_ROW, 4, 5, COL_DKGREY, COL_DKGREY);
     }
 
     /* jolly card (face-up bottom card of the stock) */
     gfx_text_off(0, 10, "JOLLY", (game.round >= 3) ? COL_YELLOW : COL_GREY, COL_BLACK, GFX_TEXT_R1);
     if (game.hasBottom) {
         uint8_t outline = (g_zone == ZONE_TABLE && table_focus_kind() == 2) ? COL_CYAN : COL_BLACK;
-        card_draw_full(0, 11, &game.bottom, outline, 5);
+        card_draw_full(0, 11, &game.bottom, outline, 4);
     }
 }
 
@@ -1016,7 +1016,7 @@ static void clamp_hand_focus(void)
 static void draw_hand(void)
 {
     uint8_t n = game.pCount;
-    uint8_t pitch = 2;
+    uint8_t pitch = (n <= 13) ? 3 : 2;
     uint8_t total, x0, i;
     int8_t focus = -1;
 
@@ -1035,7 +1035,7 @@ static void draw_hand(void)
         if ((int8_t)i == focus) continue;
         if (sel_get(game.pHand[i].id)) continue;
         card_draw_full((uint8_t)(x0 + i * pitch), HAND_ROW, &game.pHand[i], COL_BLACK,
-                       (i == n - 1) ? 5 : 2);
+                       (i == n - 1) ? CARD_FULL_W : pitch);
     }
     /* 2. selected cards lifted one row with yellow outline and a tab;
      * the focused card is drawn last on top: yellow if selected, else cyan */
@@ -1058,7 +1058,7 @@ static void draw_hand(void)
             gfx_cell_zero(c, (uint8_t)(HAND_ROW - 2), COL_YELLOW, COL_YELLOW);
             gfx_cell_zero((uint8_t)(c + 1), (uint8_t)(HAND_ROW - 2), COL_YELLOW, COL_YELLOW);
         }
-        card_draw_full(c, (uint8_t)(HAND_ROW - 1), &game.pHand[idx], outline, 5);
+        card_draw_full(c, (uint8_t)(HAND_ROW - 1), &game.pHand[idx], outline, CARD_FULL_W);
     }
 }
 
@@ -1067,8 +1067,8 @@ static void ui_update_sprites(void)
     if (screen == SCR_GAME && g_zone == ZONE_HAND && game.turn == TURN_HUMAN && game.pCount > 0) {
         uint8_t c;
         clamp_hand_focus();
-        c = (uint8_t)(g_handX0 + (uint8_t)g_handFocus * 2);
-        gfx_sprite_show(0, (int16_t)(24 + c * 8 + 8), (uint8_t)(50 + HAND_TOP * 8));
+        c = (uint8_t)(g_handX0 + (uint8_t)g_handFocus * ((game.pCount <= 13) ? 3 : 2));
+        gfx_sprite_show(0, (int16_t)(24 + c * 8 + 4), (uint8_t)(50 + HAND_TOP * 8));
     } else {
         gfx_sprite_hide(0);
     }
@@ -2455,5 +2455,47 @@ void ui_hook_meld_demo(uint8_t opened)
     g_dirty = DIRTY_ALL;
     input_flush();
     game_render_dirty();
+}
+#endif
+
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 20)
+/* round-3 CPU AI regression: 13-card hard hand with one pure run and no other
+ * melds; exercises the deepest recursive DP on the constrained C64 stack */
+void ui_hook_cpu_ai_setup(void)
+{
+    static const uint8_t ch[12] = { 46, 47, 48, 49, 50, 0, 15, 31, 7, 18, 36, 22 };
+    uint8_t i;
+    memset(&game, 0, sizeof(game));
+    game.turn = TURN_CPU;
+    game.phase = PHASE_DRAW;
+    game.round = 3;
+    game.difficulty = DIFF_HARD;
+    game.hasOpenedHuman = true;
+    game.drawnFromDiscardId = NO_CARD;
+    game.drawnCardId = NO_CARD;
+    game.lastDiscardId = 20;
+    game.cpuDrawnId = NO_CARD;
+    game.cpuDiscardId = NO_CARD;
+    for (i = 0; i < 12; i++) {
+        game.cHand[game.cCount].id = ch[i];
+        game.cHand[game.cCount++].rep = NO_REP;
+    }
+    game.deck[0].id = 2; game.deck[0].rep = NO_REP; game.deckLen = 1;
+    game.discard[0].id = 20; game.discard[0].rep = NO_REP; game.discardLen = 1;
+    table_color = cfg.table_color;
+    screen = SCR_GAME;
+    g_zone = ZONE_NONE;
+    g_handFocus = 0; g_tableFocus = 0; g_actionFocus = 0;
+    g_cpuState = 0; g_cpuTimer = 0; g_cpuFlashTimer = 0; g_cpuFlashBase = 0;
+    g_msg[0] = 0; g_msgTimer = 0; g_dirty = DIRTY_ALL;
+    sel_clear();
+    input_flush();
+    game_render_dirty();
+}
+
+uint8_t ui_hook_cpu_ai_ok(void)
+{
+    return (game.turn == TURN_HUMAN && game.round == 4 && game.hasOpenedCpu &&
+            game.meldCount == 1 && game.cCount == 7 && game.lastWinner == WIN_NONE) ? 1 : 0;
 }
 #endif

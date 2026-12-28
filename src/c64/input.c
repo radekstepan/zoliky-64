@@ -8,13 +8,17 @@
 #define REPEAT_INITIAL 13
 #define REPEAT_PERIOD  3
 
+/* input state lives in the AI region; input_init() initializes every field
+ * before the first poll (bss_ai is not cleared by startup) */
+#pragma section( bss_ai, 0, , , bss )
+#pragma bss(bss_ai)
 uint8_t input_joy_raw;
 uint8_t input_key_cols[8];
 uint8_t input_held[IN_COUNT];
-
 static uint16_t input_events;
 static uint16_t input_prev;
 static uint8_t repeat_timer[4];
+#pragma bss(bss)
 
 void input_init(void)
 {

@@ -24,9 +24,9 @@ Ultimate-specific hardware or APIs.
   Rules validation and meld organisation are checked against the TypeScript
   engine on 1,500 exported cases (0 mismatches).
 * **Hires bitmap card table** (320×200, 2 colours per cell): custom 80-glyph
-  font, card backs, 5×5-cell full cards, 4×4-cell meld cards, rounded
-  title cards, pips and suit symbols, framed selection/highlight, felt
-  dither, hardware sprite arrow over
+  font, card backs, narrow 4×5-cell full cards with tall suit pips, 4×4-cell
+  meld cards, rounded title cards, pips and suit symbols, framed
+  selection/highlight, felt dither, hardware sprite arrow over
   the focused card, separate title, help, pause, settings, Hall of Fame,
   input-test and round-over screens.
 * **SID sound**: the exact BAL8TRO soundtrack by Jammer ported intact as a
@@ -129,7 +129,7 @@ Makefile uses it automatically when present, otherwise it falls back to
 make            # build build/zoliky64.prg  (Oscar64 -tm=c64 -Os -Oo)
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
 make test       # 41 host tests + differential rules (1,500) and AI (401) tests
-make vice-test  # 27 scripted VICE integration checks (x64sc + c1541, ~7 min)
+make vice-test  # 28 scripted VICE integration checks (x64sc + c1541, ~7 min)
 make shots      # generate build/shots/*.png screenshots
 # vice-test/shots launch VICE in the background (background-only app on macOS,
 # xvfb-run on Linux) and never take focus from the desktop
@@ -214,8 +214,11 @@ prompt.md               original brief
 
 ## Credits and sources
 
-* Game mechanics and AI: faithful C port of the sibling project
-  **zoliky-95** (`../zoliky-95`, TypeScript).
+* Music: **BAL8TRO** soundtrack by Jammer, from
+  [ko-ko74.itch.io/bal8tro](https://ko-ko74.itch.io/bal8tro), ported intact
+  with its original player and tune data.
+* Game mechanics and AI: faithful C port of
+  [zoliky-95](https://github.com/radekstepan/zoliky-95) (TypeScript).
 * Visual reference: the olky C64 mock-ups supplied with the original brief
   (originally `olky-c64-game-development.zip`, not tracked in the repository);
   the bitmap layout, palette and typography follow that late-1980s C64 look.

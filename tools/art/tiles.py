@@ -2,7 +2,7 @@
 from artlib import rows_bits, Screen, BLACK, WHITE, RED, CYAN, PURPLE, GREEN, BLUE, YELLOW, ORANGE, BROWN, LTRED, DKGREY, GREY, LTGREEN, LTBLUE, LTGREY
 from fontdata import FONT
 
-FULL_W, FULL_H = 5, 5     # 40 x 40 px
+FULL_W, FULL_H = 4, 5     # 32 x 40 px (narrow portrait card)
 MINI_W, MINI_H = 4, 4     # 32 x 32 px
 
 
@@ -215,6 +215,20 @@ STAR16_ART = [
 STAR_BIG = big16_cells(STAR16_ART)
 STAR_SMALL = FONT['\x0a']
 
+
+def tall_cells(art):
+    """halve a 16x16 suit/star pictogram horizontally into two 8x8 cells for
+    the narrow 4x5 full cards (keeps the symbol tall and readable)."""
+    rows = []
+    for row in art:
+        narrow = "".join("#" if "#" in row[x:x + 2] else "." for x in range(0, 16, 2))
+        rows.append(rows_bits([narrow])[0])
+    return [rows[0:8], rows[8:16]]
+
+
+PIP_TALL = {s: tall_cells(BIG16[s]) for s in BIG16}
+STAR_TALL = tall_cells(STAR16_ART)
+
 # ---------------- card frame cells (white card on black outline) ----------------
 # '#' = card white, '.' = outline / shadow
 FRAME = {
@@ -378,7 +392,7 @@ BACK_LAT = _back_cells()
 
 def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=False, face_down=False, ghost=False):
     """card: None (empty), ('back',) or dict(r=rank_idx, s=suit, joker=bool, rep=(suit,rank) or None)
-    Draws a 5x5 (or 4x4 mini) cell card. outline = colour used for the frame/shadow.
+    Draws a 4x5 (or 4x4 mini) cell card. outline = colour used for the frame/shadow.
     """
     if face_down:
         _draw_back(s, c, r)
@@ -391,20 +405,20 @@ def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=F
         _draw_mini(s, c, r, card, outline, ghost)
         return
 
-    # ---- full card 5x5 (pure frame columns 0 and 4, face in cols 1..3) ----
+    # ---- full card 4x5 (pure frame columns 0 and 3, face in cols 1..2) ----
     frame_fg = WHITE if not ghost else LTGREY
     for yy in range(h):
         for xx in range(w):
             cc, rr = c + xx, r + yy
             if yy == 0:
-                pat = FRAME['tl'] if xx == 0 else FRAME['tr'] if xx == 4 else FRAME['t']
+                pat = FRAME['tl'] if xx == 0 else FRAME['tr'] if xx == 3 else FRAME['t']
                 s.cell(cc, rr, pat, frame_fg, outline)
             elif yy == 4:
-                pat = FRAME['bl'] if xx == 0 else FRAME['br'] if xx == 4 else FRAME['b']
+                pat = FRAME['bl'] if xx == 0 else FRAME['br'] if xx == 3 else FRAME['b']
                 s.cell(cc, rr, pat, frame_fg, outline)
             elif xx == 0:
                 s.cell(cc, rr, FRAME['l'], frame_fg, outline)
-            elif xx == 4:
+            elif xx == 3:
                 s.cell(cc, rr, FRAME['r'], frame_fg, outline)
             else:
                 # white interior cells, no outline
@@ -417,9 +431,9 @@ def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=F
         # corner: sparkle (1px left inset) in the interior index column
         s.cell(c + 1, r + 1, shift1(STAR_SMALL), ink, white)
         s.cell(c + 1, r + 2, shift1(STAR_SMALL), ink2, white)
-        # center big star 16x16 at (2..3, 1..2)
-        for k, (dx, dy) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
-            s.cell(c + 2 + dx, r + 1 + dy, STAR_BIG[k], ink, white)
+        # tall star centre pip in column 2, bottom sparkle
+        s.cell(c + 2, r + 1, STAR_TALL[0], ink, white)
+        s.cell(c + 2, r + 2, STAR_TALL[1], ink2, white)
         s.cell(c + 2, r + 3, STAR_SMALL, ink2, white)
         return
 
@@ -427,16 +441,14 @@ def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=F
     rank = card['r']
     red = suit in (0, 2)
     ink = GREY if ghost else (RED if red else BLACK)
-    ink2 = GREY if ghost else (RED if red else BLACK)
 
     rank_ch = '\x01' if rank == 8 else "23456789JQKA"[rank if rank < 8 else rank - 1]
     # corner index: rank at (1,1), suit pip at (1,2), 1px left inset
     s.cell(c + 1, r + 1, shift1(FONT[rank_ch]), ink, white)
     s.cell(c + 1, r + 2, shift1(SMALL_PIP[suit]), ink, white)
-    # center big pip 16x16 at cells (2..3, 1..2)
-    for k, (dx, dy) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
-        s.cell(c + 2 + dx, r + 1 + dy, BIG_PIP[suit][k], ink2, white)
-    # small pip bottom, 1px lower so it doesn't touch the big pip
+    # tall centre pip in column 2, small pip bottom (1px lower)
+    s.cell(c + 2, r + 1, PIP_TALL[suit][0], ink, white)
+    s.cell(c + 2, r + 2, PIP_TALL[suit][1], ink, white)
     s.cell(c + 2, r + 3, PIP_BOTTOM[suit], ink, white)
 
 
@@ -489,17 +501,17 @@ def _draw_mini(s, c, r, card, outline, ghost):
 
 
 def _draw_back(s, c, r):
-    """card back stamp 5x5 cells"""
+    """card back stamp 4x5 cells"""
     for yy in range(5):
-        for xx in range(5):
+        for xx in range(4):
             cc, rr = c + xx, r + yy
             if yy == 0 and xx == 0:
                 s.cell(cc, rr, FRAME['tl'], LTBLUE, BLACK)
-            elif yy == 0 and xx == 4:
+            elif yy == 0 and xx == 3:
                 s.cell(cc, rr, FRAME['tr'], LTBLUE, BLACK)
             elif yy == 4 and xx == 0:
                 s.cell(cc, rr, FRAME['bl'], LTBLUE, BLACK)
-            elif yy == 4 and xx == 4:
+            elif yy == 4 and xx == 3:
                 s.cell(cc, rr, FRAME['br'], LTBLUE, BLACK)
             elif yy == 0:
                 s.cell(cc, rr, FRAME['t'], LTBLUE, BLACK)
@@ -507,7 +519,7 @@ def _draw_back(s, c, r):
                 s.cell(cc, rr, FRAME['b'], LTBLUE, BLACK)
             elif xx == 0:
                 s.cell(cc, rr, FRAME['l'], LTBLUE, BLACK)
-            elif xx == 4:
+            elif xx == 3:
                 s.cell(cc, rr, FRAME['r'], LTBLUE, BLACK)
             else:
                 s.cell(cc, rr, BACK_LAT, CYAN, BLUE)

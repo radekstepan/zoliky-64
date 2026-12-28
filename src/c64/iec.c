@@ -12,10 +12,9 @@
  *    boundary of a sent byte (after the drive has released the handshake and
  *    before the 8 data bits are clocked out). The drive tolerates pauses there.
  *  - Settings/high-score writes (storage_save_settings) set iec_fast_enabled:
- *    wait_line() and the ACK checks then run with interrupts enabled between
- *    polls (as the original Oscar64 driver did), which keeps music ticking at
- *    50 Hz with no missed frames while the drive is busy opening/closing the
- *    small ZOLIKY.CFG file.
+ *    wait_line() polls with interrupts enabled between reads (as the original
+ *    Oscar64 driver did), which keeps music ticking at 50 Hz with no missed
+ *    frames while the drive is busy opening/closing the small ZOLIKY.CFG file.
  *  - Game save/load transfers keep iec_fast_enabled false: line polling and
  *    bit timing stay interrupt-masked for byte-exact reliability, with music
  *    ticks still let in by irq_window() at write byte boundaries.
@@ -128,9 +127,9 @@ static bool iec_eoib(void)
     return data_check();
 }
 
-/* Sender byte transfer. In normal mode the caller holds interrupts masked;
- * in fast mode interrupts are enabled during the ACK wait (inside data_check),
- * matching the original Oscar64 driver. */
+/* Sender byte transfer. The caller holds interrupts masked through the bit
+ * timing and ACK check; only the initial wait_line() poll is interruptible in
+ * fast (settings write) mode. */
 static bool iec_writeb(uint8_t b)
 {
     uint8_t i;

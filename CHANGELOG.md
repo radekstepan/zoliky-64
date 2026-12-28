@@ -4,6 +4,39 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.17 — 2026-12-27
+
+### Patch changes
+
+- Restore narrow 4×5-cell gameplay cards (32×40 px) with dedicated frame
+  columns 0/3, rank/small suit in column 1 and tall 8×16 `pip_tall`/
+  `star_tall` centre pips plus bottom pip in column 2; keep title cards
+  unchanged (8×9 frame, 16×16 centre pips). Spread hand cards at pitch 3 for
+  up to 13 cards (40-column hand, three visible columns including the centre
+  suit pip; pitch 2 for 14–16 cards). Move the `PILE` header one column left
+  (col 5) to align over the 4×5 discard pile and move the remaining-deck count
+  to col 2.
+- Fix the round-3 CPU-turn freeze (`JAM at $8CC0`): the recursive `dp_solve`
+  needs up to 14 frames × 22 B + 6 B `main` = 314 B dynamic, but the previous
+  432 B stack left only 59 B dynamic and overwrote `bss_ai`, UI and game state
+  mid-turn. Raise the soft stack to 704 B (331 B usable dynamic, 17 B spare),
+  relocate UI/sound/cfg/input/AI state and message buffers into `bss_ai`
+  (leaving 3 B IEC state in startup-cleared `bss`), keep the initial raster
+  ticks silent before sound init because `bss_ai` is not zeroed, and trim
+  `MAX_CAND` to 424 entries (max observed 387; host AI differential
+  unchanged). Add VICE scenario `19_cpu_ai_hard` (step 20) exercising a
+  13-card round-3 hard CPU turn and checking the meld/discard result.
+- Memory map updated: PRG 51,201 B, code 36,340 B, data 1,732 B, BSS 3 B,
+  704 B stack (333 B STACK section `$9D40–$9E8D` with 331 B usable, 367 B
+  static frames `$9E8D–$9FFC`, 4 B `sstack`), 5 B padding before the stack in
+  `main`; `bss_ai` 6,012 B at `$A000–$B77C` (5,720 B `ai_ram` with 424
+  candidate entries + 292 B relocated state), 644 B free before `mus_r1`;
+  script builds use a 704 B stack and `bss_ai` `$A250–$B9CC` (52 B before
+  `mus_r1`, largest hook build 36,771 B code / 1,807 B data / 3 B BSS with
+  91 B before the stack). Refresh gameplay screenshots and link the BAL8TRO
+  soundtrack source and Radek Stepan's zoliky-95 in the README credits.
+  Changeset: [`0018-narrow-cards-ai-stack.md`](.changeset/0018-narrow-cards-ai-stack.md)
+
 ## 0.1.16 — 2026-12-27
 
 ### Patch changes

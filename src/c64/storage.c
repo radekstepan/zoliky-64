@@ -8,8 +8,13 @@
 #define CFG_VERSION 1
 #define ST_CHUNK 64
 
+/* cfg/save_exists live in the AI region; storage_defaults() initializes both
+ * before any read (bss_ai is not cleared by startup) */
+#pragma section( bss_ai, 0, , , bss )
+#pragma bss(bss_ai)
 Settings cfg;
 bool save_exists;
+#pragma bss(bss)
 
 static const char *cfg_w_name = "@0:ZOLIKY.CFG,P,W";
 static const char *cfg_r_name = "@0:ZOLIKY.CFG,P,R";

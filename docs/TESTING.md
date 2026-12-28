@@ -152,12 +152,14 @@ before the tests above were added:
   engine and C64 layers (same sources, same memory layout and build flags,
   except the scripted test builds extend `main` to `$A250` — 0x250 bytes of
   headroom borrowed from the start of the AI region — and move `bss_ai` to
-  `$A250–$B9F7`, still leaving 8 B before the relocated music region at
-  `$BA00`). The production build uses a 432 B soft stack (59 B dynamic area
-  `$9E50–$9E8B` plus 369 B compiler static frames and 4 B `sstack`); scripted
-  builds use a 512 B soft stack (`$A050–$A24F`); the largest hook/script build
-  totals 36 594 B code, 1 727 B data and 520 B BSS with 23 B free before the
-  stack. The VICE wrapper
+  `$A250–$B9CC`, still leaving 52 B before the relocated music region at
+  `$BA00`). The production build uses a 704 B soft stack (333 B STACK section
+  `$9D40–$9E8D` with 331 B usable below the initial SP, 367 B compiler static
+  frames `$9E8D–$9FFC` and 4 B `sstack`); worst-case recursive `dp_solve` uses
+  314 B dynamic (14 frames × 22 B + 6 B `main`). Scripted builds also use a
+  704 B soft stack (`$9F90–$A24F`); the largest hook/script build totals
+  36 771 B code, 1 807 B data and 3 B BSS with 91 B free before the stack.
+  The VICE wrapper
   (`tests/vice/x64sc_bg.sh`) disables VICE's random autostart delay and RAM
   init by default so the 50 Hz raster/DOS timing is repeatable like real
   hardware; callers can override the options.
@@ -170,6 +172,10 @@ before the tests above were added:
 * `tests/vice/run_scenarios.sh test` (also `make vice-test`) builds and runs
   the scenarios, crops screenshots with `sips` when available, checks that
   every expected screen is non-blank, and checks the D64 images with `c1541`.
+  When VICE's occasional blank `-exitscreenshot` forces `run_shot()` to retry,
+  the attached D64 image is restored from a pre-run backup so stateful
+  scenarios (settings/save/music toggles) always restart from a pristine disk
+  instead of toggling a file written by the failed attempt.
 * Automated VICE runs go through `tests/vice/x64sc_bg.sh` so the emulator
   never steals focus. On macOS it wraps `x64sc` in a background-only app
   bundle (`LSBackgroundOnly`) and launches it with `open -g -n -W`; on Linux
@@ -208,15 +214,17 @@ same run up to three times, and the D64 boot test rebuilds
 | `07_round_over` | step 11, freeze 140 (`-DVICE_HOOKS`), own D64 | round-over win screen drawn, high score inserted, `ZOLIKY.CFG` written to the D64 |
 | `08_saved_game` | step 4, freeze 600, own D64 | play, SAVE GAME, quit to title, CONTINUE: `ZOLIKY.SAV` exists on the D64 and the reloaded game screen is shown |
 | `18_music_toggle` | step 19, freeze 270, own D64 | Settings MUSIC OFF → wait → ON (two `ZOLIKY.CFG` disk writes), then BACK to the title; `ZOLIKY.CFG` exists with first 7 bytes `5a 36 01 01 01 01 00` (music back on) |
+| `19_cpu_ai_hard` | step 20, freeze 620 (`-DVICE_HOOKS`) | round-3 hard CPU turn with a 13-card hand: the real AI loop must find the 9-10-J-Q-K♣ pure run, meld it, discard and return to the human at round 4 with 7 CPU cards (`hasOpenedCpu`, `meldCount == 1`); failure blanks the screen. Regression for the recursive `dp_solve` overflowing the soft stack into `bss`/game state (the `JAM at $8CC0` freeze) |
 
-Latest full run: **27 checks, 0 failures** (0.1.16; the dump/screenshot
+Latest full run: **28 checks, 0 failures** (0.1.17; the dump/screenshot
 outputs are in `build/vice/` and `make shots` copies the curated screenshots
-to `build/shots/`). 0.1.16 re-ran the 41 host tests, the 1,500-case rules
+to `build/shots/`). 0.1.17 re-ran the 41 host tests, the 1,500-case rules
 differential and 401-case AI differential suites (0 failures), ran the full
-background-VICE scripted suite, and captured SID write streams to verify the
-BAL8TRO soundtrack (see below). Earlier 0.1.13/0.1.15 runs checked title,
-card selection, `X` discard, persisted high scores, `make d64` preservation
-and refreshed screenshots in `docs/screenshots/`.
+background-VICE scripted suite including the new 13-card round-3 CPU AI
+regression (`19_cpu_ai_hard`), and refreshed the gameplay screenshots in
+`docs/screenshots/`. 0.1.16 captured SID write streams and verified the exact
+BAL8TRO soundtrack (see below); earlier runs also checked title, selection,
+`X` discard, persisted high scores and `make d64` preservation.
 
 ### SID write-stream verification (BAL8TRO, SFX overlay, toggles, disk I/O)
 
@@ -298,7 +306,7 @@ menu, save, quit, continue and load paths.
 make            # build/zoliky64.prg via tools/oscar64-src/bin/oscar64
 make d64        # build/zoliky64.d64 (ZOLIKY64.PRG + room for ZOLIKY.CFG/.SAV)
 make test       # 41 host tests + 1,500 rules cases + 401 AI cases
-make vice-test  # 27 scripted VICE checks (needs x64sc + c1541, ~7 minutes)
+make vice-test  # 28 scripted VICE checks (needs x64sc + c1541, ~7 minutes)
 make shots      # same scenarios, keeps screenshots in build/shots/
 make run        # interactive VICE (x64sc) with the production PRG
 ```

@@ -7,6 +7,19 @@
 bool snd_sfx_on = true;
 bool snd_music_on = true;
 
+/* sound state lives in the AI region; sound_init()/sfx_play() set every field
+ * before it is used (bss_ai is not cleared by startup) */
+#pragma section( bss_ai, 0, , , bss )
+#pragma bss(bss_ai)
+static bool sfx_active;
+static uint8_t sfx_id;
+static uint8_t sfx_note;
+static uint8_t sfx_timer;
+static int16_t sfx_freq;
+static uint8_t sfx_gate;
+static bool music_playing;
+#pragma bss(bss)
+
 /* ------------------------- note frequency table (PAL) ------------------------- */
 /* note index = (octave - 2) * 12 + pitch class; octaves 2..6 */
 static const uint16_t note_freq[60] = {
@@ -73,12 +86,6 @@ static const SfxDef sfx_bank[SFX_COUNT] = {
     /* LOSE    */ { WAVE_TRI,   0x0000, 0x13, 0x36, 8, 5,    0, sfx_lose_notes },
 };
 
-static bool sfx_active;
-static uint8_t sfx_id;
-static uint8_t sfx_note;
-static uint8_t sfx_timer;
-static int16_t sfx_freq;
-static uint8_t sfx_gate;
 
 void sfx_play(uint8_t id)
 {
@@ -107,7 +114,6 @@ void sfx_play(uint8_t id)
  * PAL frame from the raster IRQ below and writes the full $D400-$D418
  * snapshot itself. Voice 2 is shared with the SFX bank: after the music tick
  * the active SFX is overlaid on voice 2 so music writes never clobber SFX. */
-static bool music_playing;
 
 /* save the two zero-page bytes the BAL8TRO player uses as its data pointer,
  * because the tick can interrupt KERNAL disk I/O (which may rely on them) */
@@ -279,6 +285,10 @@ __asm music_irq_kernal
 
 void sound_irq_init(void)
 {
+    /* bss_ai is not cleared by startup: keep the first raster ticks silent
+     * until sound_init()/music_start() configure the player */
+    music_playing = false;
+    sfx_active = false;
     *((void **)0x0314) = music_irq_kernal;
     *((void **)0xFFFE) = music_irq_hw;
     cia1.icr = 0x7F;                    /* disable CIA1 timer IRQs */

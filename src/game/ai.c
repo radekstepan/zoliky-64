@@ -2,7 +2,7 @@
 #include <string.h>
 
 #define MAX_AI_HAND   13                         /* CPU starts with 12 cards and draws one */
-#define MAX_CAND      480
+#define MAX_CAND      424
 #define MEMO_SIZE     512
 
 /* ---------- working memory (BSS, reused every CPU turn) ----------
@@ -23,6 +23,12 @@ static struct {
     uint8_t  disc_cnt[52];
     uint8_t  disc_dead[52];
 } ai_ram;
+
+static uint16_t ai_head[MAX_AI_HAND];
+static uint16_t ai_gen_count;
+static uint16_t ai_memo_used;
+static bool     ai_has_opened;
+static uint8_t  ai_hand_n;
 #pragma bss(bss)
 
 #define ai_chunk_mask ai_ram.mask
@@ -32,13 +38,6 @@ static struct {
 #define ai_memo_key   ai_ram.memo_key
 #define ai_memo_v0    ai_ram.memo_v0
 #define ai_memo_v1    ai_ram.memo_v1
-
-static uint16_t ai_head[MAX_AI_HAND];
-static uint16_t ai_gen_count;
-static uint16_t ai_memo_used;
-
-static bool     ai_has_opened;
-static uint8_t  ai_hand_n;
 
 /* ---------- helpers ---------- */
 
