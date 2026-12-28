@@ -128,7 +128,7 @@ Makefile uses it automatically when present, otherwise it falls back to
 ```sh
 make            # build build/zoliky64.prg  (Oscar64 -tm=c64 -Os -Oo)
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # 43 host tests + differential rules (1,500) and AI (401) tests
+make test       # 44 host tests + differential rules (1,500) and AI (401) tests
 make vice-test  # 28 scripted VICE integration checks (x64sc + c1541, ~7 min)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios

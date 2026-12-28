@@ -4,6 +4,35 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.21 — 2026-12-28
+
+### Patch changes
+
+- Make `game_attempt_discard()` transactional: check every precondition
+  (phase, Jolly Hand, opening points/pure run, discard-take and swapped-joker
+  obligations, card in hand, unopened go-out) before mutating anything, then
+  commit the opening flag, cleared turn counters, hand move, winner score and
+  CPU turn transition at once. Failed discards no longer mark the player
+  opened with opening melds on the table or wipe undo bookkeeping, and the
+  `RES_ERR_CANNOT_WIN_UNOPENED` path no longer takes back the discarded card.
+- Add host test `failed_discard_is_transactional` (44 tests total) covering
+  all nine failure codes with `same_game_state()` and asserting bit-identical
+  opening flag, turn counters, table melds, hand contents and previous
+  discard, plus refused `game_undo_draw()` after a failed discard.
+- Keep interruptible `wait_line()` settings writes stable across code layout
+  changes: IRQs enable only after the first 255 masked poll iterations (same
+  overall timeout), so tight IEC handshakes cannot be stretched by the raster
+  music IRQ while long drive-busy waits still tick music at 50 Hz.
+- Memory map updated: PRG 51,201 B; code 36,416 B (+24), data 1,732 B, BSS
+  3 B, 704 B stack (331 B STACK section `$9F90–$A0DB` with 329 B usable,
+  369 B static frames `$A0DB–$A24C`, 4 B `sstack`, 15 B dynamic stack margin
+  over the 314 B worst recursive path), 521 B free before the stack in
+  `main` (`$0880–$A250`). Largest scripted hook build: 36,848 B code / 1,807 B
+  data / 3 B BSS with 14 B before the stack. Verified `make`, `make test`
+  (44/44 host, rules 1,500/0, AI 401/0), `make d64` and `make vice-test`
+  (28/28 checks, 0 failures). Changeset:
+  [`0022-discard-transactional.md`](.changeset/0022-discard-transactional.md)
+
 ## 0.1.20 — 2026-12-28
 
 ### Patch changes

@@ -87,19 +87,22 @@ static void irq_window(void)
 }
 
 /* Wait for a CIA2 input line state. In fast (settings write) mode interrupts
- * are enabled during the poll delay so the 50 Hz music IRQ keeps running while
- * the drive is busy; success always returns with interrupts masked so the
- * next line change or bit stays atomic. In normal mode polling stays tight
- * and masked. */
+ * are enabled during the poll delay after the first 255 polls (tight handshake
+ * waits resolve well before that), so the 50 Hz music IRQ keeps running while
+ * the drive is busy without stretching a short line transition. Success always
+ * returns with interrupts masked so the next line change or bit stays atomic.
+ * In normal mode polling stays tight and masked. */
 static bool wait_line(uint8_t mask, uint8_t want)
 {
     uint16_t n = 0xFFFF;
     do {
+        bool fast;
         __asm { sei }
         if (((cia2.pra & mask) != 0) == want) return true;
-        if (iec_fast_enabled) __asm { cli }
+        fast = iec_fast_enabled && n < 0xFF00;
+        if (fast) __asm { cli }
         delay(5);
-        if (iec_fast_enabled) __asm { sei }
+        if (fast) __asm { sei }
     } while (--n);
     __asm { sei }
     iec_status = IEC_TIMEOUT;

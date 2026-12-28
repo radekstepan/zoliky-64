@@ -521,9 +521,7 @@ uint8_t game_attempt_discard(GameState *g, uint8_t cardId)
 {
     uint8_t idx, i;
     Card card;
-
-    g->lastWinner = WIN_NONE;
-    g->lastScore = 0;
+    bool opening = false;
 
     if (g->phase != PHASE_ACTION) return RES_ERR_PHASE;
 
@@ -532,10 +530,7 @@ uint8_t game_attempt_discard(GameState *g, uint8_t cardId)
     if (!g->hasOpenedHuman && g->turnMeldCount > 0) {
         if (g->turnPoints < 36) return RES_ERR_NEED_36;
         if (!game_has_pure_run_this_turn(g)) return RES_ERR_NEED_PURE_RUN;
-        g->hasOpenedHuman = true;
-        g->turnMeldCount = 0;
-        g->turnAddCount = 0;
-        g->addCardCount = 0;
+        opening = true;
     }
 
     if (g->drawnFromDiscardId != NO_CARD && !g->discardCardUsed) return RES_ERR_MUST_MELD_DISCARD;
@@ -551,6 +546,19 @@ uint8_t game_attempt_discard(GameState *g, uint8_t cardId)
     idx = game_find_in_hand(g->pHand, g->pCount, cardId);
     if (idx == NO_CARD) return RES_ERR_CARD_NOT_IN_HAND;
 
+    if (g->pCount == 1 && !g->hasOpenedHuman && !opening && !g->isJollyTurn)
+        return RES_ERR_CANNOT_WIN_UNOPENED;
+
+    /* every precondition passed: commit the whole action at once */
+    g->lastWinner = WIN_NONE;
+    g->lastScore = 0;
+    if (opening) {
+        g->hasOpenedHuman = true;
+        g->turnMeldCount = 0;
+        g->turnAddCount = 0;
+        g->addCardCount = 0;
+    }
+
     card = g->pHand[idx];
     remove_at(g->pHand, &g->pCount, idx);
     card.rep = NO_REP;
@@ -558,13 +566,6 @@ uint8_t game_attempt_discard(GameState *g, uint8_t cardId)
     g->lastDiscardId = card.id;
 
     if (g->pCount == 0) {
-        if (!g->hasOpenedHuman && !g->isJollyTurn) {
-            /* not allowed to go out without opening: take it back */
-            g->discardLen--;
-            g->lastDiscardId = NO_CARD;
-            g->pHand[g->pCount++] = card;
-            return RES_ERR_CANNOT_WIN_UNOPENED;
-        }
         g->lastWinner = WIN_HUMAN;
         g->lastScore = (int8_t)(-(int)g->cCount);
         return RES_OK;

@@ -101,7 +101,7 @@ at `$CC00`, game state at `$C000–$C621`, the AI/UI/sound/input working region
 (6 012 B, including the 5 720 B `ai_ram`) in the RAM under the BASIC ROM
 (`$A250–$B9CC`), the relocated BAL8TRO music runtime at `$0400–$07FF`,
 `$BA00–$BFFF` and `$C622–$CBFF`, and the program itself in `$0880–$A24F`
-(code 36 392 B, data 1 732 B, BSS 3 B, 704 B soft stack, 545 B free before the
+(code 36 416 B, data 1 732 B, BSS 3 B, 704 B soft stack, 521 B free before the
 stack). The PRG also carries a boot-only `mus_boot` image at
 `$CC00–$CFFF` (over the colour-matrix range), copied to `$0400` before
 `gfx_init()` clears the matrix, which is why the PRG is 51 201 B. An earlier
@@ -177,8 +177,9 @@ AI bitmasks (13-bit hand masks) cheap on a 1 MHz 6502.
   `ZOLIKY.CFG` on an emulated 1541). The IEC layer masks the raster IRQ around
   pulse-sensitive bit-banging and polling, lets it run at the static
   byte-ready boundary of sent bytes (`irq_window()`), and settings/high-score
-  writes enable `iec_fast_enabled` so line/ACK waits are interruptible, keeping
-  a ~19 656-cycle (50 Hz) cadence with no missed frames across the
+  writes enable `iec_fast_enabled` so line waits are interruptible after a
+  short masked probe window (tight handshakes resolve before it), keeping a
+  ~19 656-cycle (50 Hz) cadence with no missed frames across the
   `ZOLIKY.CFG` write. Game save/load transfers keep fast mode off for
   byte-exact correctness and still use the same byte-boundary IRQ windows.
 
@@ -215,7 +216,7 @@ src/
     storage.h/.c         ZOLIKY.CFG / ZOLIKY.SAV sequential files via IEC
     ui.h/.c              screen state machine, game HUD, overlays, CPU pacing
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests (43)
+  host/test_engine.c     unit + integration + random-simulation tests (44)
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         differential AI test vs exported zoliky-95 results
   host/data/rules_cases.txt 1,500 exported meld validation/organisation cases
@@ -436,11 +437,12 @@ masked drive wait loops), freezing the raster music IRQ. `iec.c` instead
 masks interrupts around the pulse-sensitive bit-bang, ACK checks and data-line
 polling, and yields a pending raster IRQ at the static byte-ready point of a
 sent byte (`irq_window()`). `storage_save_settings` sets `iec_fast_enabled`
-for settings/high-score writes so line polling and ACK waits are interruptible,
-keeping the 50 Hz music tick continuous during the `ZOLIKY.CFG` write; game
-save/load transfers keep those waits masked so bytes cannot be lost, while
-still ticking music at byte-ready windows. The protocol remains compatible with
-any device 8 (1541, SD2IEC, Ultimate virtual drives, VICE) and writes the same
+for settings/high-score writes so line polling is interruptible after the
+first 255 poll iterations (short handshake waits stay masked, long drive-busy
+waits keep the 50 Hz music tick continuous during the `ZOLIKY.CFG` write);
+game save/load transfers keep those waits masked so bytes cannot be lost,
+while still ticking music at byte-ready windows. The protocol remains
+compatible with any device 8 (1541, SD2IEC, Ultimate virtual drives, VICE) and writes the same
 files; the stock KERNAL is still used for the initial PRG/D64 LOAD at boot.
 
 Both files begin with a magic/version header; the save adds length and a

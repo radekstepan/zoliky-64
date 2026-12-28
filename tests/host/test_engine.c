@@ -1461,6 +1461,120 @@ TEST(discard_draw_card_zero_requirement)
     CHECK(g.pCount == 1 && g.pHand[0].id == 30);
 }
 
+TEST(failed_discard_is_transactional)
+{
+    GameState g, before;
+    Card runJQK[] = { C(0, 9, 0), C(0, 10, 0), C(0, 11, 0) };      /* JH QH KH = 30 */
+    Card lowRun[] = { C(0, 0, 0), C(0, 1, 0), C(0, 2, 0) };         /* 2H 3H 4H = 9 */
+    Card aces[] = { C(0, 12, 0), C(1, 12, 0), C(2, 12, 0), C(3, 12, 0) }; /* 40, no pure run */
+    Card set2[] = { C(1, 0, 0), C(3, 0, 0), C(2, 0, 0) };           /* 2S 2C 2D = 6 */
+    Card jokerRun[] = { C(0, 2, 0), C(0, 3, 0), JKR(0, 0) };        /* 4H 5H JK(6H) */
+    Card junk = C(1, 7, 0);                                         /* 9S */
+    Card taken = C(3, 2, 0);                                        /* 5C */
+    Card sixH = C(0, 4, 0);                                         /* 6H */
+    Card junkC = C(3, 6, 0);                                        /* 8C */
+    Card lastDisc = C(1, 6, 0);                                     /* 8S */
+    uint8_t ids[4];
+    uint8_t i;
+
+    /* RES_ERR_PHASE */
+    blank_state(&g);
+    g.phase = PHASE_DRAW;
+    add_hand_id(&g, 24);
+    before = g;
+    CHECK(game_attempt_discard(&g, 24) == RES_ERR_PHASE);
+    CHECK(same_game_state(&g, &before));
+
+    /* RES_ERR_JOLLY_MUST_MELD */
+    blank_state(&g);
+    g.isJollyTurn = true;
+    add_hand_id(&g, 24);
+    add_hand_id(&g, 25);
+    before = g;
+    CHECK(game_attempt_discard(&g, 24) == RES_ERR_JOLLY_MUST_MELD);
+    CHECK(same_game_state(&g, &before));
+
+    /* RES_ERR_NEED_36 */
+    blank_state(&g);
+    for (i = 0; i < 3; i++) add_hand(&g, lowRun[i]);
+    add_hand_id(&g, 24);
+    CHECK(game_attempt_meld(&g, ids_from(lowRun, 3, ids), 3) == RES_OK);
+    CHECK(g.turnPoints == 9 && !g.hasOpenedHuman);
+    before = g;
+    CHECK(game_attempt_discard(&g, 24) == RES_ERR_NEED_36);
+    CHECK(same_game_state(&g, &before));
+
+    /* RES_ERR_NEED_PURE_RUN */
+    blank_state(&g);
+    for (i = 0; i < 4; i++) add_hand(&g, aces[i]);
+    add_hand_id(&g, 24);
+    CHECK(game_attempt_meld(&g, ids_from(aces, 4, ids), 4) == RES_OK);
+    CHECK(g.turnPoints == 40 && !g.hasOpenedHuman);
+    before = g;
+    CHECK(game_attempt_discard(&g, 24) == RES_ERR_NEED_PURE_RUN);
+    CHECK(same_game_state(&g, &before));
+
+    /* unopened opening melds on the table: a missing card or an unused
+     * discard take must neither open the player nor clear the turn counters */
+    blank_state(&g);
+    g.round = 3;
+    g.phase = PHASE_DRAW;
+    for (i = 0; i < 3; i++) add_hand(&g, runJQK[i]);
+    for (i = 0; i < 3; i++) add_hand(&g, set2[i]);
+    add_hand(&g, junk);
+    g.discard[0] = taken; g.discardLen = 1;
+    CHECK(game_draw_card(&g, true) == RES_OK);
+    CHECK(g.pCount == 8 && g.drawnFromDiscardId == taken.id && !g.discardCardUsed);
+    CHECK(game_attempt_meld(&g, ids_from(runJQK, 3, ids), 3) == RES_OK);
+    CHECK(game_attempt_meld(&g, ids_from(set2, 3, ids), 3) == RES_OK);
+    CHECK(g.turnPoints == 36 && g.turnMeldCount == 2 && g.meldCount == 2);
+    CHECK(!g.hasOpenedHuman && g.pCount == 2);
+    before = g;
+    CHECK(game_attempt_discard(&g, junk.id) == RES_ERR_MUST_MELD_DISCARD);
+    CHECK(same_game_state(&g, &before));
+    CHECK(!g.hasOpenedHuman && g.turnMeldCount == 2 && g.turnAddCount == 0 &&
+          g.addCardCount == 0 && g.meldCount == 2 && g.pCount == 2);
+    CHECK(game_undo_draw(&g) == RES_ERR_CANNOT_UNDO);
+    CHECK(same_game_state(&g, &before));
+
+    /* RES_ERR_CARD_NOT_IN_HAND also fails before opening is committed */
+    blank_state(&g);
+    for (i = 0; i < 3; i++) add_hand(&g, runJQK[i]);
+    for (i = 0; i < 3; i++) add_hand(&g, set2[i]);
+    add_hand(&g, junk);
+    CHECK(game_attempt_meld(&g, ids_from(runJQK, 3, ids), 3) == RES_OK);
+    CHECK(game_attempt_meld(&g, ids_from(set2, 3, ids), 3) == RES_OK);
+    CHECK(g.turnPoints == 36 && g.turnMeldCount == 2 && !g.hasOpenedHuman);
+    before = g;
+    CHECK(game_attempt_discard(&g, 99) == RES_ERR_CARD_NOT_IN_HAND);
+    CHECK(same_game_state(&g, &before));
+    CHECK(!g.hasOpenedHuman && g.turnMeldCount == 2 && g.pCount == 1);
+
+    /* RES_ERR_MUST_MELD_JOKER and RES_ERR_CANNOT_DISCARD_JOKER */
+    blank_state(&g);
+    g.hasOpenedHuman = true;
+    add_table_meld(&g, jokerRun, 3, true);
+    add_hand(&g, junkC);
+    add_hand(&g, sixH);
+    CHECK(game_attempt_joker_swap(&g, 0, sixH.id) == RES_OK);
+    CHECK(g.swappedJokerCount == 1 && g.pCount == 2);
+    before = g;
+    CHECK(game_attempt_discard(&g, junkC.id) == RES_ERR_MUST_MELD_JOKER);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_attempt_discard(&g, JKR(0, 0).id) == RES_ERR_CANNOT_DISCARD_JOKER);
+    CHECK(same_game_state(&g, &before));
+
+    /* RES_ERR_CANNOT_WIN_UNOPENED leaves the hand and previous discard intact */
+    blank_state(&g);
+    add_hand_id(&g, 24);
+    g.discard[0] = lastDisc; g.discardLen = 1; g.lastDiscardId = lastDisc.id;
+    before = g;
+    CHECK(game_attempt_discard(&g, 24) == RES_ERR_CANNOT_WIN_UNOPENED);
+    CHECK(same_game_state(&g, &before));
+    CHECK(g.pCount == 1 && g.pHand[0].id == 24 && g.discardLen == 1 &&
+          g.lastDiscardId == lastDisc.id);
+}
+
 TEST(jolly_rules_and_win)
 {
     GameState base, t, w;
@@ -2075,6 +2189,7 @@ int main(void)
     ok &= run_test(discard_take_joker_swap, "discard_take_joker_swap");
     ok &= run_test(draw_and_undo_edge_cases, "draw_and_undo_edge_cases");
     ok &= run_test(discard_draw_card_zero_requirement, "discard_draw_card_zero_requirement");
+    ok &= run_test(failed_discard_is_transactional, "failed_discard_is_transactional");
     ok &= run_test(jolly_rules_and_win, "jolly_rules_and_win");
     ok &= run_test(win_via_add_and_scores, "win_via_add_and_scores");
     ok &= run_test(meld_all_and_empty_hand_wins, "meld_all_and_empty_hand_wins");

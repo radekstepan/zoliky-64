@@ -90,7 +90,11 @@ completes the opening in the same turn.
     4 cards to swap. The joker goes into the hand and the swapped-in card takes
     its place; the joker must then be melded before discarding
     (`RES_ERR_MUST_MELD_JOKER`),
-  * discard exactly one selected card (`game_attempt_discard`).
+  * discard exactly one selected card (`game_attempt_discard`). Every
+    precondition (phase, Jolly Hand, opening, discard-take and swapped-joker
+    obligations, card in hand, unopened go-out) is checked before any state is
+    changed, so a failed discard leaves the hand, table melds, opening flag
+    and turn counters untouched.
 * **Going out**: discarding, melding or adding the last card(s) wins the game
   for that player. An unopened player may only go out on the action that also
   completes the opening (36+ points with a pure run this turn); meld/add
