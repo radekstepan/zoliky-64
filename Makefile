@@ -5,6 +5,9 @@
 #   make d64        create build/zoliky64.d64 with ZOLIKY64.PRG on it
 #   make test       host unit tests + differential rules/AI tests against zoliky-95
 #   make vice-test  scripted VICE integration tests (needs x64sc + c1541)
+#                   VICE_FILTER=02_human_turn limits to matching scenarios;
+#                   SKIP_SLOW=1 skips >50M-cycle scenarios; X64SC=x64 uses the
+#                   faster non-cycle-exact emulator
 #   make shots      capture scripted VICE screenshots into build/shots
 #   make run        launch the PRG in VICE (x64sc)
 #   make assets     regenerate src/c64/assets_data.c from tools/art/gen_assets.py
@@ -18,6 +21,7 @@ HOST_CFLAGS ?= -std=c99 -O2 -Wall -Wextra -Wno-unknown-pragmas
 
 X64SC  ?= x64sc
 C1541  ?= c1541
+VICE_FILTER ?=
 
 BUILD   := build
 PRG     := $(BUILD)/zoliky64.prg
@@ -79,10 +83,10 @@ test: $(BUILD)/host_tests $(BUILD)/diff_ai $(BUILD)/diff_rules
 # input events (tests/vice/script_main.c) and checks screenshots/disk files.
 # ---------------------------------------------------------------------------
 vice-test: $(PRG)
-	tests/vice/run_scenarios.sh test
+	tests/vice/run_scenarios.sh test $(VICE_FILTER)
 
 shots: $(PRG)
-	tests/vice/run_scenarios.sh shots
+	tests/vice/run_scenarios.sh shots $(VICE_FILTER)
 
 run: $(PRG)
 	@[ -f $(D64) ] || $(MAKE) d64

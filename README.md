@@ -130,12 +130,25 @@ make            # build build/zoliky64.prg  (Oscar64 -tm=c64 -Os -Oo)
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
 make test       # 42 host tests + differential rules (1,500) and AI (401) tests
 make vice-test  # 28 scripted VICE integration checks (x64sc + c1541, ~7 min)
+make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
+SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots
 # vice-test/shots launch VICE in the background (background-only app on macOS,
 # xvfb-run on Linux) and never take focus from the desktop
 make assets     # regenerate src/c64/assets_data.c from tools/art/gen_assets.py
 make clean
 ```
+
+The scripted VICE PRGs are cached in `build/vice/*.prg.key` and keyed on the
+game sources/headers, `script_main.c`, scenario step/freeze/seed and
+`SCRIPT_DEFS`; unchanged re-runs skip all rebuilds. A single scenario can also
+be run directly as `tests/vice/run_scenarios.sh test 02_human_turn` (names
+match as substrings or shell globs; `SKIP_SLOW=1` skips the D64 boot and other
+>50M-cycle scenarios). For faster iteration `X64SC=x64` selects the
+non-cycle-exact `x64` emulator, though frame-exact freezes may shift — the
+scripted screenshot checks only assert a non-blank size. Do not disable True
+Drive Emulation: the game bit-bangs IEC with its own routines, so the
+save/settings tests need the emulated 1541.
 
 Build notes: `-Os -Oo` is required to fit the 64 KB memory map; `-O2` is too
 large and `-O2 -Oo` hits a compiler assertion in v1.32.273. The PRG is

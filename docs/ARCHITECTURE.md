@@ -220,10 +220,10 @@ tests/
   host/data/rules_cases.txt 1,500 exported meld validation/organisation cases
   host/data/ai_cases.txt 401-case AI fixture (400 original + known-card regression)
   vice/script_main.c     scripted test binary (real sources + input injection)
-  vice/build_script.sh   builds a scripted test PRG with a chosen scenario
+  vice/build_script.sh   builds (and hash-caches) a scripted test PRG
   vice/run_shot.sh       one VICE screenshot run
   vice/x64sc_bg.sh       background VICE launcher (no foreground window)
-  vice/run_scenarios.sh  full scripted VICE suite + screenshot collection
+  vice/run_scenarios.sh  scripted VICE suite (filter/slow-skip) + screenshots
 tools/
   art/                   Python font/asset generator and mock-up renderers
   music/bal8tro_music.bin exact $B000-$BF50 BAL8TRO music image (by Jammer)

@@ -4,6 +4,29 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.19 — 2026-12-28
+
+### Patch changes
+
+- Speed up the scripted VICE test loop: `tests/vice/run_scenarios.sh test`
+  accepts scenario name filters (substring or shell glob; unknown names fail;
+  same via `make vice-test VICE_FILTER=...`), and `SKIP_SLOW=1` skips the
+  600M-cycle D64 boot plus every scenario above 50M cycles
+  (`15_pause_resume`, `07_round_over`, `08_saved_game`, `18_music_toggle`).
+  `tests/vice/build_script.sh` caches each scripted PRG next to its output
+  (`<out.prg>.key`) with a SHA-256 hash of the game sources/headers,
+  `script_main.c`, step/freeze/seed and `SCRIPT_DEFS`; unchanged re-runs skip
+  all 18 scripted rebuilds, and failed compiles remove stale output.
+  Document `X64SC=x64` as the faster non-cycle-exact iteration emulator
+  (frame-exact freezes may shift; screenshot checks only assert non-blank
+  size) and keep True Drive Emulation enabled for the IEC disk tests.
+- Verified `make`, `make test` (42/42 host, rules 1,500/0, AI 401/0), a cold
+  single-scenario run (`02_human_turn`) in ~21 s, a cached single-scenario
+  rerun in ~3 s, `SKIP_SLOW=1` skipping, the full scripted VICE suite (28/28
+  checks, 0 failures), and a warm no-change full rerun (~130 s, 28/28 checks,
+  all scripted PRG mtimes unchanged). Changeset:
+  [`0020-vice-test-loop-speedup.md`](.changeset/0020-vice-test-loop-speedup.md)
+
 ## 0.1.18 — 2026-12-28
 
 ### Patch changes
