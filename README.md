@@ -36,7 +36,8 @@ Ultimate-specific hardware or APIs.
   switched off independently and MUSIC OFF/ON silences/restarts cleanly.
 * **Persistence on drive 8**: `ZOLIKY.CFG` (difficulty, sound/music, table
   colour, high scores) and `ZOLIKY.SAV` (full game state with header +
-  checksum, loadable via `CONTINUE` / `LOAD GAME`).
+  checksum, validated in scratch memory before replacing the live game;
+  loadable via `CONTINUE` / `LOAD GAME`).
 * **Keyboard + joystick**: full keyboard control with hotkeys and a complete
   standard DB9 joystick/gamepad mapping on port 2; an on-screen input
   diagnostic. (An Xbox dongle plugged straight into the C64 Ultimate's USB
@@ -128,7 +129,7 @@ Makefile uses it automatically when present, otherwise it falls back to
 ```sh
 make            # build build/zoliky64.prg  (Oscar64 -tm=c64 -Os -Oo)
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # 44 engine tests + 4 ASan UI text tests + rules (1,500) and AI (401) tests
+make test       # 46 engine tests + 4 ASan UI text tests + rules (1,500) and AI (401) tests
 make vice-test  # 28 scripted VICE integration checks (x64sc + c1541, ~7 min)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios

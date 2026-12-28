@@ -2,7 +2,12 @@
 #include "cards.h"
 #include "../c64/assets.h"
 
+/* packed into the 30-byte gap before mus_r2 to save main-region data space */
+#pragma section( ro_gap_mid, 0 )
+#pragma data( ro_gap_mid )
 static const char suit_chars[4] = { CH_HEART, CH_SPADE, CH_DIAM, CH_CLUB };
+static const char hex_chars[] = "0123456789ABCDEF";
+#pragma data( data )
 
 void text_reset(TextBuf *b)
 {
@@ -51,9 +56,8 @@ void text_appi(TextBuf *b, int8_t v)
 void text_apphex(TextBuf *b, uint8_t v)
 {
     char t[3];
-    static const char hx[] = "0123456789ABCDEF";
-    t[0] = hx[(v >> 4) & 15];
-    t[1] = hx[v & 15];
+    t[0] = hex_chars[(v >> 4) & 15];
+    t[1] = hex_chars[v & 15];
     t[2] = 0;
     text_app(b, t);
 }

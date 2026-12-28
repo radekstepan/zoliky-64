@@ -1,5 +1,6 @@
 #include "storage.h"
 #include "iec.h"
+#include "../game/engine.h"
 #include <string.h>
 #include <c64/vic.h>
 
@@ -128,8 +129,8 @@ typedef struct {
  * $0880-$9FFF, so everything stays visible while the KERNAL is mapped in
  * ($01=$36, BASIC off): the custom IEC routines read and write our buffers
  * directly. The save is first loaded into the AI scratch area (RAM under
- * BASIC, also visible in $01=$36) and only copied to the caller's buffer once
- * the header and checksum have been verified. */
+ * BASIC, also visible in $01=$36); only after the header, checksum and full
+ * GameState validation pass is it copied over the live state. */
 extern void *ai_scratch(void);
 
 bool storage_save_game(const void *state, uint16_t len)
@@ -156,10 +157,11 @@ bool storage_save_game(const void *state, uint16_t len)
     return ok;
 }
 
-bool storage_load_game(void *state, uint16_t len)
+bool storage_load_game(GameState *state)
 {
     SaveHeader h;
     uint8_t *tmp = (uint8_t *)ai_scratch();
+    const uint16_t len = (uint16_t)sizeof(GameState);
     int r;
     bool ok;
 
@@ -173,11 +175,8 @@ bool storage_load_game(void *state, uint16_t len)
     }
     r = iec_disk_read(tmp, len);
     iec_disk_close();
-    ok = (r == (int)len) && checksum(tmp, len) == h.sum;
-    if (ok) {
-        uint16_t i;
-        for (i = 0; i < len; i++) ((uint8_t *)state)[i] = tmp[i];
-    }
+    ok = (r == (int)len) && checksum(tmp, len) == h.sum &&
+         game_state_restore(state, (const GameState *)tmp);
     kernal_leave();
     return ok;
 }

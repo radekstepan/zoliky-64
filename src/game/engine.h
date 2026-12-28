@@ -125,6 +125,10 @@ typedef struct {
 void game_init(GameState *g);
 void game_reset_turn(GameState *g);
 
+/* ---------- save validation ---------- */
+bool game_state_valid(const GameState *s);
+bool game_state_restore(GameState *dst, const GameState *src);
+
 /* ---------- helpers ---------- */
 uint8_t game_find_in_hand(const Card *hand, uint8_t n, uint8_t id);
 bool game_is_opening_met(const GameState *g);

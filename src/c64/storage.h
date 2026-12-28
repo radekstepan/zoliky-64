@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "../game/engine.h"
 
 #define HOF_MAX 5
 
@@ -33,7 +34,7 @@ void storage_defaults(void);
 bool storage_load_settings(void);
 bool storage_save_settings(void);
 bool storage_save_game(const void *state, uint16_t len);
-bool storage_load_game(void *state, uint16_t len);
+bool storage_load_game(GameState *state);
 bool storage_probe_save(void);
 uint8_t hof_submit(int8_t score, uint16_t rounds, uint8_t difficulty, uint8_t won);
 

@@ -152,7 +152,10 @@ static void handle_game_over(uint8_t winner);
 void game_start_new(void);
 
 /* ---------------- common art ---------------- */
+#pragma section( ro_gap_mid, 0 )
+#pragma data( ro_gap_mid )
 static const uint8_t dot_pat[8]    = { 0, 0, 0, 0, 0x04, 0, 0, 0 };
+#pragma data( data )
 static const uint8_t line_bot[8]   = { 0, 0, 0, 0, 0, 0, 0, 0xFF };
 static const uint8_t line_top[8]   = { 0xFF, 0, 0, 0, 0, 0, 0, 0 };
 static const uint8_t line_left[8]  = { 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01 };
@@ -290,26 +293,6 @@ static void m_set_msg(const char *s, uint8_t color)
     while (s[n] && n < UI_MSG_CAP - 1) { m_msg[n] = s[n]; n++; }
     m_msg[n] = 0;
     m_msgColor = color;
-}
-
-/* ============================================================
- *  state validity (for loading saves)
- * ============================================================ */
-
-static bool game_state_valid(const GameState *s)
-{
-    uint8_t i;
-    if (s->pCount > MAX_HAND || s->cCount > MAX_HAND) return false;
-    if (s->deckLen > NUM_CARDS || s->discardLen > NUM_CARDS) return false;
-    if (s->meldCount > MAX_MELDS || s->round < 1 || s->round > 4000) return false;
-    if (s->turn > 1 || s->phase > 1 || s->difficulty > 2) return false;
-    if (s->turnMeldCount > MAX_MELDS || s->turnAddCount > MAX_ADDS || s->addCardCount > MAX_HAND) return false;
-    if (s->swappedJokerCount > 4 || s->hasBottom > 1 || s->isJollyTurn > 1) return false;
-    if (s->drawnFromDiscardId != NO_CARD && s->drawnFromDiscardId >= NUM_CARDS) return false;
-    for (i = 0; i < s->meldCount; i++) {
-        if (s->meldLen[i] > MAX_MELD_CARDS) return false;
-    }
-    return true;
 }
 
 /* ============================================================
@@ -518,7 +501,7 @@ static void title_activate(void)
         } else {
             t_set_msg("LOADING SAVED GAME...", COL_YELLOW);
             title_draw_menu();
-            if (storage_load_game(&game, (uint16_t)sizeof(GameState)) && game_state_valid(&game)) {
+            if (storage_load_game(&game)) {
                 ui_enter_game_loaded();
             } else {
                 t_set_msg("CANNOT LOAD SAVED GAME", COL_LTRED);
@@ -1895,7 +1878,7 @@ static void menu_activate(void)
         } else {
             m_set_msg("LOADING SAVED GAME...", COL_YELLOW);
             menu_draw();
-            if (storage_load_game(&game, (uint16_t)sizeof(GameState)) && game_state_valid(&game)) {
+            if (storage_load_game(&game)) {
                 sfx_play(SFX_MELD);
                 ui_enter_game_loaded();
             } else {
@@ -2354,74 +2337,37 @@ void ui_hook_game_over(uint8_t won, int8_t score)
 #endif
 
 #if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 13 || SCRIPT_STEP == 14)
-static void hook_card(Card *c, uint8_t id)
-{
-    c->id = id;
-    c->rep = NO_REP;
-}
-
-static void hook_add_meld(uint8_t len, uint8_t a, uint8_t b, uint8_t c)
-{
-    uint8_t m = game.meldCount++;
-    game.meldLen[m] = len;
-    hook_card(&game.melds[m][0], a);
-    hook_card(&game.melds[m][1], b);
-    hook_card(&game.melds[m][2], c);
-}
-
 /* crafted mid-game position for testing the melding UI with real inputs:
  * round 3, human action phase, unopened; hand has the pure run 9-10-J-Q-K of
  * clubs (49 pts, opens), 8 of clubs (adds to the table set of 8s) and 6 of
- * hearts (swaps the joker in the table run 5-joker-7 of hearts). */
+ * hearts (swaps the joker in the table run 5-joker-7 of hearts). Natural
+ * cards' rep is ignored by the UI and engine, so only ids are set. */
 void ui_hook_meld_demo(uint8_t opened)
 {
-    static const uint8_t hand[13] = { 4, 45, 46, 47, 48, 49, 50, 26, 14, 15, 35, 23, 0 };
+    static const uint8_t setup[19] = {
+        4, 45, 46, 47, 48, 49, 50, 26, 14, 15, 35, 23, 0,
+        6, 19, 32, 3, 52, 5
+    };
     uint8_t i;
 
-    memset(&game, 0, sizeof(game));
-    game.turn = TURN_HUMAN;
-    game.phase = PHASE_ACTION;
+    game_init(&game);
     game.round = 3;
-    game.difficulty = cfg.difficulty;
-    game.drawnFromDiscardId = NO_CARD;
-    game.drawnCardId = NO_CARD;
-    game.lastDiscardId = NO_CARD;
-    game.cpuDrawnId = NO_CARD;
-    game.cpuDiscardId = NO_CARD;
-    game.lastWinner = WIN_NONE;
-    game.hasOpenedCpu = true;
-    game.hasOpenedHuman = opened ? true : false;
-    game.hasPureHuman = opened ? true : false;
+    game.hasBottom = false;
+    game.hasOpenedHuman = opened;
 
-    for (i = 0; i < 13; i++) hook_card(&game.pHand[game.pCount++], hand[i]);
+    for (i = 0; i < 13; i++) game.pHand[i].id = setup[i];
 
     /* table: meld 0 = set 8-8-8, meld 1 = run 5 - joker(6) - 7 of hearts */
-    hook_add_meld(3, 6, 19, 32);
-    hook_add_meld(3, 3, 52, 5);
+    for (i = 0; i < 3; i++) {
+        game.melds[0][i].id = setup[13 + i];
+        game.melds[1][i].id = setup[16 + i];
+    }
+    game.meldCount = 2;
+    game.meldLen[0] = 3;
+    game.meldLen[1] = 3;
     game.melds[1][1].rep = 4;          /* joker stands in for 6 of hearts (code 4) */
 
-    hook_card(&game.discard[game.discardLen++], 42);
-    game.lastDiscardId = 42;
-
-    for (i = 0; i < 12; i++) hook_card(&game.cHand[game.cCount++], (uint8_t)(54 + i));
-    for (i = 66; i < 108; i++) hook_card(&game.deck[game.deckLen++], (uint8_t)i);
-
-    table_color = cfg.table_color;
-    screen = SCR_GAME;
-    g_cpuState = 0;
-    g_cpuTimer = 0;
-    g_cpuFlashTimer = 0;
-    g_cpuFlashBase = 0;
-    g_zone = ZONE_HAND;
-    g_handFocus = 0;
-    g_tableFocus = 0;
-    g_actionFocus = 0;
-    sel_clear();
-    g_msg[0] = 0;
-    g_msgTimer = 0;
-    g_dirty = DIRTY_ALL;
-    input_flush();
-    game_render_dirty();
+    ui_enter_game_loaded();
 }
 #endif
 
@@ -2439,25 +2385,13 @@ void ui_hook_cpu_ai_setup(void)
     game.difficulty = DIFF_HARD;
     game.hasOpenedHuman = true;
     game.drawnFromDiscardId = NO_CARD;
-    game.drawnCardId = NO_CARD;
-    game.lastDiscardId = 20;
-    game.cpuDrawnId = NO_CARD;
-    game.cpuDiscardId = NO_CARD;
     for (i = 0; i < 12; i++) {
         game.cHand[game.cCount].id = ch[i];
         game.cHand[game.cCount++].rep = NO_REP;
     }
     game.deck[0].id = 2; game.deck[0].rep = NO_REP; game.deckLen = 1;
     game.discard[0].id = 20; game.discard[0].rep = NO_REP; game.discardLen = 1;
-    table_color = cfg.table_color;
-    screen = SCR_GAME;
-    g_zone = ZONE_NONE;
-    g_handFocus = 0; g_tableFocus = 0; g_actionFocus = 0;
-    g_cpuState = 0; g_cpuTimer = 0; g_cpuFlashTimer = 0; g_cpuFlashBase = 0;
-    g_msg[0] = 0; g_msgTimer = 0; g_dirty = DIRTY_ALL;
-    sel_clear();
-    input_flush();
-    game_render_dirty();
+    ui_enter_game_loaded();
 }
 
 uint8_t ui_hook_cpu_ai_ok(void)

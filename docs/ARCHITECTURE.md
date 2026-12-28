@@ -104,13 +104,14 @@ cell.** Reasons:
 
 Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
-at `$CC00`, game state and engine/rules scratch at `$C000–$C603` (31 B free
-before `mus_r2` at `$C622`), the AI/UI/sound/input working region (6 044 B,
-including the 5 720 B `ai_ram`) in the RAM under the BASIC ROM
-(`$A250–$B9EC`, 20 B free before `mus_r1` at `$BA00`), the relocated BAL8TRO
-music runtime at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`, and the
-program itself in `$0880–$A24F` (code 36 225 B, data 1 736 B, BSS 3 B,
-704 B soft stack, 708 B free before the stack). The PRG also carries a
+at `$CC00`, game state and engine/rules scratch at `$C000–$C603` (1 B free,
+then 29 B of packed read-only tables at `$C604–$C621`, 1 B before `mus_r2`
+at `$C622`), the AI/UI/sound/input working region (6 044 B, including the
+5 720 B `ai_ram`) in the RAM under the BASIC ROM (`$A250–$B9EC`, then 15 B
+of packed table at `$B9EC–$B9FB` and 5 B free before `mus_r1` at `$BA00`),
+the relocated BAL8TRO music runtime at `$0400–$07FF`, `$BA00–$BFFF` and
+`$C622–$CBFF`, and the program itself in `$0880–$A24F` (code 36 650 B,
+data 1 776 B, BSS 3 B, 704 B soft stack, 243 B free before the stack). The PRG also carries a
 boot-only `mus_boot` image at `$CC00–$CFFF` (over the colour-matrix range),
 copied to `$0400` before `gfx_init()` clears the matrix, which is why the PRG
 is 51 201 B. An earlier layout (bitmap at `$A000`, matrix at `$8400`)
@@ -155,9 +156,16 @@ memory):
   ids, Jolly Hand flag, observed-card bitset (for opponent-aware discards),
   last winner/score and CPU bookkeeping (`cpuDrawnId`, `cpuDiscardId`, …).
 
-The entire struct can be written to disk and restored after validation
-(`game_state_valid`). Card ids make hand operations, set membership tests and
-AI bitmasks (13-bit hand masks) cheap on a 1 MHz 6502.
+The entire struct can be written to disk and restored after shared full
+validation (`game_state_valid()` checks ids, conservation/uniqueness, joker
+reps, meld revalidation, turn-field bounds, scalar limits and turn/phase/
+round/winner consistency). `storage_load_game()` reads the header and payload
+into `ai_scratch()`, verifies the header/checksum, and calls
+`game_state_restore()` so the live `game` is copied only when validation
+passes; an invalid save leaves it bit-identical. The validation seen-array
+uses the free tail of `ai_scratch()` after the staged `GameState`. Card ids
+make hand operations, set membership tests and AI bitmasks (13-bit hand
+masks) cheap on a 1 MHz 6502.
 
 ### 1.7 Performance constraints
 
@@ -458,7 +466,10 @@ files; the stock KERNAL is still used for the initial PRG/D64 LOAD at boot.
 
 Both files begin with a magic/version header; the save adds length and a
 rotating 16-bit checksum over the `GameState` bytes. Loads of the save are
-staged in the AI scratch area and copied into `game` only after validation.
+staged in the AI scratch area; only after the header, checksum and full
+`game_state_valid()` semantic validation pass is the staged state copied over
+`game` by `game_state_restore()`. A corrupted or semantically invalid save
+never touches the live game.
 Settings (33 bytes) are saved immediately whenever changed; the save file is
 written from the pause menu (`SAVE GAME`) and offered through `CONTINUE` on
 the title and `LOAD GAME` in the pause menu when present. The files live on

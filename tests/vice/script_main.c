@@ -17,9 +17,8 @@
 
 #pragma heapsize(0)
 #pragma stacksize(704)
-/* the scripted builds carry test-only code, so they borrow the start of the
- * AI region (ai_ram uses 6248 bytes of its 8 KB): 0x180 bytes for the hook
- * builds, leaving a 24-byte gap before the music blob at $BA00 */
+/* scripted builds carry test-only code in main; bss_ai ends at $B9EC,
+ * followed by the 15 B ro_gap_low table and 5 B free before mus_r1 at $BA00 */
 #pragma region( main, 0x0880, 0xA250, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
 #pragma region( bss_high, 0xC000, 0xCC00, , , {bss_high} )
@@ -28,6 +27,11 @@
 /* relocated BAL8TRO music blob (see tools/music/gen_music.py) */
 #pragma section( mus_boot, 0 )
 #pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )
+/* small read-only tables packed into unused gaps between the music regions */
+#pragma section( ro_gap_low, 0 )
+#pragma region( ro_gap_low, 0xB9EC, 0xBA00, , , {ro_gap_low} )
+#pragma section( ro_gap_mid, 0 )
+#pragma region( ro_gap_mid, 0xC604, 0xC622, , , {ro_gap_mid} )
 #pragma section( mus_r1, 0 )
 #pragma region( mus_r1, 0xBA00, 0xC000, , , {mus_r1} )
 #pragma section( mus_r2, 0 )
@@ -74,7 +78,26 @@ static void enter_kernal_ram_mode(void)
 
 static void script(uint16_t f)
 {
-#if SCRIPT_STEP == 7
+#if SCRIPT_STEP == 4
+    /* new game, discard, wait for round 2 human draw phase, then SAVE GAME,
+     * quit to title and CONTINUE the saved game */
+    {
+        static const uint16_t frames[] = {
+            40, 110, 116, 130, 290, 320, 350, 358,
+            500, 508, 516, 524, 532, 580, 588, 596
+        };
+        static const uint8_t acts[] = {
+            IN_FIRE, IN_RIGHT, IN_FIRE, IN_DISCARD, IN_DRAW, IN_MENU,
+            IN_DOWN, IN_FIRE, IN_DOWN, IN_DOWN, IN_DOWN, IN_DOWN,
+            IN_FIRE, IN_DOWN, IN_DOWN, IN_FIRE
+        };
+        uint8_t i;
+        for (i = 0; i < sizeof(acts); i++) {
+            if (f == frames[i]) { input_inject(EV(acts[i])); return; }
+        }
+    }
+    return;
+#elif SCRIPT_STEP == 7
     /* autoplay: discard, then every turn draw / select first card / discard */
     if (f == 40) { input_inject(EV(IN_FIRE)); return; }
     if (f >= 100) {
@@ -86,15 +109,14 @@ static void script(uint16_t f)
     return;
 #elif SCRIPT_STEP == 13
     /* meld UI driven through the real input handlers (requires -DVICE_HOOKS):
-     * compact byte stream: ((frame_delta / 2) << 3) | action_code */
+     * compact byte stream: ((frame_delta / 2) << 4) | IN_* action */
     {
-        static const uint8_t s13_tab[] = { 40, 8, 8, 8, 8, 8, 8, 9, 8, 9, 8, 9, 18, 35, 28, 12, 12, 9, 12, 9, 12, 9, 12, 9, 12, 9, 18, 60, 12, 12, 12, 12, 12, 12, 12, 16, 9, 21, 21, 25, 70, 22, 12, 12, 12, 12, 12, 12, 12, 12, 17, 21, 21, 16, 17 };
-        static const uint8_t s13_act[] = { IN_RIGHT, IN_FIRE, IN_MELD, IN_CANCEL, IN_LEFT, IN_UP, IN_DOWN };
+        static const uint8_t s13_tab[] = { 83, 19, 19, 19, 19, 19, 19, 20, 19, 20, 19, 20, 39, 78, 50, 18, 18, 20, 18, 20, 18, 20, 18, 20, 18, 20, 39, 114, 18, 18, 18, 18, 18, 18, 18, 35, 20, 32, 32, 52 };
         uint8_t i, fr = 40;
         if (f == 40) { ui_hook_meld_demo(0); return; }
         for (i = 0; i < sizeof(s13_tab); i++) {
-            fr = (uint8_t)(fr + ((s13_tab[i] >> 3) << 1));
-            if (fr == f) { input_inject(EV(s13_act[s13_tab[i] & 7])); return; }
+            fr = (uint8_t)(fr + ((s13_tab[i] >> 4) << 1));
+            if (fr == f) { input_inject(EV(s13_tab[i] & 15)); return; }
             if (fr > f) return;
         }
     }
@@ -252,25 +274,6 @@ static void script(uint16_t f)
     case 110: input_inject(EV(IN_FIRE)); break;    /* MUSIC -> OFF */
     case 118: input_inject(EV(IN_DOWN)); break;
     case 124: input_inject(EV(IN_FIRE)); break;    /* TABLE -> BLUE */
-#elif SCRIPT_STEP == 4
-    /* new game, discard, wait for round 2 human draw phase, then SAVE GAME,
-     * quit to title and CONTINUE the saved game */
-    case 40:  input_inject(EV(IN_FIRE)); break;    /* NEW GAME */
-    case 110: input_inject(EV(IN_RIGHT)); break;
-    case 116: input_inject(EV(IN_FIRE)); break;
-    case 130: input_inject(EV(IN_DISCARD)); break; /* CPU plays (~90 frames) */
-    case 290: input_inject(EV(IN_DRAW)); break;    /* round 2: draw a card */
-    case 320: input_inject(EV(IN_MENU)); break;    /* pause menu */
-    case 350: input_inject(EV(IN_DOWN)); break;    /* SAVE GAME */
-    case 358: input_inject(EV(IN_FIRE)); break;    /* save (disk I/O) */
-    case 500: input_inject(EV(IN_DOWN)); break;
-    case 508: input_inject(EV(IN_DOWN)); break;
-    case 516: input_inject(EV(IN_DOWN)); break;
-    case 524: input_inject(EV(IN_DOWN)); break;    /* QUIT TO TITLE */
-    case 532: input_inject(EV(IN_FIRE)); break;    /* back to title */
-    case 580: input_inject(EV(IN_DOWN)); break;    /* DIFFICULTY row */
-    case 588: input_inject(EV(IN_DOWN)); break;    /* CONTINUE row */
-    case 596: input_inject(EV(IN_FIRE)); break;    /* load saved game */
 #elif SCRIPT_STEP == 5
     /* title -> INPUT TEST -> screenshot, then back -> HALL OF FAME */
     case 40:  input_inject(EV(IN_DOWN)); break;    /* row 1: DIFFICULTY */

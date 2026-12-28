@@ -1,6 +1,7 @@
 #include "engine.h"
 #include "ai.h"
 #include <string.h>
+#include <stddef.h>
 
 /* shared scratch (engine functions are never reentrant) */
 #pragma section( bss_high, 0, , , bss )
@@ -193,6 +194,154 @@ static void recalc_turn_points(GameState *g)
         for (j = 0; j < a->count; j++) total = (uint16_t)(total + card_value(g->addCards[a->start + j].id));
     }
     g->turnPoints = total;
+}
+
+/* ---------- save validation ---------- */
+
+/* scalar fields that only need an upper-bound check: byte offsets within
+ * GameState (all are small scalars) and their largest legal value. Staged
+ * saves are inspected as raw bytes so invalid bool/enum encodings cannot slip
+ * through host/compiler type assumptions. */
+typedef struct {
+    uint16_t off;
+    uint8_t max;
+} VLimit;
+
+static const VLimit v_limits[] = {
+    { offsetof(GameState, deckLen), NUM_CARDS },
+    { offsetof(GameState, discardLen), NUM_CARDS },
+    { offsetof(GameState, pCount), MAX_HAND },
+    { offsetof(GameState, cCount), MAX_HAND },
+    { offsetof(GameState, meldCount), MAX_MELDS },
+    { offsetof(GameState, turnMeldCount), MAX_MELDS },
+    { offsetof(GameState, turnAddCount), MAX_ADDS },
+    { offsetof(GameState, addCardCount), MAX_HAND },
+    { offsetof(GameState, swappedJokerCount), 4 },
+    { offsetof(GameState, cpuMeldedBase), MAX_MELDS },
+    { offsetof(GameState, turn), TURN_CPU },
+    { offsetof(GameState, phase), PHASE_ACTION },
+    { offsetof(GameState, difficulty), DIFF_HARD },
+    { offsetof(GameState, lastWinner), WIN_CPU },
+    { offsetof(GameState, hasBottom), 1 },
+    { offsetof(GameState, hasOpenedHuman), 1 },
+    { offsetof(GameState, hasOpenedCpu), 1 },
+    { offsetof(GameState, hasPureHuman), 1 },
+    { offsetof(GameState, hasPureCpu), 1 },
+    { offsetof(GameState, discardCardUsed), 1 },
+    { offsetof(GameState, isJollyTurn), 1 },
+    { offsetof(GameState, cpuTookDiscard), 1 },
+    { offsetof(GameState, cpuSwapped), 1 }
+};
+
+typedef struct {
+    uint16_t off;   /* card array start within GameState */
+    uint8_t sz;     /* byte offset from the array start to its count byte */
+} VCont;
+
+/* packed into the 20-byte gap before mus_r1 to save main-region data space */
+#pragma section( ro_gap_low, 0 )
+#pragma data( ro_gap_low )
+static const VCont v_cont[] = {
+    { offsetof(GameState, deck), sizeof(((GameState *)0)->deck) },
+    { offsetof(GameState, discard), sizeof(((GameState *)0)->discard) },
+    { offsetof(GameState, pHand), sizeof(((GameState *)0)->pHand) },
+    { offsetof(GameState, cHand), sizeof(((GameState *)0)->cHand) },
+    { offsetof(GameState, bottom), sizeof(((GameState *)0)->bottom) }
+};
+#pragma data( data )
+
+/* Check card ids/reps, reject duplicate physical cards and mark each id seen.
+ * Table melds are the only place jokers may carry a representation. The seen
+ * array lives in the tail of the AI scratch area, which is free while a save
+ * is being validated (the staged GameState occupies its start). */
+static bool seen_cards(const Card *cards, uint8_t n, bool meld, uint8_t *seen)
+{
+    for (; n; n--, cards++) {
+        uint8_t id = cards->id;
+        uint8_t rep = cards->rep;
+        if (id >= NUM_CARDS) return false;
+        if (rep != NO_REP && (!meld || rep >= NUM_CARD_CODES || !card_id_is_joker(id)))
+            return false;
+        if (seen[id]) return false;
+        seen[id] = 1;
+    }
+    return true;
+}
+
+bool game_state_valid(const GameState *sv)
+{
+    const uint8_t *raw = (const uint8_t *)sv;
+    uint8_t *seen = (uint8_t *)ai_scratch() + sizeof(GameState);
+    uint8_t i, n;
+
+    for (i = 0; i < sizeof(v_limits) / sizeof(v_limits[0]); i++) {
+        if (raw[v_limits[i].off] > v_limits[i].max) return false;
+    }
+    if ((uint16_t)(sv->round - 1) > 3999) return false;
+    if ((uint8_t)(sv->drawnFromDiscardId + 1) > NUM_CARDS) return false;
+    for (i = 0; i < 4; i++) {
+        if ((uint8_t)(raw[offsetof(GameState, drawnCardId) + i] + 1) > NUM_CARDS) return false;
+    }
+    if (sv->observed[(NUM_CARDS + 7) / 8 - 1] & 0xF0u) return false;
+    if (sv->turnPoints > 160) return false;
+    if ((uint8_t)(sv->lastScore +
+        (sv->lastWinner == WIN_NONE ? 0 :
+         (sv->lastWinner == WIN_HUMAN ? sv->cCount : sv->pCount))) != 0)
+        return false;
+
+    memset(seen, 0, NUM_CARDS);
+    for (i = 0; i < sizeof(v_cont) / sizeof(v_cont[0]); i++) {
+        const uint8_t *cont = raw + v_cont[i].off;
+        if (!seen_cards((const Card *)cont, cont[v_cont[i].sz], false, seen))
+            return false;
+    }
+    {
+        const Card *m = sv->melds[0];
+        for (i = 0; i < sv->meldCount; i++, m += MAX_MELD_CARDS) {
+            n = sv->meldLen[i];
+            if (n > MAX_MELD_CARDS) return false;
+            if (!seen_cards(m, n, true, seen)) return false;
+            if (!rules_validate(m, n).valid) return false;
+        }
+    }
+    for (i = 0; i < NUM_CARDS; i++) {
+        if (!seen[i]) return false;
+    }
+
+    if (sv->turnMeldCount > sv->meldCount) return false;
+    for (i = 0; i < sv->turnMeldCount; i++) {
+        if (sv->turnMelds[i] >= sv->meldCount) return false;
+    }
+    {
+        const TurnAdd *a = sv->turnAdds;
+        for (i = 0; i < sv->turnAddCount; i++, a++) {
+            n = a->count;
+            if (a->meldIndex >= sv->meldCount ||
+                a->start > MAX_HAND - n) return false;
+        }
+    }
+    for (i = 0; i < sv->addCardCount; i++) {
+        if (sv->addCards[i].id >= NUM_CARDS || sv->addCards[i].rep != NO_REP) return false;
+    }
+    for (i = 0; i < sv->swappedJokerCount; i++) {
+        n = sv->swappedJokerIds[i];
+        if (n >= NUM_CARDS || ((n & 0xFE) != 52 && (n & 0xFE) != 106)) return false;
+    }
+
+    if (sv->drawnFromDiscardId == NO_CARD && sv->discardCardUsed) return false;
+    if ((sv->phase == PHASE_DRAW || sv->turn == TURN_CPU) &&
+        ((uint8_t)sv->turnMeldCount | (uint8_t)sv->turnAddCount |
+         (uint8_t)sv->addCardCount)) return false;
+    if (sv->round < 3 && sv->meldCount) return false;
+    return true;
+}
+
+/* Validate a staged GameState and commit it only when every check passes. */
+bool game_state_restore(GameState *dst, const GameState *src)
+{
+    if (!game_state_valid(src)) return false;
+    memcpy(dst, src, sizeof(*dst));
+    return true;
 }
 
 /*---------- draw requirements bookkeeping ---------- */

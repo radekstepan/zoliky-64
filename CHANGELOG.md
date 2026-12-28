@@ -4,6 +4,56 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.23 — 2026-12-28
+
+### Patch changes
+
+- Make save loading transactional and complete semantic validation. Move the
+  validator into the shared engine (`game_state_valid()` and
+  `game_state_restore()` in `src/game/engine.c/.h`) and delete the old
+  UI-local `game_state_valid()`. `storage_load_game(GameState *)` now reads
+  the 7-byte header and payload into `ai_scratch()`, verifies magic/version/
+  length and the rotating checksum, runs `game_state_valid()` on the staged
+  copy, and calls `game_state_restore()` so the live `game` is copied only
+  after every check passes; header, checksum or semantic failures all leave
+  the live game bit-identical. The validator checks raw-byte scalar limits
+  for 23 fields (`v_limits`: counts, bool flags, enums, difficulty,
+  lastWinner, cpuMeldedBase), optional card ids, observed padding bits,
+  `turnPoints`/`lastWinner`/`lastScore` consistency, all physical and backup
+  card ids, plain/joker reps, all 108 physical cards present exactly once
+  (108-byte seen array in the free tail of `ai_scratch()` after the staged
+  `GameState`), `meldLen` 3–16 + `rules_validate()`, turnMeld indices,
+  turnAdd start/count bounds, addCards ids/reps, swappedJokerIds joker ids,
+  and phase/turn/round consistency.
+- Add `save_validation_accepts_valid_states` and
+  `save_validation_corrupt_corpus_rejected` (46 engine tests total): the
+  second mutates one field at a time across the full `GameState` (including
+  a rich crafted state with melds, pending addition, discard-take, swapped
+  joker, observed bits and face-up bottom card), asserts rejection by both
+  the validator and `game_state_restore()`, and compares the live state
+  byte-for-byte with its pre-load copy. `full_random_games` also calls
+  `game_state_valid()` at every simulated step. Fix the ASan
+  `ui_text_tests` link rule in `Makefile` to pass only `.c` sources to the
+  compiler.
+- Pack read-only tables into the previously unused RAM gaps: `v_cont` (15 B)
+  in `ro_gap_low` at `$B9EC–$B9FB`, and `dot_pat` (8 B), `suit_chars` (4 B)
+  and `hex_chars` (17 B) in `ro_gap_mid` at `$C604–$C621`; `v_limits` (69 B)
+  lives in `data`. Production map: PRG 51,201 B; code 36,650 B (+425), data
+  1,776 B (+40), BSS 3 B, 704 B stack unchanged (339 B STACK section
+  `$9F90–$A0E3` with 337 B usable, 361 B static frames `$A0E3–$A24C`, 4 B
+  `sstack`, 23 B dynamic stack margin), 243 B free before the stack;
+  `bss_high` ends `$C603`, `ro_gap_mid` ends `$C621` (1 B before `mus_r2`),
+  `bss_ai` ends `$B9EC`, `ro_gap_low` ends `$B9FB` (5 B before `mus_r1`).
+  Test-only scripted harness changes keep all VICE builds in the same
+  regions: step 4 and step 13 scripts use compact event tables, the meld UI
+  hook uses `game_init()` and `ui_enter_game_loaded()`, and the CPU AI hook
+  uses `ui_enter_game_loaded()`; the largest hook build
+  (`19_cpu_ai_hard`) totals 36,876 B code / 1,788 B data / 3 B BSS with 5 B
+  free before the stack. Verified `make`, `make test` (46 engine + 4 UI text
+  tests, rules 1,500/0, AI 401/0), `make d64` and `make vice-test` (28/28
+  checks, 0 failures). Changeset:
+  [`0024-transactional-save-validation.md`](.changeset/0024-transactional-save-validation.md)
+
 ## 0.1.22 — 2026-12-28
 
 ### Patch changes

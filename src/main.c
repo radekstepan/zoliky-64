@@ -7,14 +7,16 @@
  *
  * Memory map (see docs/MEMORY.md):
  *   $0801-$087F  BASIC stub + Oscar64 startup
- *   $0880-$9D6E  program: code, data, 3 B IEC bss
- *   $9D6F-$9F8F  free padding before the soft stack
- *   $9F90-$A24F  soft stack (704 B: 331 B STACK + 369 B static + 4 B sstack)
- *   $A250-$B9CB  AI/UI/sound/cfg/input working region (bss_ai) - RAM under
+ *   $0880-$9E9D  program: code, data, 3 B IEC bss
+ *   $9E9D-$9F8F  free padding before the soft stack (243 B)
+ *   $9F90-$A24F  soft stack (704 B: 339 B STACK + 361 B static + 4 B sstack)
+ *   $A250-$B9EC  AI/UI/sound/cfg/input working region (bss_ai) - RAM under
  *                BASIC ROM, visible in gameplay ($01=$35) and KERNAL I/O ($36)
- *   $B9CC-$B9FF  free (52 B before mus_r1)
+ *   $B9EC-$B9FB  ro_gap_low packed read-only table (v_cont)
+ *   $B9FB-$B9FF  free (5 B before mus_r1)
  *   $BA00-$BFFF  relocated BAL8TRO music player (mus_r1)
- *   $C000-$C621  game state + UI/engine scratch (bss_high)
+ *   $C000-$C603  game state + UI/engine scratch (bss_high)
+ *   $C604-$C621  ro_gap_mid packed read-only tables (dot_pat/suit_chars/hex_chars)
  *   $C622-$CBFF  relocated BAL8TRO music data (mus_r2)
  *   $CC00-$CFE7  VIC hires colour matrix, $CFF8-$CFFF sprite pointers (VIC bank 3)
  *   $D000-$DFFF  I/O
@@ -27,7 +29,8 @@
  * RAM); the CPU AI runs in $35 where $A000-$BFFF is already RAM.
  *
  * The $A250 boundary matches the scripted test builds: moving bss_ai up leaves
- * room in main for code/stack growth while keeping 52 B before mus_r1.
+ * room in main for code/stack growth while keeping the gap regions disjoint
+ * from mus_r1/mus_r2.
  */
 #include <c64/vic.h>
 #include <c64/cia.h>
@@ -52,6 +55,11 @@
 /* relocated BAL8TRO music blob (see tools/music/gen_music.py) */
 #pragma section( mus_boot, 0 )
 #pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )
+/* small read-only tables packed into unused gaps between the music regions */
+#pragma section( ro_gap_low, 0 )
+#pragma region( ro_gap_low, 0xB9EC, 0xBA00, , , {ro_gap_low} )
+#pragma section( ro_gap_mid, 0 )
+#pragma region( ro_gap_mid, 0xC604, 0xC622, , , {ro_gap_mid} )
 #pragma section( mus_r1, 0 )
 #pragma region( mus_r1, 0xBA00, 0xC000, , , {mus_r1} )
 #pragma section( mus_r2, 0 )

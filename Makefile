@@ -78,7 +78,7 @@ $(BUILD)/diff_rules: tests/host/diff_rules.c $(GAME_SRCS) | $(BUILD)
 # Bounded UI string builder + card name formatting tests under ASan/UBSan
 $(BUILD)/ui_text_tests: tests/host/test_ui_text.c src/game/text.c src/game/text.h \
                          src/game/cards.c src/game/cards.h src/c64/assets.h | $(BUILD)
-	$(CC) $(ASAN_CFLAGS) -o $@ $^
+	$(CC) $(ASAN_CFLAGS) -o $@ $(filter %.c,$^)
 
 test: $(BUILD)/host_tests $(BUILD)/diff_ai $(BUILD)/diff_rules $(BUILD)/ui_text_tests
 	./$(BUILD)/host_tests

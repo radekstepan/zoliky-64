@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stddef.h>
 
 #include "../../src/game/cards.h"
 #include "../../src/game/rules.h"
@@ -235,6 +236,223 @@ static bool full_state_invariants(const GameState *g)
         if ((uint16_t)g->turnAdds[i].start + g->turnAdds[i].count > g->addCardCount) return false;
     }
     return true;
+}
+
+/* A rich but valid mid-game state used by the save-validation tests: pending
+ * meld/addition/discard-take/swapped-joker bookkeeping, both players opened,
+ * face-up bottom card, and all 108 physical cards present exactly once. */
+static void make_rich_valid_state(GameState *g)
+{
+    static const uint8_t handIds[13] = {
+        53, 50, 0, 1, 2, 7, 8, 9, 10, 11, 12, 13, 14
+    };
+    static const uint8_t discardIds[3] = { 15, 16, 17 };
+    uint8_t used[NUM_CARDS];
+    uint8_t i;
+
+    memset(g, 0, sizeof(*g));
+    memset(used, 0, sizeof(used));
+    g->turn = TURN_HUMAN;
+    g->phase = PHASE_ACTION;
+    g->round = 3;
+    g->difficulty = DIFF_MEDIUM;
+    g->hasBottom = 1;
+    g->hasOpenedHuman = 1;
+    g->hasOpenedCpu = 1;
+    g->hasPureHuman = 1;
+    g->hasPureCpu = 1;
+    g->cpuMeldedBase = 1;
+    g->cpuTookDiscard = 1;
+    g->cpuSwapped = 1;
+    g->drawnFromDiscardId = NO_CARD;
+    g->drawnCardId = NO_CARD;
+    g->lastDiscardId = NO_CARD;
+    g->cpuDrawnId = NO_CARD;
+    g->cpuDiscardId = NO_CARD;
+
+    /* table meld 0: 5H [joker = 6H] 7H 8H, with 8H added this turn */
+    g->melds[0][0] = CI(3);
+    g->melds[0][1] = CI(52);
+    g->melds[0][1].rep = 4;
+    g->melds[0][2] = CI(5);
+    g->melds[0][3] = CI(6);
+    g->meldLen[0] = 4;
+    /* table meld 1: 9C 10C JC, created this turn */
+    g->melds[1][0] = CI(46);
+    g->melds[1][1] = CI(47);
+    g->melds[1][2] = CI(48);
+    g->meldLen[1] = 3;
+    g->meldCount = 2;
+    for (i = 0; i < 4; i++) used[g->melds[0][i].id] = 1;
+    for (i = 0; i < 3; i++) used[g->melds[1][i].id] = 1;
+    g->turnMeldCount = 1;
+    g->turnMelds[0] = 1;
+    g->turnAddCount = 1;
+    g->turnAdds[0].meldIndex = 0;
+    g->turnAdds[0].start = 0;
+    g->turnAdds[0].count = 1;
+    g->addCardCount = 1;
+    g->addCards[0] = CI(6);
+    g->turnPoints = 37;
+
+    for (i = 0; i < 13; i++) {
+        g->pHand[i] = CI(handIds[i]);
+        used[handIds[i]] = 1;
+    }
+    g->pCount = 13;
+    g->drawnFromDiscardId = 50;
+    g->observed[50 >> 3] |= (uint8_t)(1 << (50 & 7));
+    g->swappedJokerCount = 1;
+    g->swappedJokerIds[0] = 53;
+
+    for (i = 0; i < 3; i++) {
+        g->discard[i] = CI(discardIds[i]);
+        used[discardIds[i]] = 1;
+    }
+    g->discardLen = 3;
+    g->lastDiscardId = 17;
+
+    for (i = 0; i < 12; i++) {
+        g->cHand[i] = CI((uint8_t)(18 + i));
+        used[18 + i] = 1;
+    }
+    g->cCount = 12;
+    g->cpuDrawnId = 29;
+
+    g->bottom = CI(30);
+    used[30] = 1;
+
+    for (i = 0; i < NUM_CARDS; i++) {
+        if (used[i]) continue;
+        g->deck[g->deckLen++] = CI(i);
+    }
+    g->drawnCardId = 50;
+}
+
+TEST(save_validation_accepts_valid_states)
+{
+    GameState g, live;
+    int gi;
+
+    /* fresh dealt states must validate and restore cleanly */
+    rng_seed(0x5678);
+    for (gi = 0; gi < 20; gi++) {
+        game_init(&g);
+        CHECK(game_state_valid(&g));
+        game_init(&live);
+        CHECK(game_state_restore(&live, &g));
+        CHECK(memcmp(&live, &g, sizeof(live)) == 0);
+    }
+
+    make_rich_valid_state(&g);
+    CHECK(game_state_valid(&g));
+    game_init(&live);
+    CHECK(game_state_restore(&live, &g));
+    CHECK(memcmp(&live, &g, sizeof(live)) == 0);
+}
+
+TEST(save_validation_corrupt_corpus_rejected)
+{
+    GameState base, live0, live, bad;
+    uint8_t tmp;
+
+    make_rich_valid_state(&base);
+    CHECK(game_state_valid(&base));
+    game_init(&live0);
+    CHECK(game_state_valid(&live0));
+
+#define EXPECT_BAD() do { \
+    CHECK(!game_state_valid(&bad)); \
+    live = live0; \
+    CHECK(!game_state_restore(&live, &bad)); \
+    CHECK(memcmp(&live, &live0, sizeof(live)) == 0); \
+} while (0)
+#define REJECT(stmt) do { bad = base; stmt; EXPECT_BAD(); } while (0)
+#define REJECT_RAW(field, val) do { \
+    bad = base; \
+    ((uint8_t *)&bad)[offsetof(GameState, field)] = (uint8_t)(val); \
+    EXPECT_BAD(); \
+} while (0)
+
+    /* scalar bounds / limits */
+    REJECT(bad.deckLen = NUM_CARDS + 1);
+    REJECT(bad.discardLen = NUM_CARDS + 1);
+    REJECT(bad.pCount = MAX_HAND + 1);
+    REJECT(bad.cCount = MAX_HAND + 1);
+    REJECT(bad.meldCount = MAX_MELDS + 1);
+    REJECT(bad.turnMeldCount = MAX_MELDS + 1);
+    REJECT(bad.turnAddCount = MAX_ADDS + 1);
+    REJECT(bad.addCardCount = MAX_HAND + 1);
+    REJECT(bad.swappedJokerCount = 5);
+    REJECT(bad.cpuMeldedBase = MAX_MELDS + 1);
+    REJECT(bad.turn = 2);
+    REJECT(bad.phase = 2);
+    REJECT(bad.difficulty = DIFF_HARD + 1);
+    REJECT(bad.lastWinner = WIN_CPU + 1);
+    REJECT(bad.round = 0);
+    REJECT(bad.round = 4001);
+    REJECT(bad.lastScore = 100);
+    REJECT(bad.lastScore = 1);
+    REJECT(bad.lastWinner = WIN_HUMAN);
+    REJECT(bad.lastWinner = WIN_CPU);
+    REJECT(bad.turnPoints = 161);
+    REJECT_RAW(hasBottom, 2);
+    REJECT(bad.hasBottom = 0);          /* bottom card missing from conservation */
+    REJECT_RAW(hasOpenedHuman, 2);
+    REJECT_RAW(hasOpenedCpu, 2);
+    REJECT_RAW(hasPureHuman, 2);
+    REJECT_RAW(hasPureCpu, 2);
+    REJECT_RAW(discardCardUsed, 2);
+    REJECT_RAW(isJollyTurn, 2);
+    REJECT_RAW(cpuTookDiscard, 2);
+    REJECT_RAW(cpuSwapped, 2);
+    REJECT(bad.observed[13] |= 0x80);
+
+    /* optional scalar card ids */
+    REJECT(bad.drawnFromDiscardId = NUM_CARDS);
+    REJECT(bad.drawnCardId = 200);
+    REJECT(bad.lastDiscardId = 200);
+    REJECT(bad.cpuDrawnId = 200);
+    REJECT(bad.cpuDiscardId = 200);
+
+    /* card ids, reps and uniqueness/conservation */
+    REJECT(bad.deck[0].id = 200);
+    REJECT(bad.deck[0].rep = 0);
+    REJECT(bad.discard[0].id = 200);
+    REJECT(bad.pHand[0].id = 200);
+    REJECT(bad.pHand[0].rep = 12);       /* joker rep outside melds */
+    REJECT(bad.cHand[0].id = 200);
+    REJECT(bad.bottom.id = 200);
+    REJECT(bad.bottom.rep = 1);
+    REJECT(bad.melds[0][0].id = 200);
+    REJECT(bad.melds[0][0].rep = 1);     /* natural card rep in a meld */
+    REJECT(bad.melds[0][1].rep = 52);    /* joker rep out of range */
+    REJECT(bad.melds[1][0].id = bad.melds[0][0].id);  /* duplicate card */
+    tmp = bad.melds[1][0].id;
+    bad.melds[1][0].id = bad.deck[0].id;
+    bad.deck[0].id = tmp;
+    CHECK(!game_state_valid(&bad));      /* unique conservation, invalid meld */
+    REJECT(bad.meldLen[0] = 2);
+    REJECT(bad.meldLen[1] = MAX_MELD_CARDS + 1);
+
+    /* turn-field bounds */
+    REJECT(bad.turnMelds[0] = bad.meldCount);
+    REJECT(bad.turnAdds[0].meldIndex = bad.meldCount);
+    REJECT(bad.turnAdds[0].start = 16);
+    REJECT(bad.turnAdds[0].count = 17);
+    REJECT(bad.addCards[0].id = NUM_CARDS);
+    REJECT(bad.addCards[0].rep = 1);
+    REJECT(bad.swappedJokerIds[0] = 0);
+    REJECT(bad.swappedJokerIds[0] = 200);
+
+    /* turn/phase/round consistency */
+    REJECT(bad.phase = PHASE_DRAW);
+    REJECT(bad.turn = TURN_CPU);
+    REJECT(bad.round = 2);
+
+#undef REJECT
+#undef REJECT_RAW
+#undef EXPECT_BAD
 }
 
 /* ============================================================
@@ -2058,6 +2276,7 @@ static int play_round_random(GameState *g, int max_steps)
     while (steps < max_steps) {
         steps++;
         if (!full_state_invariants(g)) return -1;        /* card/zone/limit/meld invariants */
+        if (!game_state_valid(g)) return -8;             /* save validator agrees */
         if (total_cards(g) != 108) return -1;            /* card conservation broken */
         if (g->lastWinner != WIN_NONE) return finish_random_game(g);
         if (g->turn == TURN_HUMAN) {
@@ -2199,6 +2418,8 @@ int main(void)
     ok &= run_test(ai_pure_and_card_objective, "ai_pure_and_card_objective");
     ok &= run_test(ai_opponent_tracking_and_dead_cards, "ai_opponent_tracking_and_dead_cards");
     ok &= run_test(error_paths_leave_state_unchanged, "error_paths_leave_state_unchanged");
+    ok &= run_test(save_validation_accepts_valid_states, "save_validation_accepts_valid_states");
+    ok &= run_test(save_validation_corrupt_corpus_rejected, "save_validation_corrupt_corpus_rejected");
     ok &= run_test(full_random_games, "full_random_games");
     printf("\n%d tests, %d failures\n", tests_run, tests_failed);
     return ok && tests_failed == 0 ? 0 : 1;
