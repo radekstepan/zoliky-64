@@ -1546,6 +1546,89 @@ TEST(win_via_add_and_scores)
     CHECK(g.lastWinner == WIN_HUMAN && g.lastScore == 0 && g.pCount == 0);
 }
 
+TEST(meld_all_and_empty_hand_wins)
+{
+    GameState g, before;
+    Card runJQK[] = { C(0, 9, 0), C(0, 10, 0), C(0, 11, 0) };       /* JH QH KH */
+    Card runJQKA[] = { C(1, 9, 0), C(1, 10, 0), C(1, 11, 0), C(1, 12, 0) }; /* JS QS KS AS */
+    Card lowRun[] = { C(1, 0, 0), C(1, 1, 0), C(1, 2, 0) };          /* 2S 3S 4S = 9 */
+    Card aces[] = { C(0, 12, 0), C(1, 12, 0), C(2, 12, 0), C(3, 12, 0) };
+    Card heartRun[] = { C(0, 9, 0), C(0, 10, 0), C(0, 11, 0), C(0, 12, 0) };
+    uint8_t ids[4];
+    uint8_t one, i;
+
+    /* opened player melds the whole hand and wins */
+    blank_state(&g);
+    g.hasOpenedHuman = true;
+    g.cCount = 5;
+    for (i = 0; i < 3; i++) add_hand(&g, runJQK[i]);
+    CHECK(game_attempt_meld(&g, ids_from(runJQK, 3, ids), 3) == RES_OK);
+    CHECK(g.pCount == 0 && g.meldCount == 1 && g.meldLen[0] == 3);
+    CHECK(g.lastWinner == WIN_HUMAN && g.lastScore == -5);
+
+    /* unopened under 36: reject the meld with untouched state */
+    blank_state(&g);
+    g.cCount = 4;
+    for (i = 0; i < 3; i++) add_hand(&g, lowRun[i]);
+    before = g;
+    CHECK(game_attempt_meld(&g, ids_from(lowRun, 3, ids), 3) == RES_ERR_CANNOT_WIN_UNOPENED);
+    CHECK(same_game_state(&g, &before));
+    CHECK(g.pCount == 3 && g.meldCount == 0 && g.lastWinner == WIN_NONE);
+
+    /* unopened 40 points but no pure run: still rejected untouched */
+    blank_state(&g);
+    for (i = 0; i < 4; i++) add_hand(&g, aces[i]);
+    before = g;
+    CHECK(game_attempt_meld(&g, ids_from(aces, 4, ids), 4) == RES_ERR_CANNOT_WIN_UNOPENED);
+    CHECK(same_game_state(&g, &before));
+
+    /* unopened meld-all that completes 36+ with a pure run wins and opens */
+    blank_state(&g);
+    g.cCount = 6;
+    for (i = 0; i < 4; i++) add_hand(&g, runJQKA[i]);
+    CHECK(game_attempt_meld(&g, ids_from(runJQKA, 4, ids), 4) == RES_OK);
+    CHECK(g.pCount == 0 && g.turnPoints == 40 && g.hasOpenedHuman);
+    CHECK(g.lastWinner == WIN_HUMAN && g.lastScore == -6);
+
+    /* extending a meld created this turn to an empty hand: completing the
+     * opening with JH gives 40 points and wins */
+    blank_state(&g);
+    g.cCount = 2;
+    for (i = 0; i < 4; i++) add_hand(&g, heartRun[i]);
+    ids[0] = heartRun[1].id; ids[1] = heartRun[2].id; ids[2] = heartRun[3].id; /* QH KH AH = 30 */
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(g.pCount == 1 && g.turnPoints == 30 && !g.hasOpenedHuman);
+    before = g;
+    one = heartRun[0].id;                                      /* JH completes J-Q-K-A = 40 */
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_OK);
+    CHECK(g.pCount == 0 && g.turnPoints == 40 && g.meldLen[0] == 4 && g.hasOpenedHuman);
+    CHECK(g.lastWinner == WIN_HUMAN && g.lastScore == -2);
+
+    /* unopened add-all under 36 is rejected with untouched state */
+    blank_state(&g);
+    g.cCount = 3;
+    for (i = 0; i < 4; i++) add_hand(&g, C(0, (uint8_t)i, 0));  /* 2H 3H 4H 5H = 14 */
+    ids[0] = 0; ids[1] = 1; ids[2] = 2;
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(g.pCount == 1 && g.turnPoints == 9);
+    before = g;
+    one = 3;
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_ERR_CANNOT_WIN_UNOPENED);
+    CHECK(same_game_state(&g, &before));
+    CHECK(g.pCount == 1 && g.meldLen[0] == 3 && g.turnPoints == 9);
+
+    /* unopened add-all reaching 40 points without a pure run is rejected too */
+    blank_state(&g);
+    for (i = 0; i < 4; i++) add_hand(&g, aces[i]);
+    ids[0] = aces[0].id; ids[1] = aces[1].id; ids[2] = aces[2].id;
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(g.pCount == 1 && g.turnPoints == 30 && !g.hasOpenedHuman);
+    before = g;
+    one = aces[3].id;
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_ERR_CANNOT_WIN_UNOPENED);
+    CHECK(same_game_state(&g, &before));
+}
+
 TEST(cpu_draw_source_rules)
 {
     GameState g, before;
@@ -1903,12 +1986,7 @@ static int play_round_random(GameState *g, int max_steps)
                             }
                         }
                         if (g->lastWinner != WIN_NONE) return finish_random_game(g);
-                        if (g->pCount == 0) {
-                            /* the bot melded its whole hand via game_attempt_meld;
-                             * zoliky-95 treats this as the end of the game too */
-                            if (!full_state_invariants(g)) return -5;
-                            return WIN_HUMAN;
-                        }
+                        if (g->pCount == 0) return -4;   /* meld-all must have set WIN_HUMAN */
                         dr = game_attempt_discard(g, g->pHand[g->pCount - 1].id);
                         if (dr != RES_OK) {
                             game_cancel_turn_melds(g);
@@ -1999,6 +2077,7 @@ int main(void)
     ok &= run_test(discard_draw_card_zero_requirement, "discard_draw_card_zero_requirement");
     ok &= run_test(jolly_rules_and_win, "jolly_rules_and_win");
     ok &= run_test(win_via_add_and_scores, "win_via_add_and_scores");
+    ok &= run_test(meld_all_and_empty_hand_wins, "meld_all_and_empty_hand_wins");
     ok &= run_test(cpu_draw_source_rules, "cpu_draw_source_rules");
     ok &= run_test(cpu_split_equals_full_turn, "cpu_split_equals_full_turn");
     ok &= run_test(ai_medium_easy_and_rng, "ai_medium_easy_and_rng");

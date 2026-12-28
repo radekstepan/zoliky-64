@@ -296,7 +296,6 @@ uint8_t game_attempt_meld(GameState *g, const uint8_t *ids, uint8_t n)
     uint8_t r;
     MeldInfo info;
 
-    g->lastWinner = WIN_NONE;
     if (g->phase != PHASE_ACTION) return RES_ERR_PHASE;
     if (g->round < 3) return RES_ERR_ROUND;
 
@@ -308,6 +307,15 @@ uint8_t game_attempt_meld(GameState *g, const uint8_t *ids, uint8_t n)
 
     if (g->meldCount >= MAX_MELDS || n > MAX_MELD_CARDS) return RES_ERR_TABLE_FULL;
 
+    /* emptying the hand with a new meld is only a win if the opening is
+     * already met or this meld completes it; reject before mutating anything */
+    if (g->pCount == n && !g->hasOpenedHuman) {
+        if ((g->turnPoints + info.points) < 36 ||
+            !(game_has_pure_run_this_turn(g) || (info.type == MELD_RUN && info.pure)))
+            return RES_ERR_CANNOT_WIN_UNOPENED;
+    }
+
+    g->lastWinner = WIN_NONE;
     check_requirement_usage(g, ids, n);
     rules_organize(sel, n);
 
@@ -318,6 +326,11 @@ uint8_t game_attempt_meld(GameState *g, const uint8_t *ids, uint8_t n)
 
     recalc_turn_points(g);
     remove_ids(g->pHand, &g->pCount, ids, n);
+    if (g->pCount == 0) {
+        g->hasOpenedHuman = true;
+        g->lastWinner = WIN_HUMAN;
+        g->lastScore = (int8_t)(-(int)g->cCount);
+    }
     return RES_OK;
 }
 
@@ -329,7 +342,6 @@ uint8_t game_add_to_meld(GameState *g, uint8_t meldIndex, const uint8_t *ids, ui
     bool created;
     MeldInfo info;
 
-    g->lastWinner = WIN_NONE;
     if (g->phase != PHASE_ACTION) return RES_ERR_PHASE;
     if (meldIndex >= g->meldCount) return RES_ERR_MELD_INDEX;
 
@@ -353,6 +365,14 @@ uint8_t game_add_to_meld(GameState *g, uint8_t meldIndex, const uint8_t *ids, ui
     info = rules_validate(cand, total);
     if (!info.valid) return RES_ERR_CANNOT_ADD;
 
+    /* emptying the hand by extending a meld created this turn also requires
+     * the opening to be met after this addition; reject without mutating */
+    if (created && g->pCount == n && !g->hasOpenedHuman &&
+        ((uint16_t)(g->turnPoints - rules_validate(g->melds[meldIndex], m).points + info.points) < 36 ||
+         !game_has_pure_run_this_turn(g)))
+        return RES_ERR_CANNOT_WIN_UNOPENED;
+
+    g->lastWinner = WIN_NONE;
     if (!created) {
         if (g->turnAddCount >= MAX_ADDS || (uint16_t)g->addCardCount + n > MAX_HAND) return RES_ERR_TABLE_FULL;
         g->turnAdds[g->turnAddCount].meldIndex = meldIndex;
@@ -370,7 +390,8 @@ uint8_t game_add_to_meld(GameState *g, uint8_t meldIndex, const uint8_t *ids, ui
     recalc_turn_points(g);
     remove_ids(g->pHand, &g->pCount, ids, n);
 
-    if (g->pCount == 0 && g->turn == TURN_HUMAN) {
+    if (g->pCount == 0) {
+        g->hasOpenedHuman = true;
         g->lastWinner = WIN_HUMAN;
         g->lastScore = (int8_t)(-(int)g->cCount);
     }

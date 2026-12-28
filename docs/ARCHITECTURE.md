@@ -99,9 +99,10 @@ Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
 at `$CC00`, game state at `$C000–$C621`, the AI/UI/sound/input working region
 (6 012 B, including the 5 720 B `ai_ram`) in the RAM under the BASIC ROM
-(`$A000–$B77C`), the relocated BAL8TRO music runtime at `$0400–$07FF`,
-`$BA00–$BFFF` and `$C622–$CBFF`, and the program itself in `$0880–$9FFF`
-(code 36 342 B, data 1 732 B, BSS 3 B, 704 B soft stack, 3 B padding). The PRG also carries a boot-only `mus_boot` image at
+(`$A250–$B9CC`), the relocated BAL8TRO music runtime at `$0400–$07FF`,
+`$BA00–$BFFF` and `$C622–$CBFF`, and the program itself in `$0880–$A24F`
+(code 36 392 B, data 1 732 B, BSS 3 B, 704 B soft stack, 545 B free before the
+stack). The PRG also carries a boot-only `mus_boot` image at
 `$CC00–$CFFF` (over the colour-matrix range), copied to `$0400` before
 `gfx_init()` clears the matrix, which is why the PRG is 51 201 B. An earlier
 layout (bitmap at `$A000`, matrix at `$8400`) overlapped the colour matrix
@@ -214,7 +215,7 @@ src/
     storage.h/.c         ZOLIKY.CFG / ZOLIKY.SAV sequential files via IEC
     ui.h/.c              screen state machine, game HUD, overlays, CPU pacing
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests (42)
+  host/test_engine.c     unit + integration + random-simulation tests (43)
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         differential AI test vs exported zoliky-95 results
   host/data/rules_cases.txt 1,500 exported meld validation/organisation cases
@@ -461,15 +462,16 @@ rebuilding it), so high scores and settings survive emulator restarts.
   the best partition containing a pure run so an unopened CPU knows whether it
   can satisfy the opening requirement. The recursive solver reaches up to 14
   frames on a 13-card hand (14×22 B + main's 6 B = 314 B of soft stack); the
-  704 B stack budget leaves 331 B of dynamic area below the initial SP, so a
-  full round-3 hard CPU turn no longer overflows into `bss`/game state (the
-  earlier 432 B budget had only 59 B of dynamic area and froze mid-turn).
+  704 B stack budget leaves 329 B of dynamic area below the initial SP (15 B
+  spare over the worst path), so a full round-3 hard CPU turn no longer
+  overflows into `bss`/game state (the earlier 432 B budget had only 59 B of
+  dynamic area and froze mid-turn).
 * `reconstruct()` recovers the chosen melds; `pick_best_discard()` scores
   each remaining card by meld potential, static value and opponent
   observation; `find_joker_swaps()` finds swap opportunities on table sets.
 * Difficulty tuning (easy/normal/hard) as listed in [RULES.md](RULES.md).
 * All AI working arrays (`ai_ram`, 5 720 bytes, 424 candidate entries; max
-  observed 387) live in the `bss_ai` region (`$A000–$B77C`), together with
+  observed 387) live in the `bss_ai` region (`$A250–$B9CC`), together with
   the relocated UI/sound/cfg/input state; the rest of the code never touches
   that memory during normal play. The old 1 024 B `ai_seen` bitmap was removed
   to make room for the relocated `mus_r1` music region at `$BA00–$BFFF`; the

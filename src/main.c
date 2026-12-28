@@ -7,11 +7,12 @@
  *
  * Memory map (see docs/MEMORY.md):
  *   $0801-$087F  BASIC stub + Oscar64 startup
- *   $0880-$9D3F  program: code, data, 3 B IEC bss, 5 B padding
- *   $9D40-$9FFF  soft stack (704 B: 333 B STACK + 367 B static + 4 B sstack)
- *   $A000-$B77B  AI/UI/sound/cfg/input working region (bss_ai) - RAM under
+ *   $0880-$9D6E  program: code, data, 3 B IEC bss
+ *   $9D6F-$9F8F  free padding before the soft stack
+ *   $9F90-$A24F  soft stack (704 B: 331 B STACK + 369 B static + 4 B sstack)
+ *   $A250-$B9CB  AI/UI/sound/cfg/input working region (bss_ai) - RAM under
  *                BASIC ROM, visible in gameplay ($01=$35) and KERNAL I/O ($36)
- *   $B77C-$B9FF  free
+ *   $B9CC-$B9FF  free (52 B before mus_r1)
  *   $BA00-$BFFF  relocated BAL8TRO music player (mus_r1)
  *   $C000-$C621  game state + UI/engine scratch (bss_high)
  *   $C622-$CBFF  relocated BAL8TRO music data (mus_r2)
@@ -24,6 +25,9 @@
  * CPU banking: gameplay runs with $01=$35 (RAM under both ROMs visible, I/O
  * visible). KERNAL/disk I/O windows use $01=$36 (KERNAL + I/O visible, BASIC
  * RAM); the CPU AI runs in $35 where $A000-$BFFF is already RAM.
+ *
+ * The $A250 boundary matches the scripted test builds: moving bss_ai up leaves
+ * room in main for code/stack growth while keeping 52 B before mus_r1.
  */
 #include <c64/vic.h>
 #include <c64/cia.h>
@@ -40,11 +44,11 @@
 #pragma heapsize(0)
 #pragma stacksize(704)
 
-#pragma region( main, 0x0880, 0xA000, , , {code, data, bss, stack} )
+#pragma region( main, 0x0880, 0xA250, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
 #pragma region( bss_high, 0xC000, 0xCC00, , , {bss_high} )
 #pragma section( bss_ai, 0, , , bss )
-#pragma region( bss_ai, 0xA000, 0xC000, , , {bss_ai} )
+#pragma region( bss_ai, 0xA250, 0xC000, , , {bss_ai} )
 /* relocated BAL8TRO music blob (see tools/music/gen_music.py) */
 #pragma section( mus_boot, 0 )
 #pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )

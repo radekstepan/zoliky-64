@@ -151,6 +151,13 @@ static const uint8_t back_pip[8]   = { 0x7E, 0x66, 0x5A, 0x7E, 0x5A, 0x66, 0x7E,
 static const char *const diff_names[3] = { "EASY", "NORMAL", "HARD" };
 static const char *const diff_short = "ENH";
 
+/* horizontal separator line spanning the play area (cols 1-38) */
+static void hline(uint8_t row, const uint8_t *pat)
+{
+    uint8_t i;
+    for (i = 1; i <= 38; i++) gfx_cell(i, row, pat, COL_PURPLE, COL_BLUE);
+}
+
 /* the arrow sprite is only shown above the focused hand card on the table */
 static void sprites_off(void)
 {
@@ -1255,11 +1262,14 @@ static void do_meld(void)
     r = game_attempt_meld(&game, ids, n);
     if (r == RES_OK) {
         sel_clear();
+        if (game.lastWinner == WIN_HUMAN) {
+            handle_game_over(WIN_HUMAN);
+            return;
+        }
         sfx_play(SFX_MELD);
         if (!game.hasOpenedHuman) g_set_msg("MELDS PLACED - CHECK OPENING", COL_LTGREEN, 60);
         else g_set_msg("MELDED!", COL_LTGREEN, 45);
         clamp_hand_focus();
-        if (g_zone == ZONE_HAND) clamp_hand_focus();
         g_dirty |= DIRTY_ALL;
     } else {
         sfx_play(SFX_INVALID);
@@ -1786,7 +1796,7 @@ static void help_draw(void)
     gfx_clear(COL_BLUE);
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
     gfx_text_center(1, "HOW TO PLAY", COL_YELLOW, COL_BLUE);
-    for (r = 1; r <= 38; r++) gfx_cell(r, 2, line_bot, COL_PURPLE, COL_BLUE);
+    hline(2, line_bot);
     for (r = 0; r < HELP_LINES_MAX; r++) {
         const char *ln = help_lines[help_page][r];
         if (ln[0]) {
@@ -1855,7 +1865,7 @@ static void menu_draw(void)
     gfx_clear(COL_BLUE);
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
     gfx_text_center(1, "PAUSED", COL_YELLOW, COL_BLUE);
-    for (i = 1; i <= 38; i++) gfx_cell(i, 2, line_bot, COL_PURPLE, COL_BLUE);
+    hline(2, line_bot);
     gfx_text_center(4, "THE TABLE WAITS...", COL_CYAN, COL_BLUE);
 
     for (i = 0; i < MENU_ITEMS; i++) {
@@ -1878,7 +1888,7 @@ static void menu_draw(void)
     gfx_bar(1, 21, 38, 1, COL_BLUE, COL_BLUE);
     if (m_msg[0]) gfx_text_center(21, m_msg, m_msgColor, COL_BLUE);
     else gfx_text_center(21, "", COL_YELLOW, COL_BLUE);
-    for (i = 1; i <= 38; i++) gfx_cell(i, 22, line_top, COL_PURPLE, COL_BLUE);
+    hline(22, line_top);
     gfx_text_center(23, "FIRE: SELECT   DEL / RUN-STOP: RESUME", COL_LTGREY, COL_BLUE);
 }
 
@@ -1998,7 +2008,7 @@ static void settings_draw(void)
     gfx_clear(COL_BLUE);
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
     gfx_text_center(1, "SETTINGS", COL_YELLOW, COL_BLUE);
-    for (i = 1; i <= 38; i++) gfx_cell(i, 2, line_bot, COL_PURPLE, COL_BLUE);
+    hline(2, line_bot);
     gfx_text_center(4, "CHANGES SAVE TO DISK AUTOMATICALLY", COL_CYAN, COL_BLUE);
 
     for (i = 0; i < SET_ITEMS; i++) {
@@ -2017,7 +2027,7 @@ static void settings_draw(void)
             gfx_text_off(11, row, sbufA, COL_CYAN, COL_BLUE, GFX_TEXT_C6);
         }
     }
-    for (i = 1; i <= 38; i++) gfx_cell(i, 21, line_top, COL_PURPLE, COL_BLUE);
+    hline(21, line_top);
     gfx_text_center(23, "UP/DOWN: CHOOSE  FIRE: CHANGE", COL_LTGREY, COL_BLUE);
 }
 
@@ -2081,7 +2091,7 @@ static void hof_draw(void)
     gfx_clear(COL_BLUE);
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
     gfx_text_center(1, "HALL OF FAME", COL_YELLOW, COL_BLUE);
-    for (i = 1; i <= 38; i++) gfx_cell(i, 2, line_bot, COL_PURPLE, COL_BLUE);
+    hline(2, line_bot);
     gfx_text(4, 4, "RANK  SCORE LEVEL   ROUNDS RESULT", COL_CYAN, COL_BLUE);
     if (cfg.hofCount == 0) {
         gfx_text_center(9, "NO SCORES YET.", COL_LTGREY, COL_BLUE);
@@ -2103,7 +2113,7 @@ static void hof_draw(void)
         gfx_text(24, row, sbufA, COL_LTBLUE, COL_BLUE);
         gfx_text(31, row, e->won ? "WIN" : "LOSS", e->won ? COL_LTGREEN : COL_LTRED, COL_BLUE);
     }
-    for (i = 1; i <= 38; i++) gfx_cell(i, 21, line_top, COL_PURPLE, COL_BLUE);
+    hline(21, line_top);
     gfx_text_center(23, "FIRE / DEL: BACK", COL_LTGREY, COL_BLUE);
 }
 
@@ -2144,11 +2154,10 @@ static void diag_indicator(uint8_t col, uint8_t row, const char *label, uint8_t 
 
 static void diag_draw_static(void)
 {
-    uint8_t i;
     gfx_clear(COL_BLUE);
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
     gfx_text_center(1, "INPUT DIAGNOSTIC", COL_YELLOW, COL_BLUE);
-    for (i = 1; i <= 38; i++) gfx_cell(i, 2, line_bot, COL_PURPLE, COL_BLUE);
+    hline(2, line_bot);
     gfx_text_center(3, "JOYSTICK / GAMEPAD ON PORT 2 - LIVE", COL_CYAN, COL_BLUE);
 }
 
@@ -2214,7 +2223,7 @@ static void diag_draw_dynamic(void)
     }
     gfx_text(3, 21, sbufA, COL_LTGREY, COL_BLUE);
 
-    for (i = 1; i <= 38; i++) gfx_cell(i, 22, line_top, COL_PURPLE, COL_BLUE);
+    hline(22, line_top);
     gfx_text_center(23, "RUN/STOP OR DEL: BACK", COL_LTGREY, COL_BLUE);
 }
 
@@ -2243,7 +2252,6 @@ static void diag_frame(void)
 
 static void over_draw(void)
 {
-    uint8_t i;
     gfx_clear(COL_BLUE);
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
     gfx_text_center(2, over_won ? "ROUND COMPLETE" : "ROUND OVER", COL_CYAN, COL_BLUE);
@@ -2305,7 +2313,7 @@ static void over_draw(void)
         for (k = 0; k < 14; k++) gfx_cell_zero((uint8_t)(21 + k), 16, COL_BLACK, bg1);
         gfx_text_off(22, 16, "MAIN MENU", fg1, bg1, GFX_TEXT_C6);
     }
-    for (i = 1; i <= 38; i++) gfx_cell(i, 21, line_top, COL_PURPLE, COL_BLUE);
+    hline(21, line_top);
     gfx_text_center(23, "LEFT/RIGHT: CHOOSE   FIRE: CONFIRM", COL_LTGREY, COL_BLUE);
 }
 

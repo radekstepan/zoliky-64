@@ -16,7 +16,7 @@ in `build/shots/`.
 ## 1. Host tests (`tests/host/test_engine.c`)
 
 Compiled with the system C99 compiler against the exact `src/game/*.c` sources
-used by the C64 build (C64 pragmas are ignored by clang). **42 tests**:
+used by the C64 build (C64 pragmas are ignored by clang). **43 tests**:
 
 * `rules_runs`, `rules_sets`, `rules_jokers` – run/set validation, ace high and
   low, joker representations, organisation of melds;
@@ -44,6 +44,10 @@ used by the C64 build (C64 pragmas are ignored by clang). **42 tests**:
   stock-drawn swaps), undo rules, the card-id-0 discard-pickup requirement,
   Jolly Hand error paths and win, scoring via discard and via adding the last
   card to a meld;
+* `meld_all_and_empty_hand_wins` – an opened player winning by melding their
+  whole hand; unopened meld-all/add-all rejection with bit-identical state
+  when under 36 points or without a pure run; unopened meld-all/add-all wins
+  when the action completes a 40-point pure run;
 * `cpu_draw_source_rules`, `cpu_split_equals_full_turn` – stock vs joker
   discard draws, round 1–2 draw lock, empty-deck failure; split
   `game_cpu_draw`/`game_cpu_think`/`game_cpu_discard` produce the same state
@@ -58,7 +62,7 @@ used by the C64 build (C64 pragmas are ignored by clang). **42 tests**:
   exactly once in every step, zone/card limits, every table meld validates,
   no invalid states, and the final score equals minus the loser's hand size.
 
-Latest run: `42 tests, 0 failures` (`sim: H=49 C=68 stalls=3 errors=0
+Latest run: `43 tests, 0 failures` (`sim: H=49 C=68 stalls=3 errors=0
 max_melds=7 max_meld_len=5 max_round=3001`).
 
 ## 2. Differential rules test (`tests/host/diff_rules.c`)
@@ -151,16 +155,17 @@ before the tests above were added:
 ### How it works
 
 * `tests/vice/script_main.c` is a test-only `main()` around the real UI,
-  engine and C64 layers (same sources, same memory layout and build flags,
-  except the scripted test builds extend `main` to `$A250` — 0x250 bytes of
-  headroom borrowed from the start of the AI region — and move `bss_ai` to
-  `$A250–$B9CC`, still leaving 52 B before the relocated music region at
-  `$BA00`). The production build uses a 704 B soft stack (333 B STACK section
-  `$9D40–$9E8D` with 331 B usable below the initial SP, 367 B compiler static
-  frames `$9E8D–$9FFC` and 4 B `sstack`); worst-case recursive `dp_solve` uses
-  314 B dynamic (14 frames × 22 B + 6 B `main`). Scripted builds also use a
-  704 B soft stack (`$9F90–$A24F`); the largest hook/script build totals
-  36 773 B code, 1 807 B data and 3 B BSS with 89 B free before the stack.
+  engine and C64 layers (same sources, same memory layout and build flags as
+  the production build; both place `main` in `$0880–$A250` and `bss_ai` from
+  `$A250` to the actual end `$B9CC`, leaving 52 B before the relocated music
+  region at `$BA00`). The production build uses a 704 B soft stack (331 B
+  STACK section `$9F90–$A0DB` with 329 B usable below the initial SP, 369 B
+  compiler static frames `$A0DB–$A24C` and 4 B `sstack`); worst-case recursive
+  `dp_solve` uses 314 B dynamic (14 frames × 22 B + 6 B `main`), leaving 15 B
+  spare. Scripted builds use the same 704 B soft stack (`$9F90–$A24F`); the
+  largest hook/script build totals 36 824 B code, 1 807 B data and 3 B BSS
+  with 38 B free before the stack (its STACK section is 329 B with 327 B
+  usable).
   The VICE wrapper
   (`tests/vice/x64sc_bg.sh`) disables VICE's random autostart delay and RAM
   init by default so the 50 Hz raster/DOS timing is repeatable like real
@@ -234,13 +239,15 @@ same run up to three times, and the D64 boot test rebuilds
 | `18_music_toggle` | step 19, freeze 270, own D64 | Settings MUSIC OFF → wait → ON (two `ZOLIKY.CFG` disk writes), then BACK to the title; `ZOLIKY.CFG` exists with first 7 bytes `5a 36 01 01 01 01 00` (music back on) |
 | `19_cpu_ai_hard` | step 20, freeze 620 (`-DVICE_HOOKS`) | round-3 hard CPU turn with a 13-card hand: the real AI loop must find the 9-10-J-Q-K♣ pure run, meld it, discard and return to the human at round 4 with 7 CPU cards (`hasOpenedCpu`, `meldCount == 1`); failure blanks the screen. Regression for the recursive `dp_solve` overflowing the soft stack into `bss`/game state (the `JAM at $8CC0` freeze) |
 
-Latest full run: **28 checks, 0 failures** (0.1.19; the dump/screenshot
+Latest full run: **28 checks, 0 failures** (0.1.20; the dump/screenshot
 outputs are in `build/vice/` and `make shots` copies the curated screenshots
-to `build/shots/`). 0.1.19 added scenario filtering, `SKIP_SLOW=1` and
-hash-keyed scripted PRG caching, then re-ran the 42 host tests, the 1,500-case
-rules differential and 401-case AI differential suites (0 failures), the full
-background-VICE scripted suite (28/28 checks, 0 failures) and a warm no-change
-full rerun (~130 s, 28/28 checks, all 18 scripted PRG mtimes unchanged). 0.1.18
+to `build/shots/`). 0.1.20 fixed meld-all/add-all empty-hand wins and added
+`meld_all_and_empty_hand_wins`, then ran the 43 host tests, the 1,500-case
+rules differential and 401-case AI differential suites (0 failures) and the
+full background-VICE scripted suite (28/28 checks, 0 failures). 0.1.19 added
+scenario filtering, `SKIP_SLOW=1` and hash-keyed scripted PRG caching, then
+re-ran the 42 host tests and the full scripted suite (28/28) plus a warm
+no-change full rerun (~130 s, all 18 scripted PRG mtimes unchanged). 0.1.18
 re-ran the full suite after the discard-take + joker-swap fix. 0.1.17 added
 the 13-card round-3 CPU AI regression (`19_cpu_ai_hard`) and refreshed the
 gameplay screenshots in `docs/screenshots/`. 0.1.16 captured SID write
@@ -327,7 +334,7 @@ menu, save, quit, continue and load paths.
 ```sh
 make            # build/zoliky64.prg via tools/oscar64-src/bin/oscar64
 make d64        # build/zoliky64.d64 (ZOLIKY64.PRG + room for ZOLIKY.CFG/.SAV)
-make test       # 42 host tests + 1,500 rules cases + 401 AI cases
+make test       # 43 host tests + 1,500 rules cases + 401 AI cases
 make vice-test  # 28 scripted VICE checks (needs x64sc + c1541, ~7 minutes)
 make vice-test VICE_FILTER=02_human_turn   # one matching scripted scenario
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios

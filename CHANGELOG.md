@@ -4,6 +4,35 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.20 — 2026-12-28
+
+### Patch changes
+
+- Fix the meld-all soft-lock and unify empty-hand wins: `game_attempt_meld()`
+  and `game_add_to_meld()` now award `WIN_HUMAN` when they empty the hand only
+  if the player has already opened or the action completes the opening (36+
+  points with a pure run this turn). Otherwise the action is rejected with
+  `RES_ERR_CANNOT_WIN_UNOPENED` before any state mutation, matching the discard
+  rule; opening-completing empty-hand wins mark `hasOpenedHuman`, and
+  `do_meld()` now routes wins through `handle_game_over()` like
+  `do_add_to_meld()`. Remove the random simulation's special-case
+  `pCount == 0` win and assert engine behaviour instead.
+- Add host test `meld_all_and_empty_hand_wins` (43 tests total) covering an
+  opened meld-all win, unopened meld/add-all rejections with bit-identical
+  state (under 36 points and 40 points without a pure run), and unopened
+  meld/add-all wins that complete a 40-point pure run.
+- Memory map updated: PRG 51,201 B; code 36,392 B (+50), data 1,732 B, BSS
+  3 B, 704 B stack (331 B STACK section `$9F90–$A0DB` with 329 B usable,
+  369 B static frames `$A0DB–$A24C`, 4 B `sstack`, 15 B dynamic stack margin
+  over the 314 B worst recursive path), 545 B free before the stack in
+  `main` (`$0880–$A250`); production now uses the same region boundary as the
+  scripted builds (`main` to `$A250`, `bss_ai` `$A250–$B9CC`, 52 B before
+  `mus_r1`). Largest scripted hook build: 36,824 B code / 1,807 B data / 3 B
+  BSS with 38 B before the stack. Verified `make`, `make test` (43/43 host,
+  rules 1,500/0, AI 401/0), `make d64`, and `make vice-test` (28/28 checks,
+  0 failures). Changeset:
+  [`0021-meld-all-empty-hand-wins.md`](.changeset/0021-meld-all-empty-hand-wins.md)
+
 ## 0.1.19 — 2026-12-28
 
 ### Patch changes

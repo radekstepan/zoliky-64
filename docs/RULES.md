@@ -64,7 +64,10 @@ The opening is checked when the turn's discard is made
 `hasOpenedCpu`) becomes true. Before opening, a player may add cards to melds
 they created that turn, but may only extend existing table melds or swap
 jokers once the opening conditions are met in the current turn. A player
-cannot go out without having opened (`RES_ERR_CANNOT_WIN_UNOPENED`).
+cannot go out without having opened (`RES_ERR_CANNOT_WIN_UNOPENED`). A meld
+or addition that would empty an unopened hand is rejected with
+`RES_ERR_CANNOT_WIN_UNOPENED` without changing the state, unless that action
+completes the opening in the same turn.
 
 ### Turn actions
 
@@ -88,8 +91,11 @@ cannot go out without having opened (`RES_ERR_CANNOT_WIN_UNOPENED`).
     its place; the joker must then be melded before discarding
     (`RES_ERR_MUST_MELD_JOKER`),
   * discard exactly one selected card (`game_attempt_discard`).
-* **Going out**: discarding the last card after having opened wins the game
-  for that player.
+* **Going out**: discarding, melding or adding the last card(s) wins the game
+  for that player. An unopened player may only go out on the action that also
+  completes the opening (36+ points with a pure run this turn); meld/add
+  attempts that would empty the hand without satisfying the opening are
+  rejected with `RES_ERR_CANNOT_WIN_UNOPENED` and leave the state unchanged.
 * **Undo**: before discarding, the draw (if nothing else happened), the Jolly
   Hand take, or all melds/additions/swap of the turn can be undone.
 
