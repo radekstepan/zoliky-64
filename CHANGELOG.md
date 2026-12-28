@@ -4,6 +4,32 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.18 — 2026-12-28
+
+### Patch changes
+
+- Fix the round-3 discard-pile take + joker-swap deadlock:
+  `game_attempt_joker_swap()` now marks `discardCardUsed` when the swapped-in
+  card is the card taken from the discard pile (`drawnFromDiscardId`), so the
+  card counts as melded on the table and after melding the swapped joker the
+  player can discard instead of being stuck on
+  `RES_ERR_MUST_MELD_DISCARD`. Swaps with stock-drawn cards leave the flag
+  untouched. Compact the `hasOpenedHuman`/`hasOpenedCpu` swap gate to free
+  room for the fix in the 64 KB build. Add host test
+  `discard_take_joker_swap` covering take-discard → swap → meld joker →
+  discard and the unchanged stock-drawn swap path; update the rules/testing
+  docs.
+- Memory map updated: PRG 51,201 B, code 36,342 B (+2), data 1,732 B, BSS
+  3 B, 704 B stack (333 B STACK section `$9D40–$9E8D` with 331 B usable,
+  367 B static frames `$9E8D–$9FFC`, 4 B `sstack`), 3 B padding before the
+  stack in `main` (`bss` ends `$9D3D`); `bss_high` 1,569 B, `bss_ai`
+  6,012 B at `$A000–$B77C` and music regions unchanged; scripted builds keep
+  704 B stack and `bss_ai` `$A250–$B9CC`, largest hook build 36,773 B code /
+  1,807 B data / 3 B BSS with 89 B free before the stack. Verified `make`,
+  `make test` (42/42 host, rules 1,500/0, AI 401/0) and `make vice-test`
+  (28/28 checks, 0 failures). Changeset:
+  [`0019-discard-take-joker-swap.md`](.changeset/0019-discard-take-joker-swap.md)
+
 ## 0.1.17 — 2026-12-27
 
 ### Patch changes

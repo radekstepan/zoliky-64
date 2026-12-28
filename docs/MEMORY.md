@@ -18,10 +18,10 @@ the VIC's video memory.
 | `$0200–$03FF` | 512 B | KERNAL/DOS buffers (used by the stock KERNAL LOAD at boot); `$0314/$0315` hold the KERNAL-mode IRQ vector (`music_irq_kernal`) | always RAM |
 | `$0400–$07FF` | 1 024 B | BAL8TRO runtime image: writable player state `$0400–$046C` (109 B) plus relocated handler/frequency tables, sequences, order streams and patterns 0–3,9 from `$046D`; 1 022 of 1 024 bytes used. Copied here at boot from `mus_boot` | always RAM |
 | `$0801–$0853` | 83 B | BASIC `SYS` stub + Oscar64 startup code | always RAM |
-| `$0880–$9674` | 36 340 B | `code` – engine, AI, UI, renderer, sound, custom IEC/storage, font/asset data inlined by the compiler | always RAM |
-| `$9674–$9D38` | 1 732 B | `data` – read-only tables, relocated music blob data and all strings | always RAM |
-| `$9D38–$9D3B` | 3 B | `bss` – IEC state (zeroed by startup); the other working state lives in `bss_ai` | always RAM |
-| `$9D3B–$9D3F` | 5 B | Free padding before the stack region | always RAM |
+| `$0880–$9676` | 36 342 B | `code` – engine, AI, UI, renderer, sound, custom IEC/storage, font/asset data inlined by the compiler | always RAM |
+| `$9676–$9D3A` | 1 732 B | `data` – read-only tables, relocated music blob data and all strings | always RAM |
+| `$9D3A–$9D3D` | 3 B | `bss` – IEC state (zeroed by startup); the other working state lives in `bss_ai` | always RAM |
+| `$9D3D–$9D3F` | 3 B | Free padding before the stack region | always RAM |
 | `$9D40–$9FFF` | 704 B | Soft stack budget (`#pragma stacksize(704)`): 333 B STACK section `$9D40–$9E8D` (SP starts at `$9E8B`, leaving 331 B usable for dynamic frames), 367 B compiler static frames `$9E8D–$9FFC` and 4 B `sstack` `$9FFC–$9FFF`; `heap` size is 0. Worst recursive `dp_solve` path uses 314 B dynamic (14 frames × 22 B + 6 B `main`) | always RAM |
 | `$A000–$B77C` | 6 012 B | `bss_ai` – CPU AI working memory (`ai_ram` 5 720 B at `$A0D0–$B728`: 424-entry candidate arrays, 512-entry DP memo, discard stats) plus relocated UI/sound/cfg/input/AI globals (292 B); not zeroed at startup, every field initialised before use | RAM under BASIC ROM (visible in `$01=$35` and `$36`) |
 | `$B77C–$B9FF` | 644 B | Free in the production build (the scripted test builds borrow `$A000–$A24F` for test code, so their `bss_ai` starts at `$A250` and ends at `$B9CC`, leaving 52 B before `mus_r1` at `$BA00`) | RAM under BASIC ROM |
@@ -37,8 +37,8 @@ the VIC's video memory.
 | `$FF80–$FFF9` | 122 B | Unused tail of the bitmap block | RAM under KERNAL ROM |
 | `$FFFA–$FFFF` | 6 B | CPU vectors: NMI/RESET (`$FFFA–$FFFD`) point at `rti_opcode` (`RTI`); RAM IRQ vector `$FFFE–$FFFF` points at `music_irq_hw` (used while `$01=$35`; in `$36` KERNAL mode the ROM vector runs and calls `$0314` = `music_irq_kernal`) | RAM under KERNAL ROM |
 
-Counted total: `code+data+bss` = 38 075 B plus the 704 B soft stack = 38 779 B
-in the main program (5 B free before the stack region), `bss_high`
+Counted total: `code+data+bss` = 38 077 B plus the 704 B soft stack = 38 781 B
+in the main program (3 B free before the stack region), `bss_high`
 1 569 B, `bss_ai` region 6 012 B (including 5 720 B `ai_ram`), relocated music runtime 4 062 B
 (`$0400` 1 024 B + `mus_r1` 1 536 B + `mus_r2` 1 502 B), VIC data 9 064 B,
 I/O 4 096 B. The PRG is **51 201 B** (`$0801–$CFFF` including the 2-byte load
@@ -119,8 +119,8 @@ The present layout moves all VIC memory to addresses the linker never uses:
    the first raster ticks silent). The former 1 024 B `ai_seen` bitmap was
    removed (its results are unchanged); the remainder has room for the
    relocated `mus_r1` music region at `$BA00–$BFFF`.
-5. **Program in `$0880–$9FFF`** – 38 075 B of code, read-only data and small
-   BSS plus a 704 B soft stack (`#pragma stacksize(704)`), 5 B free before
+5. **Program in `$0880–$9FFF`** – 38 077 B of code, read-only data and small
+   BSS plus a 704 B soft stack (`#pragma stacksize(704)`), 3 B free before
    the stack. Heap size is 0 (`#pragma heapsize(0)`), there is no `malloc`
    anywhere. The 704 B stack is required by the recursive `dp_solve` (worst
    14 frames × 22 B + 6 B `main` = 314 B dynamic; 331 B usable below the
@@ -196,7 +196,7 @@ declares the regions:
 * `tests/vice/script_main.c` keeps the same music/VIC regions, but extends
   `main` to `$A250` for test-only code and moves `bss_ai` to
   `$A250–$B9CC`; the scripted build also uses a 704 B stack (`$9F90–$A24F`,
-  333 B dynamic area with 331 B usable), leaving 91 B free before the stack
+  333 B dynamic area with 331 B usable), leaving 89 B free before the stack
   region (largest hook build) and 52 B before `mus_r1` at `$BA00`.
 * `bss_ai` is used by `src/game/ai.c` (`ai_ram`, 5 720 bytes: 424-entry
   candidate arrays, 512-entry DP memo, discard stats; max candidates observed
@@ -233,6 +233,7 @@ declares the regions:
 | 0.1.15 pile shifted left + title fan raised | 37 938 B `code+data+bss` (+ 768 B stack) in `main`, 1 569 B `bss_high`, 7 272 B `bss_ai` | Clean separation, 78 B free before the stack in `main` (PRG 37 532 B), no overlap |
 | 0.1.16 exact BAL8TRO music (432 B stack, custom IEC) | 38 335 B `code+data+bss` (+ 432 B stack) in `main`, 1 569 B `bss_high`, 6 056 B `bss_ai` (480 candidates), 4 062 B music runtime | 17 B free before the stack region in `main`; PRG 51 201 B includes 1 024 B `mus_boot` at `$CC00–$CFFF`; no overlap. Later found too little dynamic stack for recursive `dp_solve` |
 | 0.1.17 narrow cards + AI stack fix (704 B stack, 424 candidates) | 38 075 B `code+data+bss` (+ 704 B stack) in `main`, 1 569 B `bss_high`, 6 012 B `bss_ai` (292 B relocated state + 5 720 B `ai_ram`), 4 062 B music runtime | 5 B free before the stack region in `main`; 17 B dynamic stack margin (314 B worst vs 331 B usable); script builds 704 B stack, `bss_ai` `$A250–$B9CC`; PRG 51 201 B; no overlap |
+| 0.1.18 discard-take + joker-swap fix | 38 077 B `code+data+bss` (+ 704 B stack) in `main`, 1 569 B `bss_high`, 6 012 B `bss_ai`, 4 062 B music runtime | 3 B free before the stack region in `main`; code +2 B, data/BSS unchanged; 17 B dynamic stack margin unchanged; script builds 704 B stack, `bss_ai` `$A250–$B9CC`, largest hook 36 773 B code / 1 807 B data / 3 B BSS with 89 B before the stack; PRG 51 201 B; no overlap |
 
 `-Os -Oo` (size optimisation + outliner) is required; `-O2` / `-O2 -Oo`
 either overflow the region or trigger a compiler assertion in Oscar64
@@ -263,8 +264,8 @@ mounted as drive 8; `make run` and `./zoliky64.sh` attach
 ## Memory-map maintenance checklist
 
 * After changing code or data, run `make` and check `build/zoliky64.map`:
-  `bss` must stay below `$9D40` (dynamic stack start; 5 B head-room in
-  production after 0.1.17), `bss_high` below `$CC00`, `bss_ai` below `$B77C`
+  `bss` must stay below `$9D40` (dynamic stack start; 3 B head-room in
+  production after 0.1.18), `bss_high` below `$CC00`, `bss_ai` below `$B77C`
   in production (or `$B9CC` in scripted builds), `mus_r1` below `$C000`,
   `mus_r2` below `$CC00`, and no section may cross `$CC00` or `$E000`.
   Keep the soft stack at least 687 B (704 B gives 331 B dynamic; recursive
@@ -276,7 +277,7 @@ mounted as drive 8; `make run` and `./zoliky64.sh` attach
 * The scripted test builds extend `main` to `$A250` and move `bss_ai` to
   `$A250–$B9CC` (6 012 B), leaving 52 B before `mus_r1` at `$BA00`; they use
   the same 704 B stack budget (`$9F90–$A24F`); in the largest hook build
-  `bss` ends by `$9F35` (end boundary), leaving 91 B before the stack.
+  `bss` ends by `$9F37` (end boundary), leaving 89 B before the stack.
 * `mus_boot` is only a PRG load image at `$CC00–$CFFF`, copied once by
   `music_boot_copy()` before `gfx_init()` clears the colour matrix; never
   call `music_boot_copy()` after startup.

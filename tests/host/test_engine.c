@@ -1306,6 +1306,68 @@ TEST(joker_swap_errors)
     CHECK(g.pCount == 1 && g.pHand[0].id == 37);
 }
 
+TEST(discard_take_joker_swap)
+{
+    GameState g;
+    Card run[] = { C(0, 2, 0), C(0, 3, 0), JKR(0, 0) };      /* 4H 5H JK(6H) */
+    uint8_t ids[3];
+
+    /* take the represented card from the discard pile, swap it in, meld the
+     * joker and discard: the swap fulfils the discard-take requirement */
+    blank_state(&g);
+    g.round = 3;
+    g.phase = PHASE_DRAW;
+    g.hasOpenedHuman = true;
+    add_table_meld(&g, run, 3, true);
+    CHECK(g.melds[0][2].id == 52 && g.melds[0][2].rep == suit_rank_code(SUIT_HEARTS, 4));
+    add_hand_id(&g, 45);                                       /* 8C */
+    add_hand_id(&g, 46);                                       /* 9C */
+    add_hand_id(&g, 37);                                       /* KD */
+    add_hand_id(&g, 38);                                       /* AD */
+    g.discard[0] = CI(4); g.discardLen = 1;                    /* 6H top */
+    CHECK(game_draw_card(&g, true) == RES_OK);
+    CHECK(g.pCount == 5 && g.drawnFromDiscardId == 4 && !g.discardCardUsed);
+
+    CHECK(game_attempt_joker_swap(&g, 0, 4) == RES_OK);
+    CHECK(g.discardCardUsed);
+    CHECK(g.pCount == 5 && game_find_in_hand(g.pHand, g.pCount, 52) != NO_CARD);
+    CHECK(g.swappedJokerCount == 1 && g.swappedJokerIds[0] == 52);
+    CHECK(game_find_in_hand(g.melds[0], g.meldLen[0], 4) != NO_CARD);
+
+    /* the swapped joker still has to be melded before discarding */
+    CHECK(game_attempt_discard(&g, 37) == RES_ERR_MUST_MELD_JOKER);
+
+    ids[0] = 45; ids[1] = 46; ids[2] = 52;                     /* 8C 9C JK(10C) */
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(g.swappedJokerCount == 0 && g.pCount == 2);
+    CHECK(game_attempt_discard(&g, 37) == RES_OK);
+    CHECK(g.turn == TURN_CPU && g.phase == PHASE_DRAW);
+    CHECK(g.lastWinner == WIN_NONE && g.pCount == 1 && g.pHand[0].id == 38);
+
+    /* stock-drawn swaps behave as before and leave the take flag untouched */
+    blank_state(&g);
+    g.round = 3;
+    g.phase = PHASE_DRAW;
+    g.hasOpenedHuman = true;
+    add_table_meld(&g, run, 3, true);
+    add_hand_id(&g, 45);
+    add_hand_id(&g, 46);
+    add_hand_id(&g, 37);
+    add_hand_id(&g, 38);
+    g.deck[0] = CI(4); g.deckLen = 1;                          /* 6H from stock */
+    CHECK(game_draw_card(&g, false) == RES_OK);
+    CHECK(g.drawnCardId == 4 && g.drawnFromDiscardId == NO_CARD && !g.discardCardUsed);
+    CHECK(game_attempt_joker_swap(&g, 0, 4) == RES_OK);
+    CHECK(!g.discardCardUsed && g.drawnFromDiscardId == NO_CARD);
+    CHECK(g.swappedJokerCount == 1 && g.pCount == 5);
+    CHECK(game_attempt_discard(&g, 37) == RES_ERR_MUST_MELD_JOKER);
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(g.swappedJokerCount == 0);
+    CHECK(game_attempt_discard(&g, 37) == RES_OK);
+    CHECK(g.turn == TURN_CPU && g.phase == PHASE_DRAW);
+    CHECK(g.pCount == 1 && g.pHand[0].id == 38);
+}
+
 TEST(draw_and_undo_edge_cases)
 {
     GameState g, before;
@@ -1932,6 +1994,7 @@ int main(void)
     ok &= run_test(opening_add_to_created_meld_points, "opening_add_to_created_meld_points");
     ok &= run_test(turn_adds_points_and_cancel_mixed, "turn_adds_points_and_cancel_mixed");
     ok &= run_test(joker_swap_errors, "joker_swap_errors");
+    ok &= run_test(discard_take_joker_swap, "discard_take_joker_swap");
     ok &= run_test(draw_and_undo_edge_cases, "draw_and_undo_edge_cases");
     ok &= run_test(discard_draw_card_zero_requirement, "discard_draw_card_zero_requirement");
     ok &= run_test(jolly_rules_and_win, "jolly_rules_and_win");

@@ -101,7 +101,7 @@ at `$CC00`, game state at `$C000–$C621`, the AI/UI/sound/input working region
 (6 012 B, including the 5 720 B `ai_ram`) in the RAM under the BASIC ROM
 (`$A000–$B77C`), the relocated BAL8TRO music runtime at `$0400–$07FF`,
 `$BA00–$BFFF` and `$C622–$CBFF`, and the program itself in `$0880–$9FFF`
-(code 36 340 B, data 1 732 B, BSS 3 B, 704 B soft stack, 5 B padding). The PRG also carries a boot-only `mus_boot` image at
+(code 36 342 B, data 1 732 B, BSS 3 B, 704 B soft stack, 3 B padding). The PRG also carries a boot-only `mus_boot` image at
 `$CC00–$CFFF` (over the colour-matrix range), copied to `$0400` before
 `gfx_init()` clears the matrix, which is why the PRG is 51 201 B. An earlier
 layout (bitmap at `$A000`, matrix at `$8400`) overlapped the colour matrix
@@ -214,7 +214,7 @@ src/
     storage.h/.c         ZOLIKY.CFG / ZOLIKY.SAV sequential files via IEC
     ui.h/.c              screen state machine, game HUD, overlays, CPU pacing
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests (41)
+  host/test_engine.c     unit + integration + random-simulation tests (42)
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         differential AI test vs exported zoliky-95 results
   host/data/rules_cases.txt 1,500 exported meld validation/organisation cases

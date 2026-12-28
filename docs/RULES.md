@@ -71,6 +71,8 @@ cannot go out without having opened (`RES_ERR_CANNOT_WIN_UNOPENED`).
 * **Draw phase**: draw the top stock card, or (round ≥ 3) take the top
   discard. Taking from the discard marks `drawnFromDiscardId`; that card must
   be melded this turn before discarding (`RES_ERR_MUST_MELD_DISCARD`).
+  Melding or adding it, or swapping it into a table joker meld, marks
+  `discardCardUsed` and fulfils the requirement.
   *Intentional fix vs zoliky-95:* card id 0 (2♥ of deck 1) is a valid pickup.
   zoliky-95 tests `if (state.drawnFromDiscardId)`, so JavaScript treats id 0 as
   falsy and skips the requirement; the C port uses the `NO_CARD` (0xFF)
@@ -193,11 +195,12 @@ compiles unchanged on a host with any C99 compiler.
 
 ## Fidelity verification
 
-* `tests/host/test_engine.c` – **41** unit/integration tests covering the card
+* `tests/host/test_engine.c` – **42** unit/integration tests covering the card
   model and hand sorting, deck creation, deterministic Joker hunt, set/run
   validation and joker organisation, opening checks (including additions to
   old and newly created melds), drawing from stock/discard and undo, the card
-  id 0 fix, joker swaps and their obligations, Jolly Hand errors and win,
+  id 0 fix, joker swaps and their obligations, the discard-take + joker-swap
+  regression, Jolly Hand errors and win,
   going out via discard and via adding to a meld, scoring, CPU draw sources,
   the split CPU turn, Easy/Normal/Hard AI behaviour, opponent tracking, dead
   cards, state-preserving error paths and a 120-game random simulation with

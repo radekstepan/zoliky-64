@@ -387,8 +387,7 @@ uint8_t game_attempt_joker_swap(GameState *g, uint8_t meldIndex, uint8_t handCar
     MeldInfo cur;
 
     if (g->phase != PHASE_ACTION) return RES_ERR_PHASE;
-    if (g->turn == TURN_HUMAN && !g->hasOpenedHuman) return RES_ERR_MUST_OPEN_SWAP;
-    if (g->turn == TURN_CPU && !g->hasOpenedCpu) return RES_ERR_MUST_OPEN_SWAP;
+    if (g->turn == TURN_HUMAN ? !g->hasOpenedHuman : !g->hasOpenedCpu) return RES_ERR_MUST_OPEN_SWAP;
     if (meldIndex >= g->meldCount) return RES_ERR_MELD_INDEX;
 
     m = g->meldLen[meldIndex];
@@ -436,6 +435,9 @@ uint8_t game_attempt_joker_swap(GameState *g, uint8_t meldIndex, uint8_t handCar
         g->cHand[g->cCount++] = joker;
         sort_hand(g->cHand, g->cCount);
     }
+    /* swapping in the card taken from the discard pile fulfils that take:
+     * the card is now melded on the table, just like a meld/add-to-meld */
+    if (handCardId == g->drawnFromDiscardId) g->discardCardUsed = true;
     return RES_OK;
 }
 
