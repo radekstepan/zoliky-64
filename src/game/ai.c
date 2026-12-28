@@ -2,7 +2,7 @@
 #include <string.h>
 
 #define MAX_AI_HAND   13                         /* CPU starts with 12 cards and draws one */
-#define MAX_CAND      512
+#define MAX_CAND      480
 #define MEMO_SIZE     512
 
 /* ---------- working memory (BSS, reused every CPU turn) ----------
@@ -15,7 +15,6 @@
 static struct {
     uint16_t mask[MAX_CAND];
     uint16_t next[MAX_CAND];
-    uint8_t  seen[1024];
     uint8_t  pts[MAX_CAND];
     uint8_t  info[MAX_CAND];
     uint16_t memo_key[MEMO_SIZE];
@@ -28,7 +27,6 @@ static struct {
 
 #define ai_chunk_mask ai_ram.mask
 #define ai_chunk_next ai_ram.next
-#define ai_seen       ai_ram.seen
 #define ai_chunk_pts  ai_ram.pts
 #define ai_chunk_info ai_ram.info
 #define ai_memo_key   ai_ram.memo_key
@@ -58,22 +56,12 @@ static uint8_t popcount16(uint16_t m)
     return c;
 }
 
-static bool seen_test_and_set(uint16_t mask)
-{
-    uint8_t bit = (uint8_t)(1u << (mask & 7));
-    uint8_t *p = &ai_seen[mask >> 3];
-    if (*p & bit) return true;
-    *p |= bit;
-    return false;
-}
-
 static void gen_add(uint16_t mask, uint8_t points, uint8_t pureRun)
 {
     uint8_t b;
     uint16_t idx;
     if (points == 0) return;
     if (ai_gen_count >= MAX_CAND) return;
-    if (seen_test_and_set(mask)) return;
     b = ctz16(mask);
     idx = ai_gen_count++;
     ai_chunk_mask[idx] = mask;
@@ -200,7 +188,6 @@ static void reset_candidates(void)
     uint8_t b;
     for (b = 0; b < MAX_AI_HAND; b++) ai_head[b] = 0xFFFF;
     ai_gen_count = 0;
-    memset(ai_seen, 0, sizeof(ai_seen));
 }
 
 /* ---------- exact solver: maximum (cards, pure run, points) packing ----------

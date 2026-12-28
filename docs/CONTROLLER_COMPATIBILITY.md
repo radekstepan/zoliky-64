@@ -100,7 +100,7 @@ Start/Back etc. are necessarily keyboard functions on a real C64.
   open test item.
 * **C64 Ultimate compatibility** is by construction: no Ultimate registers,
   ROM calls, cartridges, REU or USB APIs are used; only documented C64
-  hardware (VIC-II, SID, CIA, KERNAL IEC calls) and PAL 50 Hz timing.
+  hardware (VIC-II, SID, CIA, standard CBM IEC serial bus) and PAL 50 Hz timing.
 
 ## Limitations
 

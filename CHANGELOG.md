@@ -4,6 +4,33 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.16 — 2026-12-27
+
+### Patch changes
+
+- Replace the D-minor background loop with the exact BAL8TRO soundtrack by
+  Jammer (`bal8tro.prg $B000–$BF50`): the verbatim 25-register SID snapshot
+  player, song/pattern tables, tempo and seamless 5,880-frame loop relocated
+  unchanged into `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. Keep
+  `MUSIC: ON/OFF` clean (silence/restart, no stuck notes) and overlay all SFX
+  on SID voice 3 with priority after every music tick.
+- Replace stock blocking KERNAL file calls with a custom CBM IEC serial layer
+  (`src/c64/iec.c`) so the 50 Hz raster music IRQ keeps ticking through
+  `ZOLIKY.CFG`/`ZOLIKY.SAV` disk I/O: pulse-sensitive bit timing stays masked,
+  byte-ready boundaries yield to the raster tick, and settings/high-score
+  writes enable interruptible line/ACK waits for gapless `ZOLIKY.CFG` writes;
+  game save/load transfers keep those waits masked for byte-exact reliability.
+  Remove the redundant 1,024 B `ai_seen` bitmap and use a 432 B stack to fit
+  the music regions. Strengthen the VICE disk-I/O sound check and add a MUSIC
+  OFF/ON scenario.
+- Memory map updated: PRG 51,201 B, code 36,163 B, data 1,652 B, BSS 520 B,
+  432 B stack (59 B dynamic + 369 B static + 4 B `sstack`), 17 B padding before
+  the stack in `main`; `bss_ai` 6,056 B (480 candidate entries); music runtime 4,062 B; scripted builds
+  `bss_ai` `$A250–$B9F7` and 8 B before `mus_r1`. SID captures verified exact
+  BAL8TRO writes (0 mismatches, 5,880-frame loop), SFX overlay, clean toggle
+  restart and gapless 50 Hz ticks during `ZOLIKY.CFG` disk writes.
+  Changeset: [`0017-bal8tro-soundtrack.md`](.changeset/0017-bal8tro-soundtrack.md)
+
 ## 0.1.15 — 2026-12-27
 
 ### Patch changes

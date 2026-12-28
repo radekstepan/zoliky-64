@@ -2040,6 +2040,7 @@ static void settings_toggle(uint8_t item)
         cfg.music_on = cfg.music_on ? 0 : 1;
         snd_music_on = cfg.music_on ? true : false;
         if (cfg.music_on && screen == SCR_SETTINGS) music_start();
+        else if (!cfg.music_on) music_stop();
     } else if (item == 2) {
         cfg.table_color = cfg.table_color ? 0 : 1;
         table_color = cfg.table_color;
@@ -2367,21 +2368,25 @@ void ui_frame(void)
     }
 }
 
-#ifdef VICE_HOOKS
-/* test-build-only hooks used by tests/vice/script_main.c (never compiled into
- * the shipped PRG): inspect the current screen and jump to round-over */
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 16 || SCRIPT_STEP == 17)
+/* test-build-only hook used by tests/vice/script_main.c (never compiled into
+ * the shipped PRG): inspect the current screen */
 uint8_t ui_hook_screen(void)
 {
     return screen;
 }
+#endif
 
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 11 || SCRIPT_STEP == 12)
 void ui_hook_game_over(uint8_t won, int8_t score)
 {
     game.lastWinner = won ? WIN_HUMAN : WIN_CPU;
     game.lastScore = score;
     handle_game_over(game.lastWinner);
 }
+#endif
 
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 13 || SCRIPT_STEP == 14)
 static void hook_card(Card *c, uint8_t id)
 {
     c->id = id;

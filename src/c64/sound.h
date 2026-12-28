@@ -15,6 +15,7 @@ enum {
 extern bool snd_sfx_on;
 extern bool snd_music_on;
 
+void music_boot_copy(void);
 void sound_init(void);
 void sound_irq_init(void);
 void sound_frame(void);

@@ -16,23 +16,22 @@
 #include "../../src/c64/ui.h"
 
 #pragma heapsize(0)
-#pragma stacksize(1024)
+#pragma stacksize(512)
 /* the scripted builds carry test-only code, so they borrow the start of the
- * AI region (ai_ram only uses ~7.3 KB of its 8 KB): 0x380 bytes for the hook
- * builds, 0x200 bytes for plain scripted builds */
-#ifdef VICE_HOOKS
-#pragma region( main, 0x0880, 0xa380, , , {code, data, bss, stack} )
-#else
-#pragma region( main, 0x0880, 0xa200, , , {code, data, bss, stack} )
-#endif
+ * AI region (ai_ram uses 6248 bytes of its 8 KB): 0x180 bytes for the hook
+ * builds, leaving a 24-byte gap before the music blob at $BA00 */
+#pragma region( main, 0x0880, 0xA250, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
 #pragma region( bss_high, 0xC000, 0xCC00, , , {bss_high} )
 #pragma section( bss_ai, 0, , , bss )
-#ifdef VICE_HOOKS
-#pragma region( bss_ai, 0xA380, 0xC000, , , {bss_ai} )
-#else
-#pragma region( bss_ai, 0xA200, 0xC000, , , {bss_ai} )
-#endif
+#pragma region( bss_ai, 0xA250, 0xC000, , , {bss_ai} )
+/* relocated BAL8TRO music blob (see tools/music/gen_music.py) */
+#pragma section( mus_boot, 0 )
+#pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )
+#pragma section( mus_r1, 0 )
+#pragma region( mus_r1, 0xBA00, 0xC000, , , {mus_r1} )
+#pragma section( mus_r2, 0 )
+#pragma region( mus_r2, 0xC622, 0xCC00, , , {mus_r2} )
 
 #ifndef SCRIPT_STEP
 #define SCRIPT_STEP 0
@@ -85,50 +84,17 @@ static void script(uint16_t f)
     return;
 #elif SCRIPT_STEP == 13
     /* meld UI driven through the real input handlers (requires -DVICE_HOOKS):
-     *   f76-80   select 2d,3s,4s and try to meld -> INVALID MELD message
-     *   f116-120 select 9-10-J-Q-K clubs and meld -> opens the human
-     *   f164-168 select 8c and add it to the table set of 8s
-     *   f220-224 select 6h and swap the joker out of the table run
-     * freeze at 80, 120, 168 or 224 for the four screenshots */
-    switch (f) {
-    case 40:  ui_hook_meld_demo(0); break;
-    case 50: case 52: case 54: case 56: case 58: case 60: case 62:
-              input_inject(EV(IN_RIGHT)); break;      /* focus -> 7 (2d) */
-    case 64:  input_inject(EV(IN_FIRE)); break;       /* select 2d */
-    case 66:  input_inject(EV(IN_RIGHT)); break;      /* 8 (3s) */
-    case 68:  input_inject(EV(IN_FIRE)); break;
-    case 70:  input_inject(EV(IN_RIGHT)); break;      /* 9 (4s) */
-    case 72:  input_inject(EV(IN_FIRE)); break;
-    case 76:  input_inject(EV(IN_MELD)); break;       /* invalid meld! */
-    case 84:  input_inject(EV(IN_CANCEL)); break;     /* deselect all */
-    case 90: case 92: case 94: input_inject(EV(IN_LEFT)); break; /* focus 9 -> 6 (Kc) */
-    case 96:  input_inject(EV(IN_FIRE)); break;       /* select Kc */
-    case 98:  input_inject(EV(IN_LEFT)); break;
-    case 100: input_inject(EV(IN_FIRE)); break;       /* Qc */
-    case 102: input_inject(EV(IN_LEFT)); break;
-    case 104: input_inject(EV(IN_FIRE)); break;       /* Jc */
-    case 106: input_inject(EV(IN_LEFT)); break;
-    case 108: input_inject(EV(IN_FIRE)); break;       /* 10c */
-    case 110: input_inject(EV(IN_LEFT)); break;
-    case 112: input_inject(EV(IN_FIRE)); break;       /* 9c */
-    case 116: input_inject(EV(IN_MELD)); break;       /* open with the pure run */
-    case 130: case 132: case 134: case 136: case 138: case 140: case 142: case 144:
-              input_inject(EV(IN_LEFT)); break;       /* focus -> 0 (6h) */
-    case 148: input_inject(EV(IN_RIGHT)); break;      /* focus 1 (8c) */
-    case 150: input_inject(EV(IN_FIRE)); break;       /* select 8c */
-    case 154: input_inject(EV(IN_UP)); break;         /* hand -> actions */
-    case 158: input_inject(EV(IN_UP)); break;         /* actions -> table (meld 0) */
-    case 164: input_inject(EV(IN_FIRE)); break;       /* add 8c to the set */
-    case 180: input_inject(EV(IN_DOWN)); break;       /* table -> actions */
-    case 184: input_inject(EV(IN_DOWN)); break;       /* actions -> hand */
-    case 186: case 188: case 190: case 192: case 194: case 196: case 198: case 200:
-              input_inject(EV(IN_LEFT)); break;       /* focus -> 0 (6h) */
-    case 204: input_inject(EV(IN_FIRE)); break;       /* select 6h */
-    case 208: input_inject(EV(IN_UP)); break;         /* hand -> actions */
-    case 212: input_inject(EV(IN_UP)); break;         /* actions -> table (meld 0) */
-    case 216: input_inject(EV(IN_RIGHT)); break;      /* meld 1 */
-    case 220: input_inject(EV(IN_FIRE)); break;       /* swap joker out */
-    default: break;
+     * compact byte stream: ((frame_delta / 2) << 3) | action_code */
+    {
+        static const uint8_t s13_tab[] = { 40, 8, 8, 8, 8, 8, 8, 9, 8, 9, 8, 9, 18, 35, 28, 12, 12, 9, 12, 9, 12, 9, 12, 9, 12, 9, 18, 60, 12, 12, 12, 12, 12, 12, 12, 16, 9, 21, 21, 25, 70, 22, 12, 12, 12, 12, 12, 12, 12, 12, 17, 21, 21, 16, 17 };
+        static const uint8_t s13_act[] = { IN_RIGHT, IN_FIRE, IN_MELD, IN_CANCEL, IN_LEFT, IN_UP, IN_DOWN };
+        uint8_t i, fr = 40;
+        if (f == 40) { ui_hook_meld_demo(0); return; }
+        for (i = 0; i < sizeof(s13_tab); i++) {
+            fr = (uint8_t)(fr + ((s13_tab[i] >> 3) << 1));
+            if (fr == f) { input_inject(EV(s13_act[s13_tab[i] & 7])); return; }
+            if (fr > f) return;
+        }
     }
     return;
 #elif SCRIPT_STEP == 14
@@ -162,6 +128,23 @@ static void script(uint16_t f)
      * last card (arrow sits over the rightmost card when frozen at 130) */
     if (f == 40) input_inject(EV(IN_FIRE));
     else if (f == 120) input_inject(EV(IN_LEFT));
+    return;
+#elif SCRIPT_STEP == 19
+    /* settings: MUSIC OFF (silences all music voices), wait silent, MUSIC ON
+     * (restarts the track cleanly), then back to title with music playing */
+    switch (f) {
+    case 40:  input_inject(EV(IN_DOWN)); break;
+    case 46:  input_inject(EV(IN_DOWN)); break;
+    case 52:  input_inject(EV(IN_RIGHT)); break;
+    case 58:  input_inject(EV(IN_FIRE)); break;    /* enter SETTINGS */
+    case 80:  input_inject(EV(IN_DOWN)); break;    /* focus MUSIC */
+    case 90:  input_inject(EV(IN_FIRE)); break;    /* MUSIC -> OFF */
+    case 200: input_inject(EV(IN_FIRE)); break;    /* MUSIC -> ON */
+    case 240: input_inject(EV(IN_DOWN)); break;    /* TABLE */
+    case 250: input_inject(EV(IN_DOWN)); break;    /* BACK */
+    case 260: input_inject(EV(IN_FIRE)); break;    /* return to title */
+    default: break;
+    }
     return;
 #elif SCRIPT_STEP == 16
     /* pause -> SETTINGS -> toggle TABLE -> BACK -> RESUME must return to the
@@ -203,12 +186,16 @@ static void script(uint16_t f)
     }
     return;
 #elif SCRIPT_STEP == 18
-    /* sound raster IRQ must keep ticking while KERNAL disk I/O blocks the
-     * main loop: save settings, check the IRQ tick counter advanced. */
+    /* The raster sound IRQ must keep ticking at 50 Hz during disk I/O: the
+     * settings write takes ~137 PAL frames, so require at least 64 ticks
+     * while inside storage_save_settings() (blocking KERNAL routines would
+     * advance the counter by only a handful). */
     if (f == 40) {
         uint16_t before = sound_hook_get_ticks();
+        uint16_t after;
         storage_save_settings();
-        if (sound_hook_get_ticks() == before) {
+        after = sound_hook_get_ticks();
+        if ((uint16_t)(after - before) < 64u) {
             gfx_clear(COL_BLACK);
             for (;;) gfx_wait_frame();
         }
@@ -320,6 +307,7 @@ int main(void)
     uint16_t seed, f = 0;
 
     enter_kernal_ram_mode();
+    music_boot_copy();
     gfx_init();
     sound_irq_init();
     seed = rng_mix((uint16_t)((sid.random << 8) | vic.raster),

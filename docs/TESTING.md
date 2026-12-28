@@ -8,7 +8,7 @@ binary:
 | Host unit/integration tests | `make test` (runs `build/host_tests`) | `src/game/` rules engine, turn actions, Joker hunt, Jolly Hand, CPU split turn, AI sanity, 120 random full games with full-state invariants |
 | Differential rules test | `make test` (runs `build/diff_rules tests/host/data/rules_cases.txt`) | C meld validation and organisation match the original zoliky-95 TypeScript engine on 1,500 exported melds |
 | Differential AI test | `make test` (runs `build/diff_ai tests/host/data/ai_cases.txt`) | C AI decisions match the original zoliky-95 TypeScript AI on 401 exported positions |
-| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including sound IRQ ticks during KERNAL I/O |
+| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O and a MUSIC OFF/ON round-trip |
 
 `make shots` runs the same VICE scenarios and keeps named 640×400 screenshots
 in `build/shots/`.
@@ -150,9 +150,17 @@ before the tests above were added:
 
 * `tests/vice/script_main.c` is a test-only `main()` around the real UI,
   engine and C64 layers (same sources, same memory layout and build flags,
-  except the scripted test builds borrow test-only headroom from the start of
-  the AI region: 0x200 bytes for plain scenarios and 0x380 bytes for
-  `VICE_HOOKS` scenarios).
+  except the scripted test builds extend `main` to `$A250` — 0x250 bytes of
+  headroom borrowed from the start of the AI region — and move `bss_ai` to
+  `$A250–$B9F7`, still leaving 8 B before the relocated music region at
+  `$BA00`). The production build uses a 432 B soft stack (59 B dynamic area
+  `$9E50–$9E8B` plus 369 B compiler static frames and 4 B `sstack`); scripted
+  builds use a 512 B soft stack (`$A050–$A24F`); the largest hook/script build
+  totals 36 594 B code, 1 727 B data and 520 B BSS with 23 B free before the
+  stack. The VICE wrapper
+  (`tests/vice/x64sc_bg.sh`) disables VICE's random autostart delay and RAM
+  init by default so the 50 Hz raster/DOS timing is repeatable like real
+  hardware; callers can override the options.
 * It injects logical input events at exact frame numbers via
   `input_inject()` (a test hook in `input.c`) and can freeze the main loop
   after a chosen frame (`-DSCRIPT_FREEZE=n`) so a screenshot taken when VICE
@@ -195,22 +203,55 @@ same run up to three times, and the D64 boot test rebuilds
 | `14_hand_wrap` | step 15, freeze 130 | new game starts on card 0; Left wraps the hand focus to the last card (arrow over the rightmost card) |
 | `15_pause_resume` | step 16, freeze 260 (`-DVICE_HOOKS`), own D64 | pause → SETTINGS → toggle TABLE → BACK → RESUME returns to the game (hook checks `SCR_GAME`) with the blue felt; `ZOLIKY.CFG` exists and its first 7 bytes are `5a 36 01 01 01 01 01` (magic, version, NORMAL, SFX on, music on, table blue) |
 | `16_pause_resume_direct` | step 17, freeze 160 (`-DVICE_HOOKS`) | direct pause → RESUME returns to the game screen (not the title); hook checks `SCR_GAME` |
-| `17_sound_irq_io` | step 18, freeze 60 (`-DVICE_HOOKS`), own D64 | `storage_save_settings()` KERNAL write runs while the raster sound IRQ increments a tick counter; fails (blank screen) if the IRQ did not tick during the blocking I/O |
+| `17_sound_irq_io` | step 18, freeze 60 (`-DVICE_HOOKS`), own D64 | `storage_save_settings()` writes `ZOLIKY.CFG` through the interrupt-friendly IEC layer while the raster sound IRQ increments a tick counter; the check requires at least 64 ticks during the ~137-frame disk write and fails (blank screen) if music stalls during I/O |
 | `06_settings` | step 3, freeze 140, own D64 | settings toggled in the UI; `ZOLIKY.CFG` exists on the D64 and its first 7 bytes are `5a 36 01 01 01 00 01` (magic, version, NORMAL, SFX on, music off, table blue, no HOF yet) |
 | `07_round_over` | step 11, freeze 140 (`-DVICE_HOOKS`), own D64 | round-over win screen drawn, high score inserted, `ZOLIKY.CFG` written to the D64 |
 | `08_saved_game` | step 4, freeze 600, own D64 | play, SAVE GAME, quit to title, CONTINUE: `ZOLIKY.SAV` exists on the D64 and the reloaded game screen is shown |
+| `18_music_toggle` | step 19, freeze 270, own D64 | Settings MUSIC OFF → wait → ON (two `ZOLIKY.CFG` disk writes), then BACK to the title; `ZOLIKY.CFG` exists with first 7 bytes `5a 36 01 01 01 01 00` (music back on) |
 
-Latest full run: 24 checks, 0 failures (before 0.1.12; the dump/screenshot
+Latest full run: **27 checks, 0 failures** (0.1.16; the dump/screenshot
 outputs are in `build/vice/` and `make shots` copies the curated screenshots
-to `build/shots/`). 0.1.13 re-ran the 41 host tests and both differential
-suites (0 failures), checked the title screen, yellow selected/focused cards,
-immediate `X` discard (selected and focused-only), loaded a persisted high
-score back from `ZOLIKY.CFG` on a D64, verified `make d64` preserves existing
-CFG/SAV files, and refreshed every curated screenshot in `docs/screenshots/`
-through background VICE. 0.1.15 re-ran the 41 host tests and both
-differential suites (0 failures), verified the shifted discard pile gap and
-raised title fan through background VICE, and refreshed the affected
-screenshots.
+to `build/shots/`). 0.1.16 re-ran the 41 host tests, the 1,500-case rules
+differential and 401-case AI differential suites (0 failures), ran the full
+background-VICE scripted suite, and captured SID write streams to verify the
+BAL8TRO soundtrack (see below). Earlier 0.1.13/0.1.15 runs checked title,
+card selection, `X` discard, persisted high scores, `make d64` preservation
+and refreshed screenshots in `docs/screenshots/`.
+
+### SID write-stream verification (BAL8TRO, SFX overlay, toggles, disk I/O)
+
+VICE's SID write dump (`-sounddev dump -soundarg <logfile> -soundwarpmode 1
+-soundrate 44100`, **without** `-soundchannels`, which is rejected by VICE)
+records every SID register write with its cycle delta. The resulting 25-write
+snapshot bursts (registers 0–24 in order within one handler) were parsed with
+a small Python script for these checks:
+
+* **Exact music data/player vs `bal8tro.prg`**: the 3,921-byte `$B000–$BF50`
+  block was extracted to `tools/music/bal8tro_music.bin`. Long captures of
+  `bal8tro.prg` and `build/zoliky64.prg` produced 12,558 matching 50 Hz
+  25-register snapshot bursts — **byte-for-byte identical, 0 mismatches**.
+  Average cadence is 19,656 cycles/frame (PAL 50 Hz); the song loops every
+  **5,880 frames (~117.31 s)** after a 205-frame lead-in, with an exact
+  periodic repeat in both captures.
+* **SFX overlay**: a gameplay capture (step 8: new game → draw → select →
+  discard → CPU turn) has 1,277 music bursts at cadence min 17,791 / max
+  21,519 / average 19,655.995 cycles (no large gaps) plus 125 extra writes
+  to voice-3 registers 14–20 from SFX; the music snapshot continues and voice
+  3 returns to the music state without stuck gates.
+* **MUSIC OFF/ON**: step 19 capture shows music snapshot bursts stop
+  (music voices gated/frequency zeroed, filter zeroed, volume `$0F`, SFX
+  still audible on voice 3), stay silent through the OFF period, then restart
+  from `music_reset_player()`’s initial state and match the reference prefix
+  for 2,525 consecutive frames; the final SID registers equal the last
+  snapshot.
+* **Disk I/O continuity**: step 18 (`storage_save_settings()` writing
+  `ZOLIKY.CFG`) with the interrupt-friendly IEC layer has **no snapshot gap
+  > 25,000 cycles**, cadence min 18,103 / max 21,227 / average 19,656.00
+  cycles over 928 frames (0 missed frames). Stock KERNAL file calls, by
+  contrast, showed multi-frame SID-write gaps (tens to hundreds of frames)
+  because their long drive waits hold `SEI`. The scripted `17_sound_irq_io`
+  test asserts at least 64 ticks during that disk write so this cannot regress
+  silently.
 
 Step 13 also contains an invalid-meld attempt (selecting 2♦, 3♠, 4♠ and
 pressing M, frozen at frame 80 in the `shots` output list below) that shows
@@ -241,9 +282,12 @@ menu, save, quit, continue and load paths.
   path is verified in VICE and through the input diagnostic screen, and the
   controller findings are documented in
   [CONTROLLER_COMPATIBILITY.md](CONTROLLER_COMPATIBILITY.md).
-* Audio quality is verified only by code review, register-level sanity and
-  the `17_sound_irq_io` tick check (no listening test); SID output is not
-  analysed automatically.
+* Audio quality is not judged by listening or spectral/audio-file analysis;
+  verification is register-level: the BAL8TRO SID write stream is compared
+  against the reference capture, the SFX overlay/toggles are inspected in SID
+  write logs, and the scripted `17_sound_irq_io` check asserts continuous
+  ticks during disk I/O. The long SID-dump captures are offline verification,
+  not part of the regular `make vice-test` run (which uses `-sounddev dummy`).
 * Long multi-game stability beyond the 400 M-cycle autoplay runs, the
   120-game host simulation and the one-off differential audit above is not
   fuzzed in `make test`.
@@ -254,7 +298,7 @@ menu, save, quit, continue and load paths.
 make            # build/zoliky64.prg via tools/oscar64-src/bin/oscar64
 make d64        # build/zoliky64.d64 (ZOLIKY64.PRG + room for ZOLIKY.CFG/.SAV)
 make test       # 41 host tests + 1,500 rules cases + 401 AI cases
-make vice-test  # scripted VICE suite (needs x64sc + c1541, ~6 minutes)
+make vice-test  # 27 scripted VICE checks (needs x64sc + c1541, ~7 minutes)
 make shots      # same scenarios, keeps screenshots in build/shots/
 make run        # interactive VICE (x64sc) with the production PRG
 ```

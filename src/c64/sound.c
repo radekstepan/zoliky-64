@@ -1,4 +1,5 @@
 #include "sound.h"
+#include "music_blob.h"
 #include <c64/sid.h>
 #include <c64/vic.h>
 #include <c64/cia.h>
@@ -99,67 +100,96 @@ void sfx_play(uint8_t id)
 }
 
 /* ------------------------------- music ------------------------------- */
-#define MUSIC_STEPS 32
-#define MUSIC_STEP_FRAMES 12
-
-/* D minor loop: Dm | Bb | C | Dm */
-static const uint8_t bass_pat[MUSIC_STEPS] = {
-    NI(2, PC_D), REST, NI(3, PC_D), REST, NI(2, PC_A), REST, NI(3, PC_D), REST,
-    NI(2, PC_AS), REST, NI(3, PC_AS), REST, NI(3, PC_F), REST, NI(3, PC_AS), REST,
-    NI(3, PC_C), REST, NI(4, PC_C), REST, NI(3, PC_G), REST, NI(4, PC_C), REST,
-    NI(2, PC_D), REST, NI(3, PC_D), REST, NI(2, PC_A), REST, NI(3, PC_C), REST,
-};
-
-static const uint8_t lead_pat[MUSIC_STEPS] = {
-    NI(4, PC_A), NI(5, PC_D), NI(5, PC_F), NI(5, PC_E), NI(5, PC_D), NI(4, PC_A), NI(4, PC_F), NI(4, PC_A),
-    NI(4, PC_AS), NI(5, PC_D), NI(5, PC_F), NI(5, PC_E), NI(5, PC_D), NI(4, PC_AS), NI(4, PC_F), NI(4, PC_AS),
-    NI(5, PC_C), NI(5, PC_E), NI(5, PC_G), NI(5, PC_F), NI(5, PC_E), NI(5, PC_C), NI(4, PC_G), NI(5, PC_C),
-    NI(5, PC_D), NI(5, PC_F), NI(5, PC_A), NI(5, PC_G), NI(5, PC_F), NI(5, PC_E), NI(5, PC_D), REST,
-};
-
+/* The music is the actual BAL8TRO track (bal8tro.prg $B000-$BF50): a
+ * 25-register SID snapshot player with 3 voices, fast pulse arpeggios/chords,
+ * filter sweeps, noise percussion and its real song/pattern tables. The
+ * relocated engine and data live in music_blob.c; the player ticks once per
+ * PAL frame from the raster IRQ below and writes the full $D400-$D418
+ * snapshot itself. Voice 2 is shared with the SFX bank: after the music tick
+ * the active SFX is overlaid on voice 2 so music writes never clobber SFX. */
 static bool music_playing;
-static uint8_t music_step;
-static uint8_t music_timer;
 
-#define BASS_CTRL  (SID_CTRL_TRI | SID_CTRL_GATE)
-#define LEAD_CTRL  (SID_CTRL_RECT | SID_CTRL_GATE)
+/* save the two zero-page bytes the BAL8TRO player uses as its data pointer,
+ * because the tick can interrupt KERNAL disk I/O (which may rely on them) */
+static void music_tick(void)
+{
+    __asm volatile {
+        pha
+        txa
+        pha
+        tya
+        pha
+        lda $fe
+        pha
+        lda $ff
+        pha
+        jsr $bafc
+        pla
+        sta $ff
+        pla
+        sta $fe
+        pla
+        tay
+        pla
+        tax
+        pla
+    }
+}
+
+/* restore the player's writable state and self-modified operands to the
+ * exact bytes present in the pristine bal8tro image before a fresh start */
+static void music_reset_player(void)
+{
+    volatile uint8_t *st = (volatile uint8_t *)MUS_STATE_ADDR;
+    const uint8_t *p = &mus_r2[MUS_STATE_PAIR_OFF];
+    volatile uint8_t *code = (volatile uint8_t *)MUS_CODE_ADDR;
+    const uint8_t *q = &mus_r2[MUS_CODE_RESET_OFF];
+    uint8_t i;
+    uint16_t off;
+
+    for (i = 0; i < MUS_STATE_LEN; i++) st[i] = 0;
+    for (i = 0; i < MUS_STATE_PAIR_COUNT; i++) {
+        st[p[0]] = p[1];
+        p += 2;
+    }
+    for (i = 0; i < MUS_CODE_RESET_COUNT; i++) {
+        off = (uint16_t)(q[0] | ((uint16_t)q[1] << 8));
+        code[off] = q[2];
+        q += 3;
+    }
+}
+
+/* called once at boot (before gfx_init clears the colour matrix) to copy the
+ * initial $0400 image out of its temporary PRG load position at $CC00 */
+void music_boot_copy(void)
+{
+    volatile uint8_t *dst = (volatile uint8_t *)MUS_STATE_ADDR;
+    uint16_t i;
+    for (i = 0; i < MUS_BOOT_SIZE; i++) dst[i] = mus_boot[i];
+}
 
 static void music_silence(void)
 {
-    sid.voices[0].ctrl = SID_CTRL_TRI;
-    sid.voices[1].ctrl = SID_CTRL_RECT;
-}
-
-static void music_play_step(void)
-{
-    uint8_t bn, ln;
-    if (!snd_music_on || !music_playing) {
-        music_silence();
-        return;
+    /* stop all music voices; preserve an active SFX on voice 2 */
+    sid.voices[0].ctrl = 0;
+    sid.voices[0].freq = 0;
+    sid.voices[1].ctrl = 0;
+    sid.voices[1].freq = 0;
+    if (!sfx_active) {
+        sid.voices[2].ctrl = 0;
+        sid.voices[2].freq = 0;
     }
-    bn = bass_pat[music_step];
-    ln = lead_pat[music_step];
-    sid.voices[0].ctrl = SID_CTRL_TRI;
-    if (bn != REST) {
-        sid.voices[0].freq = note_freq[bn];
-        sid.voices[0].ctrl = BASS_CTRL;
-    }
-    sid.voices[1].ctrl = SID_CTRL_RECT;
-    if (ln != REST) {
-        sid.voices[1].freq = note_freq[ln];
-        sid.voices[1].ctrl = LEAD_CTRL;
-    }
-    music_step++;
-    if (music_step >= MUSIC_STEPS) music_step = 0;
-    music_timer = MUSIC_STEP_FRAMES;
+    sid.resfilt = 0;
+    sid.ffreq = 0;
+    sid.fmodevol = 0x0F;
 }
 
 void music_start(void)
 {
     __asm { sei }
-    music_playing = true;
-    music_step = 0;
-    music_timer = 0;
+    music_reset_player();
+    music_playing = snd_music_on ? true : false;
+    if (!music_playing) music_silence();
     __asm { cli }
 }
 
@@ -179,19 +209,14 @@ void sound_init(void)
         sid.voices[i].freq = 0;
         sid.voices[i].pwm = 0x0800;
         sid.voices[i].ctrl = 0;
+        sid.voices[i].attdec = 0;
+        sid.voices[i].susrel = 0;
     }
     sid.resfilt = 0;
     sid.ffreq = 0;
     sid.fmodevol = 0x0F;
 
-    /* bass voice */
-    sid.voices[0].attdec = 0x03;
-    sid.voices[0].susrel = 0x76;
-    /* lead voice */
-    sid.voices[1].pwm = 0x0400;
-    sid.voices[1].attdec = 0x12;
-    sid.voices[1].susrel = 0x46;
-    /* sfx voice */
+    /* sfx voice defaults */
     sid.voices[2].attdec = 0x02;
     sid.voices[2].susrel = 0x00;
 
@@ -200,15 +225,17 @@ void sound_init(void)
     sfx_gate = 0;
     sfx_freq = 0;
     music_playing = false;
-    music_step = 0;
-    music_timer = 0;
+    music_reset_player();
+    __asm { cli }
 }
 
 /* Raster IRQ at line 250 (once per PAL frame) keeps sound/music running even
  * while the main loop is busy redrawing a screen or blocked in KERNAL disk I/O.
  * In $01=$35 mode the CPU IRQ vector comes from RAM ($FFFE); while KERNAL ROM
- * is visible during disk I/O the KERNAL IRQ entry jumps through $0314. */
-#ifdef VICE_HOOKS
+ * is visible during disk I/O the KERNAL IRQ entry jumps through $0314. The
+ * relocated BAL8TRO player lives in RAM under BASIC ($BA00-$BFFF, visible in
+ * both modes) and $C622-$CBFF/$0400, so it keeps ticking during disk I/O too. */
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 18)
 volatile uint16_t sound_hook_ticks;
 uint16_t sound_hook_get_ticks(void)
 {
@@ -218,7 +245,7 @@ uint16_t sound_hook_get_ticks(void)
 
 __interrupt void music_irq_tick(void)
 {
-#ifdef VICE_HOOKS
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 18)
     sound_hook_ticks++;
 #endif
     sound_frame();
@@ -264,9 +291,23 @@ void sound_irq_init(void)
 
 void sound_frame(void)
 {
-    /* --- SFX voice --- */
+    /* --- BAL8TRO music tick (writes the full $D400-$D418 snapshot) --- */
+    if (music_playing) {
+        if (snd_music_on) {
+            music_tick();
+        } else {
+            music_playing = false;
+            music_silence();
+        }
+    }
+
+    /* --- SFX overlay on voice 2 (priority over the music snapshot) --- */
     if (sfx_active) {
         const SfxDef *d = &sfx_bank[sfx_id];
+        /* the music tick rewrote voice 2: put the SFX instrument back */
+        sid.voices[2].pwm = d->pw;
+        sid.voices[2].attdec = d->ad;
+        sid.voices[2].susrel = d->sr;
         if (sfx_timer == 0) {
             if (sfx_note >= d->count) {
                 sid.voices[2].ctrl = d->ctrl;       /* gate off: release */
@@ -293,15 +334,6 @@ void sound_frame(void)
                 if (sfx_freq > 30000) sfx_freq = 30000;
                 sid.voices[2].freq = (unsigned)sfx_freq;
             }
-        }
-    }
-
-    /* --- music voices --- */
-    if (music_playing) {
-        if (music_timer == 0) {
-            music_play_step();
-        } else {
-            music_timer--;
         }
     }
 }

@@ -3,19 +3,23 @@
 Zoliky/64 is a native 6502 application written in C and compiled with
 Oscar64 for the Commodore 64 (PAL, 50 Hz). It runs on a standard 64 KB C64 and
 on the Commodore 64 Ultimate. It uses only documented C64 hardware: VIC-II,
-SID, CIA 1/2, and KERNAL IEC calls for disk access. No REU, cartridge,
-Ultimate-specific register or undocumented API is used.
+SID, CIA 1/2, and the standard CBM IEC serial bus for disk access. No REU,
+cartridge, Ultimate-specific register or undocumented API is used.
 
 ## 1. Feasibility assessment
 
 ### 1.1 Oscar64 suitability
 
-Oscar64 v1.32.273 compiles the complete game (≈ 37 KB of code + read-only
-data + BSS) as a single 36.6 KB `.PRG` that loads at `$0801` and starts with a
-BASIC stub. It provides everything the project needs: C99 without an OS,
-inline assembler (`sei`/`cli`), memory-mapped `vic`/`sid`/`cia` structs,
-KERNAL file helpers (`c64/kernalio.h`), explicit region/section placement
-(`#pragma region`, `#pragma section`, `#pragma bss`) and a readable `.map` file.
+Oscar64 v1.32.273 compiles the complete game (≈ 38 KB of code + read-only
+data + BSS, plus a 4 KB relocated music engine/data and a 1 KB boot music
+image) as a single 51 201 B `.PRG` that loads at `$0801` through `$CFFF` and
+starts with a BASIC stub. It provides everything the project needs: C99
+without an OS, inline assembler (`sei`/`cli`), memory-mapped `vic`/`sid`/`cia`
+structs, explicit region/section placement (`#pragma region`,
+`#pragma section`, `#pragma bss`) and a readable `.map` file. Stock KERNAL
+helpers are used only for the boot LOAD and initial boot/IRQ vector setup; the
+runtime disk layer in `src/c64/iec.c` bit-bangs the documented CBM IEC serial
+protocol on CIA2 port A so long drive waits stay interruptible.
 
 Practical findings that shaped the build (`-Os -Oo`, size optimisation +
 outliner):
@@ -93,11 +97,15 @@ cell.** Reasons:
 
 Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
-at `$CC00`, game state at `$C000–$C621`, AI working memory (7.3 KB) in the
-RAM under the BASIC ROM (`$A000–$BC67`), and the program itself in
-`$0880–$9FFF` (code 35 712 B, data 1 684 B, BSS 490 B, 768 B soft stack, 130 B
-free). An earlier layout (bitmap at `$A000`, matrix at `$8400`) overlapped
-the colour matrix with code/rodata and was discarded.
+at `$CC00`, game state at `$C000–$C621`, AI working memory (6 056 B) in the
+RAM under the BASIC ROM (`$A000–$B7A7`), the relocated BAL8TRO music runtime
+at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`, and the program itself in
+`$0880–$9FFF` (code 36 163 B, data 1 652 B, BSS 520 B, 432 B soft stack,
+17 B padding). The PRG also carries a boot-only `mus_boot` image at
+`$CC00–$CFFF` (over the colour-matrix range), copied to `$0400` before
+`gfx_init()` clears the matrix, which is why the PRG is 51 201 B. An earlier
+layout (bitmap at `$A000`, matrix at `$8400`) overlapped the colour matrix
+with code/rodata and was discarded.
 
 ### 1.4 Controller / Xbox dongle compatibility
 
@@ -157,11 +165,21 @@ AI bitmasks (13-bit hand masks) cheap on a 1 MHz 6502.
   CPU turn over several steps (`cpu_tick`: draw → think → discard → wrap-up
   with 10–42 frame pauses) so the human can follow what happened and the
   machine never appears frozen.
-* Sound effects run on SID voice 3, music on voices 1–2 (`sound_frame` adds
-  envelopes/slides in software), a few hundred cycles per frame. Because the
-  raster IRQ drives it, the music tempo stays locked to 50 Hz even while a
-  full-screen menu redraw is in progress or the main loop is blocked in a
-  KERNAL disk save/load (which can take ~125 frames on an emulated 1541).
+* The soundtrack is the exact BAL8TRO track by Jammer: a relocated 25-register
+  SID snapshot player writes all 25 SID registers once per PAL frame (pulse
+  arpeggios/chords, chromatic lead, filter sweeps and noise percussion). Sound
+  effects use a separate short bank overlaid on SID voice 3 (zero-based
+  `voices[2]`, SID registers 14–20) after every music tick, with priority over
+  the snapshot. Because the raster IRQ drives both, the music tempo stays
+  locked to 50 Hz even while a full-screen menu redraw is in progress or the
+  main loop is busy writing settings/high scores to disk (~137 frames for
+  `ZOLIKY.CFG` on an emulated 1541). The IEC layer masks the raster IRQ around
+  pulse-sensitive bit-banging and polling, lets it run at the static
+  byte-ready boundary of sent bytes (`irq_window()`), and settings/high-score
+  writes enable `iec_fast_enabled` so line/ACK waits are interruptible, keeping
+  a ~19 656-cycle (50 Hz) cadence with no missed frames across the
+  `ZOLIKY.CFG` write. Game save/load transfers keep fast mode off for
+  byte-exact correctness and still use the same byte-boundary IRQ windows.
 
 ### 1.8 Development and testing workflow
 
@@ -190,8 +208,10 @@ src/
     assets.h, assets_data.c  generated font, frames, pips, patterns (tools/art)
     cards_render.h/.c    card backs, hand cards, mini meld cards, title cards, frames
     input.h/.c           keyboard matrix + joystick port 2, logical actions
-    sound.h/.c           SID SFX bank + D-minor music loop
-    storage.h/.c         ZOLIKY.CFG / ZOLIKY.SAV via KERNAL sequential files
+    sound.h/.c           SID SFX bank + exact BAL8TRO tick/reset/overlay layer
+    music_blob.h/.c      generated relocated BAL8TRO player/data regions
+    iec.h/.c             interrupt-friendly CBM IEC serial I/O for drive 8
+    storage.h/.c         ZOLIKY.CFG / ZOLIKY.SAV sequential files via IEC
     ui.h/.c              screen state machine, game HUD, overlays, CPU pacing
 tests/
   host/test_engine.c     unit + integration + random-simulation tests (41)
@@ -206,6 +226,8 @@ tests/
   vice/run_scenarios.sh  full scripted VICE suite + screenshot collection
 tools/
   art/                   Python font/asset generator and mock-up renderers
+  music/bal8tro_music.bin exact $B000-$BF50 BAL8TRO music image (by Jammer)
+  music/gen_music.py     relocates it into src/c64/music_blob.c/.h
   export_ai_cases.ts     exporter that produced the differential cases from zoliky-95
   export_rules_cases.ts  exporter for the differential rules/organisation fixture
   oscar64-src/           Oscar64 v1.32.273 source + built compiler
@@ -227,20 +249,23 @@ layer has no game-rule logic beyond presentation and input mapping.
 1. `enter_kernal_ram_mode()`: `SEI`, `$01 = $35` (RAM under both ROMs visible
    + I/O), install the NMI/RESET vectors `$FFFA–$FFFD` pointing at a single
    `RTI` byte.
-2. `gfx_init()`: VIC bank 3, `$D018 = $38`, `$D011 = $3B`, `$D016 = $08`,
+2. `music_boot_copy()`: copy the 1 024-byte `mus_boot` image from `$CC00` to
+   `$0400–$07FF`, before `gfx_init()` clears the colour matrix that shares
+   the `$CC00` range at load time.
+3. `gfx_init()`: VIC bank 3, `$D018 = $38`, `$D011 = $3B`, `$D016 = $08`,
    border/background black, clear bitmap and colour matrix, set sprite
    pointers, load the arrow sprite.
-3. `sound_irq_init()`: install the RAM IRQ vector `$FFFE/$FFFF`
+4. `sound_irq_init()`: install the RAM IRQ vector `$FFFE/$FFFF`
    (`music_irq_hw`) and the KERNAL-mode `$0314/$0315` vector
    (`music_irq_kernal`), disable CIA1 timer IRQs, enable the VIC raster IRQ
    at line 250 and `CLI`. `sound_frame()` now runs once per PAL frame in the
    IRQ; before `sound_init()` its state is zeroed so the tick is a no-op.
-4. Seed RNG from SID noise, raster and CIA timer B; `rng_seed()`.
-5. `storage_defaults()`; `storage_load_settings()` (KERNAL call, returns to
-   `$35`); apply sound flags.
-6. `sound_init()` (critical section), `input_init()`, `storage_probe_save()`.
-7. `ui_init()`: apply settings, start music, draw title.
-8. Main loop: `gfx_wait_frame(); input_poll(); ui_frame();`.
+5. Seed RNG from SID noise, raster and CIA timer B; `rng_seed()`.
+6. `storage_defaults()`; `storage_load_settings()` (IEC disk read in `$36`
+   mode, returns to `$35`); apply sound flags.
+7. `sound_init()` (critical section), `input_init()`, `storage_probe_save()`.
+8. `ui_init()`: apply settings, start music, draw title.
+9. Main loop: `gfx_wait_frame(); input_poll(); ui_frame();`.
 
 ### 3.2 UI state machine (`ui.c`)
 
@@ -336,36 +361,85 @@ Hall of Fame columns are aligned under `RANK SCORE LEVEL ROUNDS RESULT`.
 (80 glyphs, big pips, star, frame cells, title corner cells, felt pattern, back lattice) from
 the same Python font/tile definitions used to render the reference mock-ups.
 
-### 3.6 Sound (`sound.c`)
+### 3.6 Sound (`sound.c`, `music_blob.c`)
 
-SID 6581/8580 compatible register writes. Voice 3 plays a bank of short SFX
-(select, move, deal, draw, discard, meld, invalid, jolly, win, lose) with
-attack/decay/sustain/release envelopes and optional pitch slides advanced per
-frame; voices 1–2 play a quiet D-minor two-voice loop (triangle bass, pulse
-lead) stepped every few frames. SFX and music can be disabled independently
-in Settings; both persist in `ZOLIKY.CFG`. `music_stop()` silences the music
-voices on the round-over screen; `music_start()` restarts it on returning to
-the title/game.
+The music is the **actual BAL8TRO soundtrack by Jammer**, extracted verbatim
+from `bal8tro.prg $B000–$BF50` (3 921 B; `tools/music/bal8tro_music.bin`).
+`tools/music/gen_music.py` relocates the original 6502 player code, tables,
+song/pattern data and writable state unchanged (only absolute operands and
+internal pointers are patched) into three runtime regions:
 
-`music_irq_tick()` (compiled as an Oscar64 `__interrupt` function so its
-zero-page temporaries are preserved) calls `sound_frame()` from the 50 Hz
-VIC raster IRQ at line 250. Two small assembly wrappers enter it:
-`music_irq_hw` (RAM vector at `$FFFE`, used in `$35` mode; saves A/X/Y, clears
-`$D019` bit 0 and ends in `RTI`) and `music_irq_kernal` (`$0314` target while
-the KERNAL ROM is visible in `$36` mode; clears `$D019`, calls the tick and
-jumps to `$EA81` to restore the KERNAL-saved registers and `RTI`). CIA1
-timer IRQs are disabled so this is the only IRQ source. Public sound state
-mutators (`sfx_play`, `music_start`, `music_stop`, `sound_init`) wrap their
-updates in short `SEI`/`CLI` critical sections. This keeps the music tempo
-locked to 50 Hz while menus redraw or the main loop blocks in KERNAL disk
-I/O; `storage.c` leaves interrupts enabled across `kernal_leave()`.
+* `$0400–$07FF` – 109 B writable state + tables, sequences, order streams and
+  patterns 0–3,9; boot-copied from `mus_boot` at `$CC00–$CFFF` by
+  `music_boot_copy()` before `gfx_init()`;
+* `$BA00–$BFFF` (`mus_r1`) – relocated player code, constants, frequency table
+  and patterns 4–8,11 (the code keeps the original low byte `$00` so handler
+  low-byte table entries stay valid);
+* `$C622–$CBFF` (`mus_r2`) – patterns 10,12–45 plus the state-init pairs and
+  the 12 self-modified code reset operands used by `music_reset_player()`.
 
-### 3.7 Storage (`storage.c`)
+The player is a 25-register SID snapshot engine: its tick writes all 25 SID
+registers `$D400–$D418` from a state shadow, driving three voices with fast
+pulse arpeggios/chords, a chromatic rising lead, filtered sweeps and noise
+percussion. It ticks once per PAL frame (`music_tick()` saves/restores
+`$FE/$FF`, the only zero-page bytes the player uses, and A/X/Y because the
+tick can interrupt disk I/O). `sound_init()` resets SID and the player;
+`music_start()` resets the initial state/self-modified code and starts only if
+`snd_music_on`; `music_stop()` silences music voices, filter and volume
+(`resfilt=0`, `ffreq=0`, `fmodevol=0x0F`) while preserving an active SFX.
+MUSIC OFF/ON in Settings therefore yields clean silence and a clean restart;
+the track loops seamlessly (verified loop period 5 880 frames ≈ 117.31 s).
 
-KERNAL only: `@0:ZOLIKY.CFG,P,W/R` and `@0:ZOLIKY.SAV,P,W/R` on drive 8 via
-`krnio_open/read/write/close`, wrapped in `kernal_enter()` (`$01=$36`, `CLI`)
-and `kernal_leave()` (`$01=$35`; interrupts stay enabled so the raster sound
-IRQ keeps running through the transfer via the `$0314` KERNAL-mode handler).
+SFX are a ten-entry bank (select, move, deal, draw, discard, meld, invalid,
+jolly, win, lose) with attack/decay/sustain/release envelopes and optional
+pitch slides. Because BAL8TRO uses all three SID voices, `sound_frame()` ticks
+the music snapshot first and then overlays any active SFX on SID voice 3
+(zero-based `sid.voices[2]`, registers 14–20), restoring its PWM, ADSR and
+gate/frequency every frame. Music snapshot writes cannot clobber an active
+SFX or leave the voice stuck; when the SFX ends its release is left on the
+voice and the next music snapshot resumes voice 3. SFX and music can be
+disabled independently in Settings; both persist in `ZOLIKY.CFG`.
+
+`music_irq_tick()` (compiled as an Oscar64 `__interrupt` function) calls
+`sound_frame()` from the 50 Hz VIC raster IRQ at line 250. Two small assembly
+wrappers enter it: `music_irq_hw` (RAM vector at `$FFFE`, used in `$35` mode;
+saves A/X/Y, clears `$D019` bit 0 and ends in `RTI`) and `music_irq_kernal`
+(`$0314` target while the KERNAL ROM is visible in `$36` mode; clears
+`$D019`, calls the tick and jumps to `$EA81` to restore the KERNAL-saved
+registers and `RTI`). CIA1 timer IRQs are disabled so this is the only IRQ
+source. Public sound state mutators (`sfx_play`, `music_start`, `music_stop`,
+`sound_init`) wrap their updates in short `SEI`/`CLI` critical sections. This
+keeps the music tempo locked to 50 Hz while menus redraw, the AI runs, or
+disk I/O is in progress.
+
+### 3.7 Storage (`storage.c`, `iec.c`)
+
+`storage.c` uses standard CBM DOS sequential files `@0:ZOLIKY.CFG,P,W/R` and
+`@0:ZOLIKY.SAV,P,W/R` on device 8 via the custom interrupt-aware IEC layer in
+`src/c64/iec.c`. `kernal_enter()` (`$01=$36`, `CLI`) and
+`kernal_leave()` (`$01=$35`) still select the KERNAL-mapped bank for I/O, so
+the KERNAL ROM IRQ entry jumps through `$0314` to `music_irq_kernal` and the
+50 Hz music tick keeps running in `$36` mode. The transfers themselves go
+through `src/c64/iec.c`, an IEC bit-bang layer derived from the Oscar64
+iecbus protocol: it drives CIA2 port A bits 3–5 (ATN/CLK/DATA outputs) and
+reads bits 6–7, preserving VIC bank bits 0–1, and implements
+LISTEN/TALK/OPEN/CLOSE, the pending-byte/EOI handshake and status bits with
+the standard CBM DOS command sequences.
+
+Why not the stock KERNAL `krnio_*` file calls? KERNAL IEC routines hold
+`SEI` across their long waits for the drive (a `ZOLIKY.CFG` write takes
+~2.7 M cycles ≈ 137 frames on an emulated 1541, with most of that spent in
+masked drive wait loops), freezing the raster music IRQ. `iec.c` instead
+masks interrupts around the pulse-sensitive bit-bang, ACK checks and data-line
+polling, and yields a pending raster IRQ at the static byte-ready point of a
+sent byte (`irq_window()`). `storage_save_settings` sets `iec_fast_enabled`
+for settings/high-score writes so line polling and ACK waits are interruptible,
+keeping the 50 Hz music tick continuous during the `ZOLIKY.CFG` write; game
+save/load transfers keep those waits masked so bytes cannot be lost, while
+still ticking music at byte-ready windows. The protocol remains compatible with
+any device 8 (1541, SD2IEC, Ultimate virtual drives, VICE) and writes the same
+files; the stock KERNAL is still used for the initial PRG/D64 LOAD at boot.
+
 Both files begin with a magic/version header; the save adds length and a
 rotating 16-bit checksum over the `GameState` bytes. Loads of the save are
 staged in the AI scratch area and copied into `game` only after validation.
@@ -388,8 +462,11 @@ rebuilding it), so high scores and settings survive emulator restarts.
   each remaining card by meld potential, static value and opponent
   observation; `find_joker_swaps()` finds swap opportunities on table sets.
 * Difficulty tuning (easy/normal/hard) as listed in [RULES.md](RULES.md).
-* All AI working arrays (`ai_ram`, 7 272 bytes) live in the `bss_ai` region
-  (`$A000–$BC67`); the rest of the code never touches that memory.
+* All AI working arrays (`ai_ram`, 6 056 bytes, 480 candidate entries; max
+  observed 387) live in the `bss_ai` region (`$A000–$B7A7`); the rest of the code never touches that memory during
+  normal play. The old 1 024 B `ai_seen` bitmap was removed to make room for
+  the relocated `mus_r1` music region at `$BA00–$BFFF`; the exact DP results
+  and search behaviour are unchanged.
 
 ## 4. Deliberate limitations and possible extensions
 
@@ -399,7 +476,12 @@ rebuilding it), so high scores and settings survive emulator restarts.
   for every constant to change for house rules).
 * No animations beyond card lift/highlight, meld flash and the sprite arrow;
   no bitmap double buffer.
-* SQL-like driver or floppy fast-loader: disk I/O uses stock KERNAL calls, so
-  it works with any device 8 (1541, SD2IEC, Ultimate virtual drives, VICE).
+* No floppy fast-loader: runtime disk I/O uses the standard CBM IEC bit-bang
+  protocol in `iec.c` (slower or comparable to stock KERNAL; keeps the 50 Hz
+  music IRQ alive at byte-ready boundaries and continuously through
+  `ZOLIKY.CFG` writes, while long game save/load transfers stay masked for
+  byte-exact reliability). It works with any device 8 (1541, SD2IEC, Ultimate
+  virtual drives, VICE); the stock KERNAL is only used for the initial
+  PRG/D64 LOAD at boot.
 * Ultimate hardware features (REU, turbo, stereo SID) are intentionally not
   used so the same PRG runs on an unmodified C64.

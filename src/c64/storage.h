@@ -1,5 +1,5 @@
 /*
- * storage.h - settings, high scores and saved games on disk (KERNAL sequential files)
+ * storage.h - settings, high scores and saved games on disk (device 8 sequential files)
  */
 #ifndef ZOLIKY_STORAGE_H
 #define ZOLIKY_STORAGE_H

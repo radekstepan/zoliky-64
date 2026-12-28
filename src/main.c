@@ -2,12 +2,12 @@
  * Zoliky/64 - Czech Rummy ("Zoliky") for the Commodore 64 / C64 Ultimate
  *
  * Native 6502 build with Oscar64: VIC-II hires bitmap UI, SID sound,
- * keyboard + joystick port 2 input and KERNAL disk storage.
+ * keyboard + joystick port 2 input and custom CBM IEC disk storage.
  * Game mechanics follow the sibling "zoliky-95" rules engine (see src/game/).
  *
  * Memory map (see docs/MEMORY.md):
  *   $0801-$087F  BASIC stub + Oscar64 startup
- *   $0880-$9FFF  program: code, data, BSS, heap, soft stack
+ *   $0880-$9FFF  program: code, data, BSS, heap, soft stack ($9E50-$9FFF)
  *   $A000-$BFFF  AI working memory (bss_ai) - RAM under BASIC ROM, visible in
  *                gameplay ($01=$35) and during KERNAL I/O ($01=$36)
  *   $C000-$CBFF  game state + UI/engine scratch (bss_high)
@@ -33,15 +33,22 @@
 #include "c64/storage.h"
 #include "c64/ui.h"
 
-/* no heap: all data is static; the soft stack is small (KERNAL calls are shallow) */
+/* no heap: all data is static; the soft stack is small (static call analysis) */
 #pragma heapsize(0)
-#pragma stacksize(768)
+#pragma stacksize(432)
 
-#pragma region( main, 0x0880, 0xa000, , , {code, data, bss, stack} )
+#pragma region( main, 0x0880, 0xA000, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
 #pragma region( bss_high, 0xC000, 0xCC00, , , {bss_high} )
 #pragma section( bss_ai, 0, , , bss )
 #pragma region( bss_ai, 0xA000, 0xC000, , , {bss_ai} )
+/* relocated BAL8TRO music blob (see tools/music/gen_music.py) */
+#pragma section( mus_boot, 0 )
+#pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )
+#pragma section( mus_r1, 0 )
+#pragma region( mus_r1, 0xBA00, 0xC000, , , {mus_r1} )
+#pragma section( mus_r2, 0 )
+#pragma region( mus_r2, 0xC622, 0xCC00, , , {mus_r2} )
 
 extern uint16_t rng_mix(uint16_t a, uint16_t b);
 
@@ -68,6 +75,7 @@ int main(void)
     uint16_t seed;
 
     enter_kernal_ram_mode();     /* $01 = $35 so the bitmap under KERNAL is writable */
+    music_boot_copy();           /* copy music image from $CC00 to $0400 before gfx_init clears it */
     gfx_init();                  /* VIC bank 3: bitmap $E000, colour matrix $CC00 */
     sound_irq_init();            /* raster IRQ drives sound_frame every frame */
 

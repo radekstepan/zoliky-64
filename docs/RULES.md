@@ -150,7 +150,7 @@ Stored in `ZOLIKY.CFG` (33 bytes) and editable on the **SETTINGS** screen
 |---|---|---|
 | `difficulty` | Easy / Normal / Hard | CPU difficulty (also selectable on the title screen `DIFF` row) |
 | `sfx_on` | 0 / 1 | SID sound effects |
-| `music_on` | 0 / 1 | SID background music loop |
+| `music_on` | 0 / 1 | SID background soundtrack (BAL8TRO by Jammer) |
 | `table_color` | 0 = green, 1 = blue | Felt colour on the table screen |
 | `hof` | 5 entries | High scores (score, rounds, difficulty, won), shown aligned under `RANK SCORE LEVEL ROUNDS RESULT` |
 

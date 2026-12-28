@@ -29,9 +29,11 @@ Ultimate-specific hardware or APIs.
   dither, hardware sprite arrow over
   the focused card, separate title, help, pause, settings, Hall of Fame,
   input-test and round-over screens.
-* **SID sound**: ten sound effects on voice 3 and an optional quiet two-voice
-  D-minor music loop on voices 1–2; SFX and music can be switched off
-  independently.
+* **SID sound**: the exact BAL8TRO soundtrack by Jammer ported intact as a
+  25-register, three-voice SID snapshot player (fast pulse arpeggios/chords,
+  chromatic lead, filter sweeps and noise percussion, seamless loop) plus ten
+  sound effects overlaid on voice 3 with priority; SFX and music can be
+  switched off independently and MUSIC OFF/ON silences/restarts cleanly.
 * **Persistence on drive 8**: `ZOLIKY.CFG` (difficulty, sound/music, table
   colour, high scores) and `ZOLIKY.SAV` (full game state with header +
   checksum, loadable via `CONTINUE` / `LOAD GAME`).
@@ -127,7 +129,7 @@ Makefile uses it automatically when present, otherwise it falls back to
 make            # build build/zoliky64.prg  (Oscar64 -tm=c64 -Os -Oo)
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
 make test       # 41 host tests + differential rules (1,500) and AI (401) tests
-make vice-test  # scripted VICE integration tests (x64sc + c1541, ~6 min)
+make vice-test  # 27 scripted VICE integration checks (x64sc + c1541, ~7 min)
 make shots      # generate build/shots/*.png screenshots
 # vice-test/shots launch VICE in the background (background-only app on macOS,
 # xvfb-run on Linux) and never take focus from the desktop
@@ -136,10 +138,14 @@ make clean
 ```
 
 Build notes: `-Os -Oo` is required to fit the 64 KB memory map; `-O2` is too
-large and `-O2 -Oo` hits a compiler assertion in v1.32.273. `tools/art/`
-contains the Python font/asset generators and mock-up renderers used to
-design the screens and cards; `tools/gen_assets.py` output is byte-identical
-to the committed `src/c64/assets_data.c`.
+large and `-O2 -Oo` hits a compiler assertion in v1.32.273. The PRG is
+51,201 B (`$0801–$CFFF`) because it also carries the 1 KB boot music image at
+`$CC00–$CFFF`, copied to `$0400` before the colour matrix is cleared.
+`tools/art/` contains the Python font/asset generators and mock-up renderers
+used to design the screens and cards; `tools/gen_assets.py` output is
+byte-identical to the committed `src/c64/assets_data.c`. `tools/music/`
+contains the verbatim `$B000–$BF50` BAL8TRO image (music by Jammer) and
+`gen_music.py` that relocates it into `src/c64/music_blob.c/.h`.
 
 ## Changesets
 
@@ -165,13 +171,16 @@ src/c64/                C64 platform layer
   cards_render.[ch]     procedural card faces, backs, mini cards, frames
   assets.h assets_data.c generated font/pips/frames/patterns
   input.[ch]            keyboard matrix + joystick port 2, logical actions
-  sound.[ch]            SID sound effects + music loop
-  storage.[ch]          ZOLIKY.CFG / ZOLIKY.SAV via KERNAL
+  sound.[ch]            SID sound effects + exact BAL8TRO music tick/reset/overlay
+  music_blob.[ch]       generated relocated BAL8TRO player/data regions
+  iec.[ch]              interrupt-friendly CBM IEC serial I/O for drive 8
+  storage.[ch]          ZOLIKY.CFG / ZOLIKY.SAV via standard CBM DOS files
   ui.[ch]               all screens, HUD, overlays, CPU pacing
   random.[ch]           platform RNG
 tests/host/             test_engine.c, diff_rules.c, diff_ai.c, data/*.txt
 tests/vice/             scripted VICE test binary and runner scripts
 tools/art/              Python font/asset generator + mock-ups
+tools/music/            BAL8TRO extract (by Jammer) + relocation generator
 tools/export_ai_cases.ts     zoliky-95 → C AI differential fixture exporter
 tools/export_rules_cases.ts  zoliky-95 → C rules/meld fixture exporter
 tools/oscar64-src/      bundled Oscar64 v1.32.273

@@ -1,8 +1,8 @@
 #include "storage.h"
-#include <c64/kernalio.h>
+#include "iec.h"
 #include <string.h>
+#include <c64/vic.h>
 
-#define STOR_DEV 8
 #define CFG_MAGIC0 'Z'
 #define CFG_MAGIC1 '6'
 #define CFG_VERSION 1
@@ -32,10 +32,13 @@ static bool stor_write(const char *name, const void *data, uint16_t len)
 {
     int w;
     kernal_enter();
-    krnio_setnam(name);
-    if (!krnio_open(2, STOR_DEV, 2)) { kernal_leave(); return false; }
-    w = krnio_write(2, (const char *)data, (int)len);
-    krnio_close(2);
+    /* align the timing-sensitive settings write to a fixed raster phase */
+    while (vic.raster != 0) ;
+    iec_fast_enabled = true;
+    if (!iec_disk_open(name)) { iec_fast_enabled = false; kernal_leave(); return false; }
+    w = iec_disk_write(data, len);
+    iec_disk_close();
+    iec_fast_enabled = false;
     kernal_leave();
     return w == (int)len;
 }
@@ -44,17 +47,15 @@ static int stor_read(const char *name, void *data, uint16_t len)
 {
     int r;
     kernal_enter();
-    krnio_setnam(name);
-    if (!krnio_open(2, STOR_DEV, 2)) { kernal_leave(); return -1; }
-    r = krnio_read(2, (char *)data, (int)len);
-    krnio_close(2);
+    if (!iec_disk_open(name)) { kernal_leave(); return -1; }
+    r = iec_disk_read(data, len);
+    iec_disk_close();
     kernal_leave();
     return r;
 }
 
 void storage_defaults(void)
 {
-    uint8_t i;
     memset(&cfg, 0, sizeof(cfg));
     cfg.magic0 = CFG_MAGIC0;
     cfg.magic1 = CFG_MAGIC1;
@@ -62,14 +63,6 @@ void storage_defaults(void)
     cfg.difficulty = 1;         /* NORMAL */
     cfg.sfx_on = 1;
     cfg.music_on = 1;
-    cfg.table_color = 0;
-    cfg.hofCount = 0;
-    for (i = 0; i < HOF_MAX; i++) {
-        cfg.hof[i].score = 0;
-        cfg.hof[i].rounds = 0;
-        cfg.hof[i].difficulty = 0;
-        cfg.hof[i].won = 0;
-    }
     save_exists = false;
 }
 
@@ -77,6 +70,7 @@ bool storage_load_settings(void)
 {
     Settings tmp;
     int r;
+    iec_init();
     storage_defaults();
     r = stor_read(cfg_r_name, &tmp, (uint16_t)sizeof(tmp));
     if (r != (int)sizeof(tmp)) return false;
@@ -127,10 +121,10 @@ typedef struct {
 
 /* All game data (cfg, game state) lives in $C000-$CBFF and the code/stack in
  * $0880-$9FFF, so everything stays visible while the KERNAL is mapped in
- * ($01=$36, BASIC off): the KERNAL routines read and write our buffers directly.
- * The save is first loaded into the AI scratch area (RAM under BASIC, also
- * visible in $01=$36) and only copied to the caller's buffer once the header
- * and checksum have been verified. */
+ * ($01=$36, BASIC off): the custom IEC routines read and write our buffers
+ * directly. The save is first loaded into the AI scratch area (RAM under
+ * BASIC, also visible in $01=$36) and only copied to the caller's buffer once
+ * the header and checksum have been verified. */
 extern void *ai_scratch(void);
 
 bool storage_save_game(const void *state, uint16_t len)
@@ -144,14 +138,13 @@ bool storage_save_game(const void *state, uint16_t len)
     h.sum = checksum((const uint8_t *)state, len);
 
     kernal_enter();
-    krnio_setnam(sav_w_name);
-    if (!krnio_open(2, STOR_DEV, 2)) { kernal_leave(); return false; }
-    ok = krnio_write(2, (const char *)&h, (int)sizeof(h)) == (int)sizeof(h);
+    if (!iec_disk_open(sav_w_name)) { kernal_leave(); return false; }
+    ok = iec_disk_write(&h, (uint16_t)sizeof(h)) == (int)sizeof(h);
     if (ok) {
-        w = krnio_write(2, (const char *)state, (int)len);
+        w = iec_disk_write(state, len);
         ok = (w == (int)len);
     }
-    krnio_close(2);
+    iec_disk_close();
     kernal_leave();
 
     if (ok) save_exists = true;
@@ -166,16 +159,15 @@ bool storage_load_game(void *state, uint16_t len)
     bool ok;
 
     kernal_enter();
-    krnio_setnam(sav_r_name);
-    if (!krnio_open(2, STOR_DEV, 2)) { kernal_leave(); return false; }
-    r = krnio_read(2, (char *)&h, (int)sizeof(h));
+    if (!iec_disk_open(sav_r_name)) { kernal_leave(); return false; }
+    r = iec_disk_read(&h, (uint16_t)sizeof(h));
     if (r != (int)sizeof(h) || h.m0 != 'Z' || h.m1 != 'S' || h.ver != 1 || h.len != len) {
-        krnio_close(2);
+        iec_disk_close();
         kernal_leave();
         return false;
     }
-    r = krnio_read(2, (char *)tmp, (int)len);
-    krnio_close(2);
+    r = iec_disk_read(tmp, len);
+    iec_disk_close();
     ok = (r == (int)len) && checksum(tmp, len) == h.sum;
     if (ok) {
         uint16_t i;

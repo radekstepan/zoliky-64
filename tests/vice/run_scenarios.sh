@@ -142,5 +142,14 @@ mkd64 "$VICE/save.d64"
 shot 08_saved_game 4 600 "$VICE/save.d64" "" 120000000
 if d64_has "$VICE/save.d64" "zoliky.sav"; then pass "save/load: ZOLIKY.SAV on disk"; else fail "save/load: ZOLIKY.SAV missing"; fi
 
+# 6. MUSIC OFF -> ON via settings (two config writes while the IRQ ticks,
+#    music restarts from the beginning and the overlay returns to the title)
+mkd64 "$VICE/music.d64"
+shot 18_music_toggle 19 270 "$VICE/music.d64" "" 65000000
+if d64_has "$VICE/music.d64" "zoliky.cfg"; then pass "music toggle: ZOLIKY.CFG on disk"; else fail "music toggle: ZOLIKY.CFG missing"; fi
+"$C1541" "$VICE/music.d64" -read zoliky.cfg "$VICE/music.cfg" >/dev/null 2>&1
+hex=$(od -An -tx1 -N7 "$VICE/music.cfg" 2>/dev/null | tr -d ' \n')
+if [ "$hex" = "5a360101010100" ]; then pass "music toggle: cfg bytes $hex"; else fail "music toggle: cfg bytes '$hex' (expected 5a360101010100)"; fi
+
 echo "== $PASSES passed, $FAILS failed"
 [ "$FAILS" -eq 0 ]

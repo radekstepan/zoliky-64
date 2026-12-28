@@ -10,6 +10,9 @@
 # All arguments are passed to x64sc unchanged. Set X64SC=/path/to/x64sc to
 # override the emulator binary.
 set -u
+# Deterministic power-on start phase/RAM init (real hardware boot timing is
+# repeatable); caller arguments follow and can override these defaults.
+set -- +autostart-delay-random -raminitrandomchance 0 "$@"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 X64SC_REAL=${X64SC:-x64sc}
 

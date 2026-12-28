@@ -7,9 +7,10 @@ IN_CANCEL`. Screens only test these actions, never raw keys or joystick bits,
 so the keyboard and a DB9 stick are interchangeable.
 
 Input is polled once per frame (PAL 50 Hz) in `main()`:
-`gfx_wait_frame(); input_poll(); sound_frame(); ui_frame();`. Interrupts are
-masked while playing and the KERNAL ROM is banked out, so scanning the CIA
-matrix directly has no side effects.
+`gfx_wait_frame(); input_poll(); ui_frame();` (plus the scripted test hook in
+the test build). Sound/music runs independently from the VIC raster IRQ, and
+the KERNAL ROM is banked out during gameplay, so scanning the CIA matrix
+directly has no side effects.
 
 ## Keyboard (always available, complete fallback)
 
