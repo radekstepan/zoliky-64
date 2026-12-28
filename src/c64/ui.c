@@ -2120,7 +2120,7 @@ static void diag_draw_dynamic(void)
     diag_indicator(13, 6, "FIRE", fr);
 
     s_reset();
-    s_app("RAW PORT A $DC00: ");
+    s_app("RAW JOY $DC00/01: ");
     s_apphex((uint8_t)(0xE0 | (j >> 4)));
     s_apphex(j);
     s_app("  SENSE: ");

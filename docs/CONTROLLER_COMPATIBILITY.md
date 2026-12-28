@@ -67,9 +67,10 @@ does not pretend to support a dongle plugged directly into the C64 Ultimate.
 ## What the C64 actually exposes to the game
 
 The DB9 joystick port is not a serial protocol; each direction and fire is one
-switch to ground, read as active-low bits of CIA 1 port A/B (`$DC00` / `$DC01`):
+switch to ground. Control port 2 is wired to CIA 1 port A (`$DC00` bits 0–4,
+active-low); control port 1 is wired to port B (`$DC01` bits 0–4):
 
-| Bit (port 2, `$DC00`) | 0 means |
+| Bit (port 2 = `$DC00`, port 1 = `$DC01`) | 0 means |
 |---|---|
 | 0 | Up |
 | 1 | Down |
@@ -77,9 +78,14 @@ switch to ground, read as active-low bits of CIA 1 port A/B (`$DC00` / `$DC01`):
 | 3 | Right |
 | 4 | Fire |
 
-The game reads these five bits every frame (`src/c64/input.c`), ORs them with
-the keyboard matrix scan, and applies edge detection / repeat so that holding a
-direction repeats after a short delay and fire/hotkeys trigger once per press.
+The game reads control port 2 from `$DC00` every frame (`src/c64/input.c`):
+it releases the keyboard columns and switches PA0–PA4 to inputs (`DDRA=$E0`)
+before sampling, rather than relying on output pins being overdriven. Low
+`$DC01` row bits sampled while columns are released (port 1 lines or keys
+coupled through an active port-2 column) are masked out of the keyboard matrix
+scan so a stick cannot ghost hotkeys. The decoded actions pass through edge
+detection / repeat so holding a direction repeats after a short delay and
+fire/hotkeys trigger once per press.
 A DB9 adapter cannot expose more than these five digital lines (plus the two
 analog paddle lines, which this game does not use), so triggers, bumpers,
 Start/Back etc. are necessarily keyboard functions on a real C64.
@@ -93,9 +99,14 @@ Start/Back etc. are necessarily keyboard functions on a real C64.
 * **Keyboard scanning** is exercised by the scripted VICE tests through
   logical input injection; the matrix table itself follows the standard C64
   key matrix (verified against VICE).
-* **Joystick port 2 + debounce/repeat** were verified in VICE with the
-  scripted test harness and the diagnostic screen; a physical DB9 stick,
-  MouSTer or real C64 Ultimate hardware was not available in this
+* **Joystick port 2 line levels** are driven in VICE through the joyport I/O
+  simulation (`-controlport2device 37` and monitor `jpdb 1` commands): scenario
+  `20_joystick_port2` steps the real CIA1 PRA lines through every direction,
+  fire, all pressed and release, checks the decoded actions, edge events and
+  masked keyboard columns, and uses a conditional load tracepoint
+  (`@io:$dc02 == $e0`) to prove the read uses input mode. Debounce/repeat and
+  the diagnostic screen are also exercised by the scripted suite; a physical
+  DB9 stick, MouSTer or real C64 Ultimate hardware was not available in this
   environment, so real-hardware verification of the adapter remains the one
   open test item.
 * **C64 Ultimate compatibility** is by construction: no Ultimate registers,

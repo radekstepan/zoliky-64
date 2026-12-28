@@ -110,8 +110,8 @@ at `$C622`), the AI/UI/sound/input working region (6 044 B, including the
 5 720 B `ai_ram`) in the RAM under the BASIC ROM (`$A250–$B9EC`, then 15 B
 of packed table at `$B9EC–$B9FB` and 5 B free before `mus_r1` at `$BA00`),
 the relocated BAL8TRO music runtime at `$0400–$07FF`, `$BA00–$BFFF` and
-`$C622–$CBFF`, and the program itself in `$0880–$A24F` (code 36 650 B,
-data 1 776 B, BSS 3 B, 704 B soft stack, 243 B free before the stack). The PRG also carries a
+`$C622–$CBFF`, and the program itself in `$0880–$A24F` (code 36 655 B,
+data 1 776 B, BSS 3 B, 704 B soft stack, 238 B free before the stack). The PRG also carries a
 boot-only `mus_boot` image at `$CC00–$CFFF` (over the colour-matrix range),
 copied to `$0400` before `gfx_init()` clears the matrix, which is why the PRG
 is 51 201 B. An earlier layout (bitmap at `$A000`, matrix at `$8400`)
@@ -133,12 +133,17 @@ keyboard matrix only.
 
 `src/c64/input.c` polls both sources once per frame and exposes logical
 actions (`IN_UP … IN_CANCEL`) through `input_event()` (edge-triggered
-events) and `input_held[]`. Directions auto-repeat after an initial delay;
-fire and hotkeys never repeat. All screens (title, game, pause, help,
-settings, Hall of Fame, input test, round over) consume only these logical
-actions, so keyboard, joystick, a MouSTer bridge and the scripted VICE test
-injector are interchangeable. `input_flush()` clears pending events on every
-screen transition.
+events) and `input_held[]`. `raw_scan()` samples joystick port 2 on CIA 1
+port A (`$DC00` bits 0–4) with PA0–PA4 switched to inputs (`DDRA=$E0`) and
+the keyboard columns released (`PRA=$FF`), masks low `$DC01` row bits active
+while columns are released out of `input_key_cols[]` so a joystick cannot
+ghost keyboard hotkeys, then restores `DDRA=$FF` for the 8×8 keyboard scan
+and leaves the shared lines released/input between polls. Directions
+auto-repeat after an initial delay; fire and hotkeys never repeat. All
+screens (title, game, pause, help, settings, Hall of Fame, input test, round
+over) consume only these logical actions, so keyboard, joystick, a MouSTer
+bridge and the scripted VICE test injector are interchangeable.
+`input_flush()` clears pending events on every screen transition.
 
 ### 1.6 Game-state representation
 
@@ -234,7 +239,7 @@ src/
     storage.h/.c         ZOLIKY.CFG / ZOLIKY.SAV sequential files via IEC
     ui.h/.c              screen state machine, game HUD, overlays, CPU pacing
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests (44)
+  host/test_engine.c     unit + integration + random-simulation tests (46)
   host/test_ui_text.c    ASan/UBSan bounded UI string + card name tests (4)
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         differential AI test vs exported zoliky-95 results

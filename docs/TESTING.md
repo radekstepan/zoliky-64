@@ -9,7 +9,7 @@ binary:
 | UI string tests (ASan/UBSan) | `make test` (runs `build/ui_text_tests`) | bounded 48-byte `TextBuf` truncation, `card_name()` for all 108 cards × 256 joker rep bytes and capacities 1–8, all six card-name caller shapes, max-length diagnostic strings |
 | Differential rules test | `make test` (runs `build/diff_rules tests/host/data/rules_cases.txt`) | C meld validation and organisation match the original zoliky-95 TypeScript engine on 1,500 exported melds |
 | Differential AI test | `make test` (runs `build/diff_ai tests/host/data/ai_cases.txt`) | C AI decisions match the original zoliky-95 TypeScript AI on 401 exported positions |
-| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O and a MUSIC OFF/ON round-trip |
+| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O, a MUSIC OFF/ON round-trip and real port-2 joystick line levels through VICE joyport I/O simulation |
 
 `make shots` runs the same VICE scenarios and keeps named 640×400 screenshots
 in `build/shots/`.
@@ -200,14 +200,14 @@ before the tests above were added:
   the production build; both place `main` in `$0880–$A250`, `bss_ai` ending
   at `$B9EC`, `ro_gap_low` at `$B9EC–$B9FB` leaving 5 B before `mus_r1` at
   `$BA00`, and `ro_gap_mid` at `$C604–$C621` leaving 1 B before `mus_r2` at
-  `$C622`). Production code is 36 650 B, data 1 776 B and BSS 3 B with 243 B
+  `$C622`). Production code is 36 655 B, data 1 776 B and BSS 3 B with 238 B
   free before the stack; the production build uses a 704 B soft stack (339 B
   STACK section `$9F90–$A0E3` with 337 B usable below the initial SP, 361 B
   compiler static frames `$A0E3–$A24C` and 4 B `sstack`); worst-case recursive
   `dp_solve` uses 314 B dynamic (14 frames × 22 B + 6 B `main`), leaving 23 B
   spare. Scripted builds use the same 704 B soft stack (`$9F90–$A24F`) and
   compact test-only hook/script tables; the largest hook/script build
-  (`19_cpu_ai_hard`) totals 36 876 B code, 1 788 B data and 3 B BSS with 5 B
+  (`19_cpu_ai_hard`) totals 36 879 B code, 1 788 B data and 3 B BSS with 2 B
   free before the stack (its STACK section is 337 B with 335 B usable).
   The VICE wrapper
   (`tests/vice/x64sc_bg.sh`) disables VICE's random autostart delay and RAM
@@ -217,12 +217,21 @@ before the tests above were added:
   `input_inject()` (a test hook in `input.c`) and can freeze the main loop
   after a chosen frame (`-DSCRIPT_FREEZE=n`) so a screenshot taken when VICE
   exits is frame-exact regardless of host speed.
+* `20_joystick_port2` (step 21) uses VICE's joyport I/O simulation instead of
+  logical injection: `-controlport2device 37` exposes the real active-low
+  port-2 lines on CIA1 PRA (`$DC00`), monitor `jpdb 1` sets them, watchpoints
+  on `$CFF0–$CFF5` step through up/down/left/right/fire/all/release, and the
+  test program checks `input_joy_raw`, decoded actions, edge events and masked
+  keyboard columns (`input_key_cols` all `$FF`). A conditional load tracepoint
+  `trace load c:$dc00 if @io:$dc02 == $e0` must hit all 7 reads, proving the
+  sample happens with PA0–PA4 switched to input; failure blanks the screen or
+  leaves fewer than 7 monitor hits.
 * `tests/vice/build_script.sh <prg> <step> [freeze] [seed]` builds a scenario
   and caches it next to the output: `<prg>.key` stores a hash of the game
   sources/headers, `script_main.c`, step/freeze/seed and `SCRIPT_DEFS`, so
   unchanged re-runs skip the compiler entirely. A failed compile removes the
   output and key so stale bytes are never run in VICE. A cold single-scenario
-  run takes ~21 s (~17.5 s compiler + VICE); cached re-runs skip all 18
+  run takes ~21 s (~17.5 s compiler + VICE); cached re-runs skip all 19
   scripted compiles, and the warm full suite drops from ~7 min to ~130 s.
   `tests/vice/run_shot.sh <prg> <cycles> <out.png>` runs one screenshot.
 * `tests/vice/run_scenarios.sh test [name...]` (also `make vice-test`, with
@@ -281,10 +290,16 @@ same run up to three times, and the D64 boot test rebuilds
 | `08_saved_game` | step 4, freeze 600, own D64 | play, SAVE GAME, quit to title, CONTINUE: `ZOLIKY.SAV` exists on the D64 and the reloaded game screen is shown |
 | `18_music_toggle` | step 19, freeze 270, own D64 | Settings MUSIC OFF → wait → ON (two `ZOLIKY.CFG` disk writes), then BACK to the title; `ZOLIKY.CFG` exists with first 7 bytes `5a 36 01 01 01 01 00` (music back on) |
 | `19_cpu_ai_hard` | step 20, freeze 620 (`-DVICE_HOOKS`) | round-3 hard CPU turn with a 13-card hand: the real AI loop must find the 9-10-J-Q-K♣ pure run, meld it, discard and return to the human at round 4 with 7 CPU cards (`hasOpenedCpu`, `meldCount == 1`); failure blanks the screen. Regression for the recursive `dp_solve` overflowing the soft stack into `bss`/game state (the `JAM at $8CC0` freeze) |
+| `20_joystick_port2` | step 21, 25 M cycles, VICE joyport I/O simulation (`-controlport2device 37`) | actual port-2 lines are stepped through `$1E/$1D/$1B/$17/$0F/$00/$1F` (up, down, left, right, fire, all, release); the test program requires exact raw PRA values, correct held/edge actions, no hotkey ghosts and all 8 masked keyboard columns `$FF`; the monitor log must contain 7 conditional `@io:$dc02 == $e0` `$DC00` reads |
 
-Latest full run: **28 checks, 0 failures** (0.1.23; the dump/screenshot
+Latest full run: **29 checks, 0 failures** (0.1.24; the dump/screenshot
 outputs are in `build/vice/` and `make shots` copies the curated screenshots
-to `build/shots/`). 0.1.23 moved full save validation into the shared engine
+to `build/shots/`). 0.1.24 fixed `raw_scan()` to read joystick port 2 from
+CIA1 PRA (`$DC00`) with PA0–PA4 in input mode (`DDRA=$E0`), masked active
+`$DC01` row lines out of the keyboard columns to prevent ghost hotkeys, added
+the `20_joystick_port2` real-line-level VICE scenario (29/29 checks) and
+updated the diagnostic label; `make test` ran 46 engine tests + 4 UI text
+tests + the 1,500-case rules and 401-case AI differentials. 0.1.23 moved full save validation into the shared engine
 (`game_state_valid`/`game_state_restore`), made `storage_load_game()` stage,
 validate and copy transactionally, added the 46th-engine-test save corpus,
 packed small read-only tables into the `ro_gap_low`/`ro_gap_mid` gaps and
@@ -374,8 +389,9 @@ menu, save, quit, continue and load paths.
 
 * Real Commodore 64 Ultimate hardware, a physical DB9 joystick/MouSTer and
   real-Xbox-dongle testing were not possible in this environment; the input
-  path is verified in VICE and through the input diagnostic screen, and the
-  controller findings are documented in
+  path is verified in VICE through the joyport I/O simulation scenario
+  `20_joystick_port2` and the input diagnostic screen, and the controller
+  findings are documented in
   [CONTROLLER_COMPATIBILITY.md](CONTROLLER_COMPATIBILITY.md).
 * Audio quality is not judged by listening or spectral/audio-file analysis;
   verification is register-level: the BAL8TRO SID write stream is compared

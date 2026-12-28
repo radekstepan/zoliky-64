@@ -338,6 +338,44 @@ int main(void)
     input_init();
     storage_probe_save();
     ui_init();
+#if SCRIPT_STEP == 21
+    /* real port-2 joystick lines are injected by the VICE I/O simulation
+     * (jpdb) before main and changed by watchpoints on CFF0-CFF5; verify
+     * active-low CIA1 PRA input-mode sampling, action decode, edge events
+     * and keyboard ghost masking for each direction, fire, all, release */
+    {
+        static const uint8_t vals[6] = { 0x1E, 0x1D, 0x1B, 0x17, 0x0F, 0x00 };
+        uint8_t i, a, k, raw, prev = 0x1F;
+        for (i = 0; i < 6; i++) {
+            input_poll();
+            raw = input_joy_raw;
+            if (raw != vals[i]) goto fail;
+            for (a = 0; a < IN_COUNT; a++) {
+                uint8_t bit = (uint8_t)(1u << a);
+                uint8_t want = (a < 5 && (raw & bit) == 0) ? 1 : 0;
+                uint8_t ev = (want && (prev & bit)) ? 1 : 0;
+                if (input_held[a] != want || input_event(a) != ev) goto fail;
+            }
+            for (k = 0; k < 8; k++) {
+                if (input_key_cols[k] != 0xFF) goto fail;
+            }
+            prev = raw;
+            *((volatile uint8_t *)(0xCFF0 + (i < 5 ? i : 5))) = 0;
+        }
+        input_poll();
+        if (input_joy_raw != 0x1F) goto fail;
+        for (a = 0; a < IN_COUNT; a++) {
+            if (input_held[a] || input_event(a)) goto fail;
+        }
+        for (k = 0; k < 8; k++) {
+            if (input_key_cols[k] != 0xFF) goto fail;
+        }
+        for (;;) gfx_wait_frame();
+    }
+fail:
+    gfx_clear(COL_BLACK);
+    for (;;) gfx_wait_frame();
+#endif
     for (;;) {
         gfx_wait_frame();
         input_poll();

@@ -38,8 +38,13 @@ Suggested defaults from `prompt.md` map as: cursor keys = navigate,
 
 ## Joystick / gamepad on port 2 (DB9)
 
-Standard Atari/Commodore 9-pin joystick wiring, read active-low from CIA 1
-port A (`$DC00` bits 0–4):
+Standard Atari/Commodore 9-pin joystick wiring on control port 2, read
+active-low from CIA 1 port A (`$DC00` bits 0–4). `raw_scan()` releases the
+keyboard columns and switches PA0–PA4 to inputs (`DDRA=$E0`) before sampling
+port 2, then restores the column outputs (`$FF`) to scan the matrix. Low row
+bits sampled on CIA 1 port B (`$DC01` bits 0–4, joystick port 1) while the
+columns are released are masked out of the keyboard scan, so a held joystick
+or shared-line key cannot ghost keyboard hotkeys:
 
 | Stick | Logical action | Game use |
 |---|---|---|
@@ -168,11 +173,12 @@ the matching keys (e.g. `DRAW  TAKE PILE  JOLLY  MENU`).
 *Title → INPUT TEST* (right column, middle row) shows:
 
 * live `UP / DOWN / LEFT / RIGHT / FIRE` indicator cells decoded from port 2,
-* raw `$DC00` value and masked sense value,
+* raw `$DC00`/`$DC01` joystick value and masked sense value (`RAW JOY $DC00/01`),
 * the list of logical actions currently held (keyboard and joystick),
 * a one-line hardware note (Xbox pad needs a USB→DB9 bridge; any DB9 pad or
   the keyboard works),
-* the raw 8 keyboard matrix columns as hex for wiring/key debugging.
+* the 8 keyboard matrix columns as hex for wiring/key debugging (active
+  joystick rows are shown masked high).
 
 It reads `input_joy_raw` and `input_key_cols` from the same polling code used
 by the game, so it is a true end-to-end check of the input path on real

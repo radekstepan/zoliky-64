@@ -23,9 +23,9 @@ static uint8_t repeat_timer[4];
 void input_init(void)
 {
     uint8_t i;
-    DDRA = 0xFF;
     DDRB = 0x00;
     PRA = 0xFF;
+    DDRA = 0xE0;        /* PA0-PA4 inputs so port 2 lines can be pulled low */
     input_joy_raw = 0x1F;
     for (i = 0; i < 8; i++) input_key_cols[i] = 0xFF;
     for (i = 0; i < IN_COUNT; i++) input_held[i] = 0;
@@ -36,16 +36,22 @@ void input_init(void)
 
 static void raw_scan(void)
 {
-    uint8_t c;
-    /* interrupts are disabled while the KERNAL ROM is banked out */
+    uint8_t c, row_mask;
+    /* input_init() and the end of this routine leave PRA=$FF, DDRA=$E0
+     * (PA0-PA4 inputs) and DDRB=0, so the keyboard columns are released and
+     * joystick port 2 on CIA1 PRA ($DC00) can be sampled directly. */
+    input_joy_raw = (uint8_t)(PRA & 0x1F);
+    /* PRB bits 0-4 low while columns are released are port-1/joystick
+     * rows; the upper bits read high (timer outputs off), so ~PRB is
+     * already a low-5-bit row mask with bits 5-7 clear */
+    row_mask = (uint8_t)~PRB;
     DDRA = 0xFF;
-    DDRB = 0x00;
     for (c = 0; c < 8; c++) {
         PRA = (uint8_t)~(1u << c);
-        input_key_cols[c] = PRB;
+        input_key_cols[c] = (uint8_t)(PRB | row_mask);
     }
     PRA = 0xFF;
-    input_joy_raw = (uint8_t)(PRA & 0x1F);
+    DDRA = 0xE0;
 }
 
 static bool kdown(uint8_t col, uint8_t row)

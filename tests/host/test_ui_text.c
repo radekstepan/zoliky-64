@@ -364,13 +364,13 @@ TEST(diag_all_actions_and_max_strings)
 
     /* max-length diagnostic strings */
     text_reset(&g->b);
-    text_app(&g->b, "RAW PORT A $DC00: ");
+    text_app(&g->b, "RAW JOY $DC00/01: ");
     text_apphex(&g->b, 0xFF);
     text_apphex(&g->b, 0xFF);
     text_app(&g->b, "  SENSE: ");
     text_apphex(&g->b, 0xFF);
     text_apphex(&g->b, 0xFF);
-    CHECK(strcmp(g->b.data, "RAW PORT A $DC00: FFFF  SENSE: FFFF") == 0);
+    CHECK(strcmp(g->b.data, "RAW JOY $DC00/01: FFFF  SENSE: FFFF") == 0);
     CHECK(guarded_ok(g));
 
     text_reset(&g->b);

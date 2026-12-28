@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -246,6 +246,45 @@ fi
 # 7. a 13-card round-3 CPU turn must finish with the expected meld/discard
 #    (catches the recursive DP overflowing the soft stack into bss/state)
 shot 19_cpu_ai_hard 20 620 "$BOOT" "-DVICE_HOOKS" 30000000
+
+# 8. real joystick port-2 line levels via VICE's joyport I/O simulation:
+#    jpdb drives active-low lines on CIA1 PRA ($DC00); watchpoints on
+#    CFF0-CFF5 step through every direction, fire, all pressed and release,
+#    the test program verifies the logical/action/key-matrix state, and the
+#    conditional load tracepoint proves the read happens with DDRA=$E0
+if scenario_selected 20_joystick_port2 25000000; then
+    name=20_joystick_port2
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 21 0 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        {
+            printf 'trace exec 0880\n'
+            printf 'command 1 "jpdb 1 $1e"\n'
+            j=0
+            for val in 1d 1b 17 0f 00; do
+                printf 'trace store cff%x\n' "$j"
+                printf 'command %d "jpdb 1 $%s"\n' "$((j + 2))" "$val"
+                j=$((j + 1))
+            done
+            printf 'trace store cff5\n'
+            printf 'command 7 "jpdb 1 $1f"\n'
+            printf 'trace load c:$dc00 if @io:$dc02 == $e0\n'
+        } > "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 25000000 \
+            -sounddev dummy -controlport1device 0 -controlport2device 37 \
+            -autostartprgmode 1 -autostart "$prg" -8 "$BOOT" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        size=$(wc -c < "$out" | tr -d ' ')
+        hits=$(grep -c '(Trace  load dc00)' "$monlog" 2>/dev/null || true)
+        if [ "$size" -ge 10000 ] && [ "${hits:-0}" -ge 7 ]; then
+            pass "$name joystick port-2 lines ($size bytes, $hits reads)"
+        else
+            fail "$name joystick port-2 lines ($size bytes, ${hits:-0} DDRA-input reads)"
+        fi
+    fi
+fi
 
 if [ "$SKIPPED" -gt 0 ]; then
     echo "== $PASSES passed, $FAILS failed, $SKIPPED skipped"

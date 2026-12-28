@@ -14,8 +14,8 @@ enum {
     IN_COUNT
 };
 
-extern uint8_t input_joy_raw;       /* active-low: bit0 up, 1 down, 2 left, 3 right, 4 fire */
-extern uint8_t input_key_cols[8];   /* raw keyboard matrix columns (bit clear = pressed) */
+extern uint8_t input_joy_raw;       /* CIA1 PRA ($DC00) & $1F, active-low: bit0 up, 1 down, 2 left, 3 right, 4 fire */
+extern uint8_t input_key_cols[8];   /* keyboard matrix columns (bit clear = pressed, active joystick rows masked high) */
 extern uint8_t input_held[IN_COUNT];
 
 void input_init(void);

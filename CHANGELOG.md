@@ -4,6 +4,38 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.24 — 2026-12-28
+
+### Patch changes
+
+- Fix joystick port-2 input on the real C64 hardware wiring. `raw_scan()` in
+  `src/c64/input.c` now leaves the keyboard columns released (`PRA=$FF`) and
+  switches CIA1 `PA0–PA4` to inputs (`DDRA=$E0`) before sampling joystick port
+  2 active-low from `PRA` (`$DC00` bits 0–4); it restores `DDRA=$FF` for the
+  8×8 keyboard scan and leaves the shared lines released/input between polls.
+  Active-low row bits sampled on `PRB` (`$DC01`) while the columns are
+  released (port-1 lines or keys coupled through an active port-2 column)
+  are masked out of `input_key_cols[]` (`~PRB` row mask) so a joystick cannot
+  ghost hotkeys such as D, J, M, F1, SPACE or CRSR. `input_init()` sets the
+  same idle port state. Update the diagnostic label to
+  `RAW JOY $DC00/01` and the host UI text fixture accordingly.
+- Add the `20_joystick_port2` VICE scenario (step 21), which drives the real
+  port-2 lines through VICE's joyport I/O simulation (`-controlport2device
+  37`, monitor `jpdb 1`) and watchpoints on `$CFF0–$CFF5`: it steps up, down,
+  left, right, fire, all pressed and release, verifies exact `input_joy_raw`
+  values, held/edge logical actions, all 8 masked keyboard columns as `$FF`
+  and no ghost hotkeys. A conditional load tracepoint
+  (`trace load c:$dc00 if @io:$dc02 == $e0`) must hit all 7 reads, proving
+  the port is sampled in input mode. Production map: PRG 51,201 B; code
+  36,655 B (+5), data 1,776 B, BSS 3 B, 704 B stack unchanged (339 B STACK
+  section `$9F90–$A0E3`, 337 B usable, 361 B static frames, 4 B `sstack`,
+  23 B dynamic margin), 238 B free before the stack; scripted builds use the
+  same regions, largest hook (`19_cpu_ai_hard`) 36,879 B code / 1,788 B data
+  / 3 B BSS with 2 B free before the stack. Verified `make`, `make test`
+  (46 engine + 4 UI text tests, rules 1,500/0, AI 401/0), `make d64` and
+  `make vice-test` (29/29 checks, 0 failures). Changeset:
+  [`0025-joystick-port2-input.md`](.changeset/0025-joystick-port2-input.md)
+
 ## 0.1.23 — 2026-12-28
 
 ### Patch changes
