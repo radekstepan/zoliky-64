@@ -18,6 +18,8 @@ OSC_FLAGS ?= -tm=c64 -Os -Oo
 
 CC ?= cc
 HOST_CFLAGS ?= -std=c99 -O2 -Wall -Wextra -Wno-unknown-pragmas
+ASAN_CFLAGS ?= -std=c99 -O1 -g -Wall -Wextra -Wno-unknown-pragmas \
+               -fsanitize=address,undefined -fno-omit-frame-pointer
 
 X64SC  ?= x64sc
 C1541  ?= c1541
@@ -28,7 +30,7 @@ PRG     := $(BUILD)/zoliky64.prg
 D64     := $(BUILD)/zoliky64.d64
 SHOTS   := $(BUILD)/shots
 
-GAME_SRCS := src/game/cards.c src/game/rules.c src/game/engine.c src/game/ai.c
+GAME_SRCS := src/game/cards.c src/game/text.c src/game/rules.c src/game/engine.c src/game/ai.c
 C64_SRCS  := src/c64/random.c src/c64/gfx.c src/c64/cards_render.c src/c64/input.c \
              src/c64/sound.c src/c64/music_blob.c src/c64/iec.c src/c64/storage.c src/c64/ui.c src/c64/assets_data.c
 PROD_SRCS := src/main.c $(GAME_SRCS) $(C64_SRCS)
@@ -73,8 +75,14 @@ $(BUILD)/diff_ai: tests/host/diff_ai.c $(GAME_SRCS) | $(BUILD)
 $(BUILD)/diff_rules: tests/host/diff_rules.c $(GAME_SRCS) | $(BUILD)
 	$(CC) $(HOST_CFLAGS) -o $@ $^
 
-test: $(BUILD)/host_tests $(BUILD)/diff_ai $(BUILD)/diff_rules
+# Bounded UI string builder + card name formatting tests under ASan/UBSan
+$(BUILD)/ui_text_tests: tests/host/test_ui_text.c src/game/text.c src/game/text.h \
+                         src/game/cards.c src/game/cards.h src/c64/assets.h | $(BUILD)
+	$(CC) $(ASAN_CFLAGS) -o $@ $^
+
+test: $(BUILD)/host_tests $(BUILD)/diff_ai $(BUILD)/diff_rules $(BUILD)/ui_text_tests
 	./$(BUILD)/host_tests
+	./$(BUILD)/ui_text_tests
 	./$(BUILD)/diff_ai tests/host/data/ai_cases.txt
 	./$(BUILD)/diff_rules tests/host/data/rules_cases.txt
 

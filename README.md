@@ -128,7 +128,7 @@ Makefile uses it automatically when present, otherwise it falls back to
 ```sh
 make            # build build/zoliky64.prg  (Oscar64 -tm=c64 -Os -Oo)
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # 44 host tests + differential rules (1,500) and AI (401) tests
+make test       # 44 engine tests + 4 ASan UI text tests + rules (1,500) and AI (401) tests
 make vice-test  # 28 scripted VICE integration checks (x64sc + c1541, ~7 min)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
@@ -174,8 +174,9 @@ frontmatter, bumping the `zoliky64` package) and records it in
 CHANGELOG.md            changelog recorded from the changesets
 zoliky64.sh             launcher: build if needed + start VICE (macOS/Linux)
 src/main.c              memory regions, banking, main loop
-src/game/               portable rules engine + AI (also compiled on the host)
+src/game/               portable rules engine + AI + text helpers (also compiled on the host)
   cards.[ch]            card model, deck, shuffle, sort
+  text.[ch]             bounded 48-byte UI string builder + card name formatting
   rules.[ch]            set/run validation and organisation
   engine.[ch]           GameState, turn actions, scoring, CPU glue
   ai.[ch]               exact-DP CPU (zoliky-95 ai.ts port)
@@ -190,7 +191,7 @@ src/c64/                C64 platform layer
   storage.[ch]          ZOLIKY.CFG / ZOLIKY.SAV via standard CBM DOS files
   ui.[ch]               all screens, HUD, overlays, CPU pacing
   random.[ch]           platform RNG
-tests/host/             test_engine.c, diff_rules.c, diff_ai.c, data/*.txt
+tests/host/             test_engine.c, test_ui_text.c, diff_rules.c, diff_ai.c, data/*.txt
 tests/vice/             scripted VICE test binary and runner scripts
 tools/art/              Python font/asset generator + mock-ups
 tools/music/            BAL8TRO extract (by Jammer) + relocation generator

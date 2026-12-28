@@ -92,21 +92,29 @@ cell.** Reasons:
   (no double buffering is needed because the serial-drawn changes finish well
   inside the vertical blanking interval; a full screen redraw takes one or
   two frames during transitions only).
+* Dynamic UI strings use the shared bounded builder in `src/game/text.c/.h`
+  (`TextBuf`: 48-byte buffer including NUL plus an explicit length; appends
+  silently truncate). `card_name()` takes an output capacity with an
+  8-byte-minimum contract for `"JK(10♥)"`+NUL; `text_app_card()` appends card
+  labels directly to the builder, so the UI no longer keeps fixed `cn[6]`
+  locals. Static assertions in `ui.c` pin the builder and 42-byte message
+  buffer sizes.
 
 ### 1.3 Memory budget
 
 Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
-at `$CC00`, game state at `$C000–$C621`, the AI/UI/sound/input working region
-(6 012 B, including the 5 720 B `ai_ram`) in the RAM under the BASIC ROM
-(`$A250–$B9CC`), the relocated BAL8TRO music runtime at `$0400–$07FF`,
-`$BA00–$BFFF` and `$C622–$CBFF`, and the program itself in `$0880–$A24F`
-(code 36 416 B, data 1 732 B, BSS 3 B, 704 B soft stack, 521 B free before the
-stack). The PRG also carries a boot-only `mus_boot` image at
-`$CC00–$CFFF` (over the colour-matrix range), copied to `$0400` before
-`gfx_init()` clears the matrix, which is why the PRG is 51 201 B. An earlier
-layout (bitmap at `$A000`, matrix at `$8400`) overlapped the colour matrix
-with code/rodata and was discarded.
+at `$CC00`, game state and engine/rules scratch at `$C000–$C603` (31 B free
+before `mus_r2` at `$C622`), the AI/UI/sound/input working region (6 044 B,
+including the 5 720 B `ai_ram`) in the RAM under the BASIC ROM
+(`$A250–$B9EC`, 20 B free before `mus_r1` at `$BA00`), the relocated BAL8TRO
+music runtime at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`, and the
+program itself in `$0880–$A24F` (code 36 225 B, data 1 736 B, BSS 3 B,
+704 B soft stack, 708 B free before the stack). The PRG also carries a
+boot-only `mus_boot` image at `$CC00–$CFFF` (over the colour-matrix range),
+copied to `$0400` before `gfx_init()` clears the matrix, which is why the PRG
+is 51 201 B. An earlier layout (bitmap at `$A000`, matrix at `$8400`)
+overlapped the colour matrix with code/rodata and was discarded.
 
 ### 1.4 Controller / Xbox dongle compatibility
 
@@ -185,7 +193,8 @@ AI bitmasks (13-bit hand masks) cheap on a 1 MHz 6502.
 
 ### 1.8 Development and testing workflow
 
-Host C99 compiler → unit tests and differential rules/AI tests; Oscar64 → PRG;
+Host C99 compiler → engine/UI-text unit tests (ASan/UBSan for the string
+tests) and differential rules/AI tests; Oscar64 → PRG;
 VICE (`x64sc`) headless with `-autostartprgmode 1 -warp -limitcycles N
 -exitscreenshot` → scripted integration tests and screenshots; `c1541` creates
 and inspects D64 images. The scripted test binary
@@ -201,6 +210,7 @@ src/
   main.c                 entry point, memory regions, banking setup, main loop
   game/                  portable C rules engine + AI (host-testable, no C64 headers)
     cards.h/.c           card model, deck, sort, shuffle
+    text.h/.c            bounded UI string builder + card name formatting
     rules.h/.c           meld validation and organisation (sets, runs, jokers)
     engine.h/.c          GameState + all turn actions, scoring, CPU glue
     ai.h/.c              deterministic exact-DP CPU (zoliky-95 ai.ts port)
@@ -217,6 +227,7 @@ src/
     ui.h/.c              screen state machine, game HUD, overlays, CPU pacing
 tests/
   host/test_engine.c     unit + integration + random-simulation tests (44)
+  host/test_ui_text.c    ASan/UBSan bounded UI string + card name tests (4)
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         differential AI test vs exported zoliky-95 results
   host/data/rules_cases.txt 1,500 exported meld validation/organisation cases
@@ -464,7 +475,7 @@ rebuilding it), so high scores and settings survive emulator restarts.
   the best partition containing a pure run so an unopened CPU knows whether it
   can satisfy the opening requirement. The recursive solver reaches up to 14
   frames on a 13-card hand (14×22 B + main's 6 B = 314 B of soft stack); the
-  704 B stack budget leaves 329 B of dynamic area below the initial SP (15 B
+  704 B stack budget leaves 337 B of dynamic area below the initial SP (23 B
   spare over the worst path), so a full round-3 hard CPU turn no longer
   overflows into `bss`/game state (the earlier 432 B budget had only 59 B of
   dynamic area and froze mid-turn).
@@ -473,9 +484,9 @@ rebuilding it), so high scores and settings survive emulator restarts.
   observation; `find_joker_swaps()` finds swap opportunities on table sets.
 * Difficulty tuning (easy/normal/hard) as listed in [RULES.md](RULES.md).
 * All AI working arrays (`ai_ram`, 5 720 bytes, 424 candidate entries; max
-  observed 387) live in the `bss_ai` region (`$A250–$B9CC`), together with
-  the relocated UI/sound/cfg/input state; the rest of the code never touches
-  that memory during normal play. The old 1 024 B `ai_seen` bitmap was removed
+  observed 387) live in the `bss_ai` region (`$A250–$B9EC`), together with
+  the relocated UI/sound/cfg/input state and meld layout scratch; the rest of
+  the code never touches that memory during normal play. The old 1 024 B `ai_seen` bitmap was removed
   to make room for the relocated `mus_r1` music region at `$BA00–$BFFF`; the
   exact DP results and search behaviour are unchanged.
 

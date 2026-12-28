@@ -12,6 +12,7 @@
 #include "../game/rules.h"
 #include "../game/engine.h"
 #include "../game/ai.h"
+#include "../game/text.h"
 
 #include <string.h>
 
@@ -82,9 +83,7 @@
 #pragma section( bss_high, 0, , , bss )
 #pragma bss(bss_high)
 static GameState game;
-static char sbufA[48];
-static uint8_t meld_posX[MAX_MELDS];
-static uint8_t meld_bandOf[MAX_MELDS];
+static TextBuf sbuf;
 #pragma bss(bss)
 
 /* UI state and message buffers live in the AI region (free tail before the
@@ -92,9 +91,10 @@ static uint8_t meld_bandOf[MAX_MELDS];
  * initialized by ui_init()/game_enter_common()/screen entry before use */
 #pragma section( bss_ai, 0, , , bss )
 #pragma bss(bss_ai)
-static char    g_msg[42];
-static char    t_msg[42];
-static char    m_msg[42];
+#define UI_MSG_CAP 42
+static char    g_msg[UI_MSG_CAP];
+static char    t_msg[UI_MSG_CAP];
+static char    m_msg[UI_MSG_CAP];
 static uint8_t screen;
 static uint8_t return_scr;
 static uint8_t table_color;
@@ -114,6 +114,8 @@ static uint8_t g_actList[8];
 static uint8_t g_actEn[8];
 static uint8_t g_actCount;
 static uint8_t g_handX0;
+static uint8_t meld_posX[MAX_MELDS];
+static uint8_t meld_bandOf[MAX_MELDS];
 static uint8_t t_row, t_col;
 static uint8_t t_msgColor;
 static uint8_t m_sel;
@@ -126,6 +128,15 @@ static int8_t  over_score;
 static uint16_t over_rounds;
 static uint8_t over_rank;
 #pragma bss(bss)
+
+/* compile-time buffer size checks (guards against the old cn[6] / sbuf
+ * overflow class if a buffer or capacity constant is ever shrunk) */
+#define UI_STATIC_ASSERT(name, cond) typedef char ui_assert_##name[(cond) ? 1 : -1]
+UI_STATIC_ASSERT(sbuf_cap, sizeof(sbuf.data) == TEXT_CAP);
+UI_STATIC_ASSERT(sbuf_len_u8, sizeof(sbuf.len) == 1);
+UI_STATIC_ASSERT(g_msg_cap, sizeof(g_msg) == UI_MSG_CAP);
+UI_STATIC_ASSERT(t_msg_cap, sizeof(t_msg) == UI_MSG_CAP);
+UI_STATIC_ASSERT(m_msg_cap, sizeof(m_msg) == UI_MSG_CAP);
 
 /* forward declarations */
 static const char *res_text(uint8_t r);
@@ -172,84 +183,44 @@ static void sprites_off(void)
 
 static void s_reset(void)
 {
-    sbufA[0] = 0;
+    text_reset(&sbuf);
 }
 
 static uint8_t s_len(void)
 {
-    return gfx_strlen(sbufA);
+    return sbuf.len;
 }
 
 static void s_app(const char *s)
 {
-    uint8_t n = gfx_strlen(sbufA);
-    while (*s) sbufA[n++] = *s++;
-    sbufA[n] = 0;
+    text_app(&sbuf, s);
 }
 
 static void s_appu(uint16_t v)
 {
-    char tmp[6];
-    uint8_t k = 0, n;
-    if (v == 0) { s_app("0"); return; }
-    while (v > 0) {
-        uint16_t d = (uint16_t)(v / 10);
-        tmp[k++] = (char)('0' + (uint8_t)(v - d * 10));
-        v = d;
-    }
-    n = gfx_strlen(sbufA);
-    while (k > 0) sbufA[n++] = tmp[--k];
-    sbufA[n] = 0;
+    text_appu(&sbuf, v);
 }
 
 static void s_appi(int8_t v)
 {
-    if (v < 0) {
-        s_app("-");
-        s_appu((uint16_t)(0 - (int16_t)v));
-    } else {
-        if (v > 0) s_app("+");
-        s_appu((uint16_t)v);
-    }
+    text_appi(&sbuf, v);
 }
 
 static void s_apphex(uint8_t v)
 {
-    char t[3];
-    static const char hx[] = "0123456789ABCDEF";
-    t[0] = hx[(v >> 4) & 15];
-    t[1] = hx[v & 15];
-    t[2] = 0;
-    s_app(t);
+    text_apphex(&sbuf, v);
 }
 
-static void card_name(const Card *c, char *out)
+static void s_app_card(const Card *c)
 {
-    uint8_t n = 0;
-    if (card_is_joker(c)) {
-        if (c->rep != NO_REP) {
-            uint8_t r = code_rank(c->rep);
-            uint8_t s = code_suit(c->rep);
-            out[n++] = 'J'; out[n++] = 'K'; out[n++] = '(';
-            if (r == 8) { out[n++] = '1'; out[n++] = '0'; }
-            else if (r < 8) out[n++] = (char)('2' + r);
-            else out[n++] = "JQKA"[r - 9];
-            out[n++] = (s == 0) ? CH_HEART : (s == 1) ? CH_SPADE : (s == 2) ? CH_DIAM : CH_CLUB;
-            out[n++] = ')';
-        } else {
-            out[n++] = 'J'; out[n++] = 'K'; out[n++] = 'R';
-        }
-        out[n] = 0;
-        return;
-    }
-    {
-        uint8_t r = card_rank(c);
-        uint8_t s = card_suit(c);
-        if (r == 8) { out[n++] = '1'; out[n++] = '0'; }
-        else if (r < 8) out[n++] = (char)('2' + r);
-        else out[n++] = "JQKA"[r - 9];
-        out[n++] = (s == 0) ? CH_HEART : (s == 1) ? CH_SPADE : (s == 2) ? CH_DIAM : CH_CLUB;
-        out[n] = 0;
+    text_app_card(&sbuf, c);
+}
+
+static void s_trunc(uint8_t max)
+{
+    if (sbuf.len > max) {
+        sbuf.len = max;
+        sbuf.data[max] = 0;
     }
 }
 
@@ -298,7 +269,7 @@ static uint8_t collect_selected(uint8_t *ids)
 static void g_set_msg(const char *s, uint8_t color, uint16_t frames)
 {
     uint8_t n = 0;
-    while (s[n] && n < 41) { g_msg[n] = s[n]; n++; }
+    while (s[n] && n < UI_MSG_CAP - 1) { g_msg[n] = s[n]; n++; }
     g_msg[n] = 0;
     g_msgColor = color;
     g_msgTimer = frames;
@@ -308,7 +279,7 @@ static void g_set_msg(const char *s, uint8_t color, uint16_t frames)
 static void t_set_msg(const char *s, uint8_t color)
 {
     uint8_t n = 0;
-    while (s[n] && n < 41) { t_msg[n] = s[n]; n++; }
+    while (s[n] && n < UI_MSG_CAP - 1) { t_msg[n] = s[n]; n++; }
     t_msg[n] = 0;
     t_msgColor = color;
 }
@@ -316,7 +287,7 @@ static void t_set_msg(const char *s, uint8_t color)
 static void m_set_msg(const char *s, uint8_t color)
 {
     uint8_t n = 0;
-    while (s[n] && n < 41) { m_msg[n] = s[n]; n++; }
+    while (s[n] && n < UI_MSG_CAP - 1) { m_msg[n] = s[n]; n++; }
     m_msg[n] = 0;
     m_msgColor = color;
 }
@@ -452,7 +423,7 @@ static void title_draw_menu(void)
                 s_reset();
                 s_app("DIFF ");
                 s_app(diff_names[cfg.difficulty]);
-                label = sbufA;
+                label = sbuf.data;
             }
             if (c == t_col && r == t_row) {
                 for (k = 0; k < 16; k++) gfx_cell_zero((uint8_t)(x0 + k), (uint8_t)(18 + r), COL_BLACK, COL_YELLOW);
@@ -629,13 +600,13 @@ static void draw_top(void)
     s_reset();
     s_app("ROUND ");
     s_appu(game.round);
-    gfx_text_off((uint8_t)(39 - s_len()), 0, sbufA, COL_YELLOW, COL_BLUE, GFX_TEXT_C6);
+    gfx_text_off((uint8_t)(39 - s_len()), 0, sbuf.data, COL_YELLOW, COL_BLUE, GFX_TEXT_C6);
 
     /* row 1: CPU card count, card pips, opened state */
     s_reset();
     s_app("CARDS ");
     s_appu(game.cCount);
-    gfx_text(1, 1, sbufA, COL_WHITE, COL_BLUE);
+    gfx_text(1, 1, sbuf.data, COL_WHITE, COL_BLUE);
     for (k = 0; k < game.cCount && k < 12; k++) {
         uint8_t col = (uint8_t)(9 + k);
         if (col < 20) gfx_cell(col, 1, back_pip, COL_LTBLUE, COL_BLUE);
@@ -712,7 +683,7 @@ static void draw_piles(void)
     }
     s_reset();
     s_appu(game.deckLen);
-    gfx_text(2, 9, sbufA, COL_YELLOW, COL_BLACK);
+    gfx_text(2, 9, sbuf.data, COL_YELLOW, COL_BLACK);
 
     /* discard pile top card */
     if (game.discardLen > 0) {
@@ -809,7 +780,7 @@ static void draw_melds(void)
         s_app("/");
         s_appu((uint8_t)((bands + MELD_BANDS - 1) / MELD_BANDS));
     }
-    gfx_text_off((uint8_t)(40 - s_len()), 3, sbufA, COL_YELLOW, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
+    gfx_text_off((uint8_t)(40 - s_len()), 3, sbuf.data, COL_YELLOW, COL_BLACK, GFX_TEXT_R1 | GFX_TEXT_C6);
 }
 
 static void draw_table(void)
@@ -916,11 +887,9 @@ static uint8_t status_default(void)
             else s_app(" CARDS");
         } else if (kind == 1) {
             if (game.discardLen > 0) {
-                char cn[6];
-                card_name(&game.discard[game.discardLen - 1], cn);
                 s_reset();
                 s_app("PILE: ");
-                s_app(cn);
+                s_app_card(&game.discard[game.discardLen - 1]);
                 if (game.phase == PHASE_DRAW && game.round >= 3) s_app(" - FIRE OR P: TAKE IT");
                 else s_app(" - TOP CARD");
             } else {
@@ -928,11 +897,9 @@ static uint8_t status_default(void)
                 s_app("DISCARD PILE IS EMPTY");
             }
         } else if (kind == 2) {
-            char cn[6];
-            card_name(&game.bottom, cn);
             s_reset();
             s_app("JOLLY CARD: ");
-            s_app(cn);
+            s_app_card(&game.bottom);
             if (game_can_take_jolly(&game)) s_app(" - FIRE OR J: TAKE IT!");
             else s_app(" - JOLLY HAND CARD");
         } else {
@@ -972,11 +939,9 @@ static uint8_t status_default(void)
             s_app(game_has_pure_run_this_turn(&game) ? "YES" : "NO");
             kc = COL_YELLOW;
         } else if (game.drawnFromDiscardId != NO_CARD && !game.discardCardUsed) {
-            char cn[6];
             s_reset();
             s_app("YOU TOOK ");
-            card_name(&game.discard[game.discardLen - 1], cn);
-            s_app(cn);
+            s_app_card(&game.discard[game.discardLen - 1]);
             s_app(" - MELD IT THIS TURN!");
             kc = COL_YELLOW;
         } else if (game.swappedJokerCount > 0) {
@@ -1006,8 +971,8 @@ static void draw_status(void)
         gfx_text_center_off(STATUS_ROW, g_msg, g_msgColor, COL_BLACK, GFX_TEXT_C6);
     } else {
         color = status_default();
-        if (s_len() > 40) sbufA[40] = 0;
-        gfx_text_center_off(STATUS_ROW, sbufA, color, COL_BLACK, GFX_TEXT_C6);
+        s_trunc(40);
+        gfx_text_center_off(STATUS_ROW, sbuf.data, color, COL_BLACK, GFX_TEXT_C6);
     }
 }
 
@@ -1218,7 +1183,6 @@ static const char *res_text(uint8_t r)
 static void do_draw(bool fromDiscard)
 {
     uint8_t r;
-    char cn[6];
     if (!(game.turn == TURN_HUMAN && game.phase == PHASE_DRAW)) {
         sfx_play(SFX_INVALID);
         if (game.turn == TURN_HUMAN) g_set_msg("DISCARD A CARD TO END YOUR TURN", COL_LTRED, 60);
@@ -1231,18 +1195,17 @@ static void do_draw(bool fromDiscard)
         return;
     }
     sfx_play(fromDiscard ? SFX_MOVE : SFX_DRAW);
-    card_name(&game.pHand[game.pCount - 1], cn);
     if (fromDiscard) {
         s_reset();
         s_app("TOOK ");
-        s_app(cn);
+        s_app_card(&game.pHand[game.pCount - 1]);
         s_app(" - MUST MELD IT THIS TURN!");
-        g_set_msg(sbufA, COL_YELLOW, 80);
+        g_set_msg(sbuf.data, COL_YELLOW, 80);
     } else {
         s_reset();
         s_app("DREW ");
-        s_app(cn);
-        g_set_msg(sbufA, COL_LTGREEN, 45);
+        s_app_card(&game.pHand[game.pCount - 1]);
+        g_set_msg(sbuf.data, COL_LTGREEN, 45);
     }
     g_zone = ZONE_HAND;
     g_handFocus = (int8_t)(game.pCount - 1);
@@ -1282,7 +1245,6 @@ static void do_discard(void)
     uint8_t ids[MAX_HAND];
     uint8_t n = collect_selected(ids);
     uint8_t r;
-    char cn[6];
     if (n == 0 && g_zone == ZONE_HAND && game.pCount > 0) {
         clamp_hand_focus();
         ids[0] = game.pHand[g_handFocus].id;
@@ -1305,12 +1267,11 @@ static void do_discard(void)
         handle_game_over(WIN_HUMAN);
         return;
     }
-    card_name(&game.discard[game.discardLen - 1], cn);
     s_reset();
     s_app("YOU DISCARDED ");
-    s_app(cn);
+    s_app_card(&game.discard[game.discardLen - 1]);
     s_app(" - CPU'S TURN");
-    g_set_msg(sbufA, COL_LTGREEN, 60);
+    g_set_msg(sbuf.data, COL_LTGREEN, 60);
     g_zone = ZONE_NONE;
     g_cpuState = 0;
     g_cpuTimer = 14;
@@ -1547,7 +1508,7 @@ static void cpu_tick(void)
             s_app("CPU MELDS ");
             s_appu((uint8_t)(game.meldCount - oldMelds));
             s_app((game.meldCount - oldMelds == 1) ? " COMBINATION!" : " COMBINATIONS!");
-            g_set_msg(sbufA, COL_CYAN, 55);
+            g_set_msg(sbuf.data, COL_CYAN, 55);
             sfx_play(SFX_MELD);
             g_cpuTimer = 42;
         } else if (game.cpuSwapped) {
@@ -1571,15 +1532,13 @@ static void cpu_tick(void)
             return;
         }
         {
-            char cn[6];
             sfx_play(SFX_DISCARD);
             /* find the discarded card for the message */
-            if (game.discardLen > 0) card_name(&game.discard[game.discardLen - 1], cn);
-            else { cn[0] = '?'; cn[1] = 0; }
             s_reset();
             s_app("CPU DISCARDS ");
-            s_app(cn);
-            g_set_msg(sbufA, COL_CYAN, 30);
+            if (game.discardLen > 0) s_app_card(&game.discard[game.discardLen - 1]);
+            else s_app("?");
+            g_set_msg(sbuf.data, COL_CYAN, 30);
         }
         g_cpuState = 3;
         g_cpuTimer = 10;
@@ -1809,7 +1768,7 @@ static void help_draw(void)
     s_appu((uint8_t)(help_page + 1));
     s_app("/");
     s_appu(HELP_PAGES);
-    gfx_text_center(20, sbufA, COL_CYAN, COL_BLUE);
+    gfx_text_center(20, sbuf.data, COL_CYAN, COL_BLUE);
     gfx_text_center(23, "LEFT/RIGHT: PAGE  FIRE: NEXT  DEL: BACK", COL_LTGREY, COL_BLUE);
     for (r = 0; r < HELP_PAGES; r++) {
         gfx_cell((uint8_t)(18 + r * 2), 21, font_glyphs[63 + ((r == help_page) ? CH_BIGDOT : CH_DOT)],
@@ -2022,9 +1981,9 @@ static void settings_draw(void)
             uint8_t k;
             for (k = 0; k < 22; k++) gfx_cell_zero((uint8_t)(9 + k), row, COL_BLACK, COL_YELLOW);
             gfx_cell(9, row, font_glyphs[63 + CH_RARR], COL_BLACK, COL_YELLOW);
-            gfx_text_off(11, row, sbufA, COL_BLACK, COL_YELLOW, GFX_TEXT_C6);
+            gfx_text_off(11, row, sbuf.data, COL_BLACK, COL_YELLOW, GFX_TEXT_C6);
         } else {
-            gfx_text_off(11, row, sbufA, COL_CYAN, COL_BLUE, GFX_TEXT_C6);
+            gfx_text_off(11, row, sbuf.data, COL_CYAN, COL_BLUE, GFX_TEXT_C6);
         }
     }
     hline(21, line_top);
@@ -2105,12 +2064,12 @@ static void hof_draw(void)
         s_appu((uint8_t)(i + 1));
         s_app("    ");
         s_appi(e->score);
-        gfx_text(4, row, sbufA, (i == 0) ? COL_YELLOW : COL_WHITE, COL_BLUE);
+        gfx_text(4, row, sbuf.data, (i == 0) ? COL_YELLOW : COL_WHITE, COL_BLUE);
         gfx_text(16, row, diff_names[e->difficulty <= 2 ? e->difficulty : 1], COL_CYAN, COL_BLUE);
         s_reset();
         s_app("R");
         s_appu(e->rounds);
-        gfx_text(24, row, sbufA, COL_LTBLUE, COL_BLUE);
+        gfx_text(24, row, sbuf.data, COL_LTBLUE, COL_BLUE);
         gfx_text(31, row, e->won ? "WIN" : "LOSS", e->won ? COL_LTGREEN : COL_LTRED, COL_BLUE);
     }
     hline(21, line_top);
@@ -2184,7 +2143,7 @@ static void diag_draw_dynamic(void)
     s_app("  SENSE: ");
     s_apphex((uint8_t)(0xF0 | (j >> 4)));
     s_apphex(j);
-    gfx_text(3, 8, sbufA, COL_WHITE, COL_BLUE);
+    gfx_text(3, 8, sbuf.data, COL_WHITE, COL_BLUE);
 
     gfx_text(4, 10, "KEYBOARD / JOYSTICK ACTIONS:", COL_CYAN, COL_BLUE);
     /* show logical held states as compact indicator letters */
@@ -2206,7 +2165,7 @@ static void diag_draw_dynamic(void)
     if (input_held[IN_CANCEL]) s_app("DEL ");
     if (s_len() == 0) s_app("(NONE)");
     gfx_bar(4, 11, 32, 1, COL_BLACK, COL_BLACK);
-    gfx_text(4, 11, sbufA, COL_YELLOW, COL_BLACK);
+    gfx_text(4, 11, sbuf.data, COL_YELLOW, COL_BLACK);
 
     gfx_text(4, 14, "MOVE THE STICK AND PRESS BUTTONS.", COL_LTBLUE, COL_BLUE);
     gfx_text(4, 15, "KEYBOARD KEYS ARE TESTED TOO.", COL_LTBLUE, COL_BLUE);
@@ -2221,7 +2180,7 @@ static void diag_draw_dynamic(void)
         s_app(" ");
         s_apphex(input_key_cols[i]);
     }
-    gfx_text(3, 21, sbufA, COL_LTGREY, COL_BLUE);
+    gfx_text(3, 21, sbuf.data, COL_LTGREY, COL_BLUE);
 
     hline(22, line_top);
     gfx_text_center(23, "RUN/STOP OR DEL: BACK", COL_LTGREY, COL_BLUE);
@@ -2267,34 +2226,34 @@ static void over_draw(void)
         s_app("CPU HAD ");
         s_appu((uint8_t)(-over_score));
         s_app(" CARDS LEFT.");
-        gfx_text_center(8, sbufA, COL_LTBLUE, COL_BLUE);
+        gfx_text_center(8, sbuf.data, COL_LTBLUE, COL_BLUE);
         s_reset();
         s_app("SCORE  +");
         s_appu((uint8_t)(-over_score));
-        gfx_text_center(9, sbufA, COL_YELLOW, COL_BLUE);
+        gfx_text_center(9, sbuf.data, COL_YELLOW, COL_BLUE);
     } else {
         s_reset();
         s_app("YOU HAD ");
         s_appu((uint8_t)(-over_score));
         s_app(" CARDS LEFT.");
-        gfx_text_center(8, sbufA, COL_LTBLUE, COL_BLUE);
+        gfx_text_center(8, sbuf.data, COL_LTBLUE, COL_BLUE);
         s_reset();
         s_app("SCORE  ");
         s_appi(over_score);
-        gfx_text_center(9, sbufA, COL_LTRED, COL_BLUE);
+        gfx_text_center(9, sbuf.data, COL_LTRED, COL_BLUE);
     }
     s_reset();
     s_app("ROUNDS PLAYED: ");
     s_appu(over_rounds);
     s_app("   LEVEL: ");
     s_app(diff_names[cfg.difficulty]);
-    gfx_text_center(11, sbufA, COL_LTBLUE, COL_BLUE);
+    gfx_text_center(11, sbuf.data, COL_LTBLUE, COL_BLUE);
 
     if (over_rank > 0) {
         s_reset();
         s_app("NEW HIGH SCORE!  RANK #");
         s_appu(over_rank);
-        gfx_text_center(13, sbufA, COL_LTGREEN, COL_BLUE);
+        gfx_text_center(13, sbuf.data, COL_LTGREEN, COL_BLUE);
     } else if (over_won) {
         gfx_text_center(13, "WELL PLAYED!", COL_LTGREEN, COL_BLUE);
     } else {

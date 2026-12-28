@@ -4,6 +4,41 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.22 — 2026-12-28
+
+### Patch changes
+
+- Replace the unbounded `s_reset()`/`s_app()` string helpers with a shared
+  bounded builder (`TextBuf` in `src/game/text.c/.h`): 48-byte capacity
+  including NUL, explicit length, silent truncation for `text_app()`,
+  `text_appu()`, `text_appi()` and `text_apphex()`. `card_name()` now takes an
+  output capacity, has an 8-byte minimum contract for worst-case
+  `"JK(10♥)"`+NUL, and treats corrupt ghost-joker `rep >= 52` as plain
+  `JKR`; `text_app_card()` appends card labels straight into the builder, so
+  all six duplicated `char cn[6]` locals are gone. Add compile-time size
+  assertions for `sbuf.data`, `sbuf.len` and the 42-byte `g_msg`/`t_msg`/
+  `m_msg` buffers. Move the 32-byte `meld_posX`/`meld_bandOf` layout scratch
+  to `bss_ai` so `sbuf`'s extra length byte does not push `bss_high` into
+  `mus_r2`.
+- Add `tests/host/test_ui_text.c`, built with
+  `-fsanitize=address,undefined` as `build/ui_text_tests` and run by
+  `make test`: 4 tests cover builder limits/truncation, all 108 cards × 256
+  joker rep bytes and capacity 1–8 truncation with exact-size buffers, all
+  six card-name caller shapes, and max-length diagnostic strings including
+  the old 52-character all-held action line that overflowed `sbufA[48]` into
+  `game`.
+- Memory map updated: PRG 51,201 B; code 36,225 B (−191), data 1,736 B
+  (+4), BSS 3 B, 704 B stack (339 B STACK section `$9F90–$A0E3` with 337 B
+  usable, 361 B static frames `$A0E3–$A24C`, 4 B `sstack`, 23 B dynamic
+  stack margin over the 314 B worst recursive path), 708 B free before the
+  stack in `main` (`$0880–$A250`); `bss_high` 1,539 B ends `$C603` (31 B
+  before `mus_r2`), `bss_ai` 6,044 B ends `$B9EC` (20 B before `mus_r1`).
+  Largest scripted hook build: 36,657 B code / 1,811 B data / 3 B BSS with
+  201 B before the stack. Verified `make`, `make test` (44 engine + 4 UI text
+  tests, rules 1,500/0, AI 401/0), `make d64` and `make vice-test` (28/28
+  checks, 0 failures). Changeset:
+  [`0023-bounded-ui-strings.md`](.changeset/0023-bounded-ui-strings.md)
+
 ## 0.1.21 — 2026-12-28
 
 ### Patch changes
