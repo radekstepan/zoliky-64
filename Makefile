@@ -36,7 +36,7 @@ C64_SRCS  := src/c64/random.c src/c64/gfx.c src/c64/cards_render.c src/c64/input
 PROD_SRCS := src/main.c $(GAME_SRCS) $(C64_SRCS)
 HEADERS   := $(wildcard src/game/*.h src/c64/*.h)
 
-.PHONY: all d64 test vice-test shots run assets clean
+.PHONY: all d64 test vice-test shots run assets clean check-map
 
 all: $(PRG)
 
@@ -45,7 +45,12 @@ $(BUILD):
 
 $(PRG): $(PROD_SRCS) $(HEADERS) | $(BUILD)
 	$(OSCAR64) $(OSC_FLAGS) -o=$(PRG) $(PROD_SRCS)
+	@python3 tools/check_map.py $(BUILD)/zoliky64.map $(BUILD)/zoliky64.asm || { rm -f $(PRG); exit 1; }
 	@ls -l $(PRG)
+
+# Check an existing production map/asm pair without rebuilding.
+check-map: $(PRG)
+	@python3 tools/check_map.py $(BUILD)/zoliky64.map $(BUILD)/zoliky64.asm
 
 # 35-track D64 with the PRG on it; the game stores ZOLIKY.CFG and ZOLIKY.SAV
 # next to it on drive 8. Rebuilding preserves an existing CFG/SAV pair.
@@ -80,7 +85,7 @@ $(BUILD)/ui_text_tests: tests/host/test_ui_text.c src/game/text.c src/game/text.
                          src/game/cards.c src/game/cards.h src/c64/assets.h | $(BUILD)
 	$(CC) $(ASAN_CFLAGS) -o $@ $(filter %.c,$^)
 
-test: $(BUILD)/host_tests $(BUILD)/diff_ai $(BUILD)/diff_rules $(BUILD)/ui_text_tests
+test: check-map $(BUILD)/host_tests $(BUILD)/diff_ai $(BUILD)/diff_rules $(BUILD)/ui_text_tests
 	./$(BUILD)/host_tests
 	./$(BUILD)/ui_text_tests
 	./$(BUILD)/diff_ai tests/host/data/ai_cases.txt

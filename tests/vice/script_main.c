@@ -18,24 +18,25 @@
 
 #pragma heapsize(0)
 #pragma stacksize(704)
-/* scripted builds carry test-only code in main; bss_ai ends at $B9EC,
- * followed by the 15 B ro_gap_low table and 5 B free before mus_r1 at $BA00 */
+/* scripted builds carry test-only code in main; the region layout matches
+ * production (bss_ai region ends $BA00, bss_high region ends $C622) and
+ * tools/check_map.py validates each scripted map/asm pair after compilation */
 #pragma region( main, 0x0880, 0xA50C, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
-#pragma region( bss_high, 0xC000, 0xCC00, , , {bss_high} )
 #pragma section( bss_ai, 0, , , bss )
-#pragma region( bss_ai, 0xA50C, 0xC000, , , {bss_ai} )
+/* small read-only tables packed at the start of the working-state regions */
+#pragma section( ro_gap_low, 0 )
+#pragma section( ro_gap_mid, 0 )
 /* relocated BAL8TRO music blob (see tools/music/gen_music.py) */
 #pragma section( mus_boot, 0 )
-#pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )
-/* small read-only tables packed into unused gaps between the music regions */
-#pragma section( ro_gap_low, 0 )
-#pragma region( ro_gap_low, 0xB9EC, 0xBA00, , , {ro_gap_low} )
-#pragma section( ro_gap_mid, 0 )
-#pragma region( ro_gap_mid, 0xC604, 0xC622, , , {ro_gap_mid} )
 #pragma section( mus_r1, 0 )
-#pragma region( mus_r1, 0xBA00, 0xC000, , , {mus_r1} )
 #pragma section( mus_r2, 0 )
+#pragma region( ro_gap_low, 0xA50C, 0xA51B, , , {ro_gap_low} )
+#pragma region( bss_ai, 0xA51B, 0xBA00, , , {bss_ai} )
+#pragma region( ro_gap_mid, 0xC000, 0xC01D, , , {ro_gap_mid} )
+#pragma region( bss_high, 0xC01D, 0xC622, , , {bss_high} )
+#pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )
+#pragma region( mus_r1, 0xBA00, 0xC000, , , {mus_r1} )
 #pragma region( mus_r2, 0xC622, 0xCC00, , , {mus_r2} )
 
 #ifndef SCRIPT_STEP

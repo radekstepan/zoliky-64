@@ -1,10 +1,11 @@
 # Testing
 
-Four layers of automated checks cover the rules, the AI and the actual C64
-binary:
+Five layers of automated checks cover the rules, the AI, the memory layout and
+the actual C64 binary:
 
 | Layer | Command | What it proves |
 |---|---|---|
+| Map / stack layout check | every `make` and scripted build (`tools/check_map.py <map> <asm>`; also `make check-map`) | disjoint regions and exact music/bss bounds, no section overlap, 264 B / 16 B free before the stack in production/largest scripted build, 704 B soft stack (>= 683 B), worst dynamic stack path + 16 B margin fits the usable STACK section, no recursive call cycles, and all music sections stay inside `$BA00–$BFFF`, `$C622–$CBFF`, `$CC00–$CFFF` |
 | Host unit/integration tests | `make test` (runs `build/host_tests`) | `src/game/` rules engine, turn actions, Joker hunt, Jolly Hand, CPU split turn, AI sanity, 120 random full games with full-state invariants, save-state validation/restore corpus |
 | UI string tests (ASan/UBSan) | `make test` (runs `build/ui_text_tests`) | bounded 48-byte `TextBuf` truncation, `card_name()` for all 108 cards × 256 joker rep bytes and capacities 1–8, all six card-name caller shapes, max-length diagnostic strings |
 | Differential rules test | `make test` (runs `build/diff_rules tests/host/data/rules_cases.txt`) | C meld validation and organisation match the original zoliky-95 TypeScript engine on 1,500 exported melds |
@@ -197,19 +198,30 @@ before the tests above were added:
 
 * `tests/vice/script_main.c` is a test-only `main()` around the real UI,
   engine and C64 layers (same sources, same memory layout and build flags as
-  the production build; both place `main` in `$0880–$A50C`, `bss_ai` ending
-  at `$B9EC`, `ro_gap_low` at `$B9EC–$B9FB` leaving 5 B before `mus_r1` at
-  `$BA00`, and `ro_gap_mid` at `$C604–$C621` leaving 1 B before `mus_r2` at
-  `$C622`). Production code is 37 307 B, data 1 776 B and BSS 2 B with 287 B
-  free before the stack; the production build uses a 704 B soft stack (335 B
-  STACK section `$A24C–$A39B` with 333 B usable below the initial SP, 361 B
-  compiler static frames `$A39B–$A504` and 8 B `sstack` `$A504–$A50C`);
-  worst-case recursive `dp_solve` uses 314 B dynamic (14 frames × 22 B + 6 B
-  `main`), leaving 19 B spare. Scripted builds use the same 704 B soft stack
-  (`$A24C–$A50B`) and compact test-only hook/script tables; the largest hook/
-  script build (`19_cpu_ai_hard`) totals 37 543 B code, 1 788 B data and 2 B
-  BSS with 39 B free before the stack (its STACK section is 333 B with 331 B
-  usable).
+  the production build; both use the disjoint region declarations: `main`
+  `$0880–$A50C`, `ro_gap_low` `$A50C–$A51B`, `bss_ai` `$A51B–$BA00` with the
+  actual section ending `$B9FB`, `mus_r1` `$BA00–$C000`, `ro_gap_mid`
+  `$C000–$C01D`, `bss_high` `$C01D–$C622` with actual end `$C61F`, `mus_r2`
+  `$C622–$CC00`, `mus_boot` `$CC00–$D000`). Production code is 37 330 B, data
+  1 776 B and BSS 2 B with 264 B free before the stack; the production build
+  uses a 704 B soft stack (289 B STACK section `$A24C–$A36D` with 287 B
+  usable below the initial SP, 407 B compiler static frames `$A36D–$A504`
+  including the 154 B iterative `dp_solve` frame array, and 8 B `sstack`
+  `$A504–$A50C`); `dp_solve` has no dynamic frames (worst dynamic path 0 B,
+  margin 287 B). Scripted builds use the same 704 B soft stack (`$A24C–$A50B`)
+  and compact test-only hook/script tables; the largest hook/script build
+  (`19_cpu_ai_hard`) totals 37 566 B code, 1 788 B data and 2 B BSS ending
+  `$A23C` with 16 B free before the stack (its STACK section is 287 B with
+  285 B usable). `tests/vice/build_script.sh` runs
+  `tools/check_map.py <prg>.map <prg>.asm` after every compile and deletes the
+  PRG/key on failure; `tools/check_map.py` parses `SP` allocations and `JSR`
+  edges from the assembly, rejects recursion, adds the raster IRQ handler path
+  to `main`, and requires the worst dynamic stack plus a 16 B margin to fit
+  the usable STACK section. Static assertions in `src/game/ai.c`,
+  `src/game/engine.c`, `src/c64/storage.c` and `src/c64/ui.c` pin
+  `ai_ram >= sizeof(GameState) + 108`, `sizeof(GameState) == 1173` on C64,
+  `sizeof(SaveHeader) == 7`, save size 1 180 B, `sbuf.data == TEXT_CAP` and
+  the 42 B message buffers.
   The VICE wrapper
   (`tests/vice/x64sc_bg.sh`) disables VICE's random autostart delay and RAM
   init by default so the 50 Hz raster/DOS timing is repeatable like real
@@ -248,8 +260,8 @@ before the tests above were added:
 * `tests/vice/build_script.sh <prg> <step> [freeze] [seed]` builds a scenario
   and caches it next to the output: `<prg>.key` stores a hash of the game
   sources/headers, `script_main.c`, step/freeze/seed and `SCRIPT_DEFS`, so
-  unchanged re-runs skip the compiler entirely. A failed compile removes the
-  output and key so stale bytes are never run in VICE. A cold single-scenario
+  unchanged re-runs skip the compiler entirely. A failed compile or map check
+  removes the output and key so stale bytes are never run in VICE. A cold single-scenario
   run takes ~21 s (~17.5 s compiler + VICE); cached re-runs skip all 24
   scripted compiles, and the warm full suite drops from ~8 min to ~160 s.
   `tests/vice/run_shot.sh <prg> <cycles> <out.png>` runs one screenshot.
@@ -311,7 +323,7 @@ stale bytes.
 | `07_round_over` | step 11, freeze 180 (`-DVICE_HOOKS`), own D64 | round-over win screen drawn, high score inserted and dirty-flagged after drawing; the idle flush writes `ZOLIKY.CFG` to the D64 |
 | `08_saved_game` | step 4, freeze 600, own D64 | play, SAVE GAME, quit to title, CONTINUE: `ZOLIKY.SAV` exists on the D64 and the reloaded game screen is shown |
 | `18_music_toggle` | step 19, freeze 270, own D64 | Settings MUSIC OFF → wait → ON (two `ZOLIKY.CFG` disk writes), then BACK to the title; `ZOLIKY.CFG` exists with first 7 bytes `5a 36 01 01 01 01 00` (music back on) |
-| `19_cpu_ai_hard` | step 20, freeze 620 (`-DVICE_HOOKS`) | round-3 hard CPU turn with a 13-card hand: the real AI loop must find the 9-10-J-Q-K♣ pure run, meld it, discard and return to the human at round 4 with 7 CPU cards (`hasOpenedCpu`, `meldCount == 1`); failure blanks the screen. Regression for the recursive `dp_solve` overflowing the soft stack into `bss`/game state (the `JAM at $8CC0` freeze) |
+| `19_cpu_ai_hard` | step 20, freeze 620 (`-DVICE_HOOKS`) | round-3 hard CPU turn with a 13-card hand: the real AI loop must find the 9-10-J-Q-K♣ pure run, meld it, discard and return to the human at round 4 with 7 CPU cards (`hasOpenedCpu`, `meldCount == 1`); failure blanks the screen. Regression for deep DP stack use (the solver is now iterative with fixed static frames; the earlier recursive `dp_solve` overflowed the soft stack into `bss`/game state, the `JAM at $8CC0` freeze) |
 | `20_joystick_port2` | step 21, 25 M cycles, VICE joyport I/O simulation (`-controlport2device 37`) | actual port-2 lines are stepped through `$1E/$1D/$1B/$17/$0F/$00/$1F` (up, down, left, right, fire, all, release); the test program requires exact raw PRA values, correct held/edge actions, no hotkey ghosts and all 8 masked keyboard columns `$FF`; the monitor log must contain 7 conditional `@io:$dc02 == $e0` `$DC00` reads |
 | `21_no_drive` | production PRG, `-drive8type 0`, 6.5 M cycles | absent drive fails the boot config/save probes quickly; the full title screenshot must be present |
 | `22_read_wedge` | step 99, freeze 20, `-DVICE_IEC_HOOK`, own D64, reset monitor command | a marker write inside `iec_read()`'s bit loop triggers monitor `reset 8`, wedging the drive mid-byte; the bounded per-bit timeout must reset the bus and recover to the title (monitor log records the reset) |
@@ -320,9 +332,23 @@ stale bytes.
 | `25_dos_status` | step 24, freeze 60, own D64 with CFG/SAV | missing-file OPEN leaves DOS status `62`; `iec_disk_status_ok()` must reject it (failure blanks the screen) |
 | `26_cfg_coalesce` | step 3, freeze 170, own D64, monitor `trace exec iec_disk_write` | five quick settings toggles produce exactly one `ZOLIKY.CFG` write with the final bytes `5a360101010001` |
 
-Latest full run: **35 checks, 0 failures** (0.1.25; the dump/screenshot
+Latest full run: **35 checks, 0 failures** (0.1.26; the dump/screenshot
 outputs are in `build/vice/` and `make shots` copies the curated screenshots
-to `build/shots/`). 0.1.25 bounded every IEC wait with short ATN-acknowledge
+to `build/shots/`). 0.1.26 made the memory regions physically disjoint
+(`ro_gap_low` at `$A50C–$A51B`, `bss_ai` region `$A51B–$BA00`, `ro_gap_mid`
+at `$C000–$C01D`, `bss_high` region `$C01D–$C622`, separate music regions),
+added `tools/check_map.py` to every production and scripted build (layout
+bounds/overlaps, music bounds, assembly-parsed dynamic stack worst path plus
+IRQ path, rejection of recursive call cycles, 16 B minimum dynamic margin),
+converted `dp_solve()` to an iterative DFS with a fixed 154 B static frame
+array (no dynamic stack growth; old recursive path 342 B vs 333 B usable
+STACK) and added C64 `GameState`/`SaveHeader`/save/`ai_ram` static
+assertions. Production map: code 37 330 B, data 1 776 B, BSS 2 B, 704 B stack
+(289 B STACK / 287 B usable, 407 B static frames, 8 B `sstack`), 264 B free
+before the stack; largest scripted hook 37 566 B code, 1 788 B data, 2 B BSS
+with 16 B before the stack. The same run executed 46 engine tests + 4 UI text
+tests + the 1,500-case rules and 401-case AI differentials. 0.1.25 bounded
+every IEC wait with short ATN-acknowledge
 and per-bit timeouts plus `iec_init()` bus resets, added music IRQ windows on
 the read path and DOS error-channel verification (`iec_disk_status_ok()`),
 coalesced settings writes behind a dirty flag flushed on idle/screen exit

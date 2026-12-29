@@ -3,6 +3,13 @@
 #include <string.h>
 #include <stddef.h>
 
+/* Serialized save format: the C64 GameState must stay at exactly 1,173 bytes
+ * (host compilers may align the struct to 1,174 bytes; only the C64 layout is
+ * written to ZOLIKY.SAV). */
+#ifdef __C64__
+typedef char engine_assert_game_state[(sizeof(GameState) == 1173) ? 1 : -1];
+#endif
+
 /* shared scratch (engine functions are never reentrant) */
 #pragma section( bss_high, 0, , , bss )
 #pragma bss(bss_high)

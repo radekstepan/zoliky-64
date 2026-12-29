@@ -6,10 +6,10 @@
 #define MEMO_SIZE     512
 
 /* ---------- working memory (BSS, reused every CPU turn) ----------
- * The large arrays live in "bss_ai" ($A000-$BFFF, the RAM under the BASIC ROM,
- * see main.c). It is visible while the KERNAL ROM is banked out ($01=$35/$36,
- * normal gameplay), so no extra banking is needed here. On the host build the
- * section pragmas are ignored by the compiler. */
+ * The large arrays live in "bss_ai" ($A51B-$B9FB in production, the RAM under
+ * the BASIC ROM, see main.c). It is visible while the KERNAL ROM is banked out
+ * ($01=$35/$36, normal gameplay), so no extra banking is needed here. On the
+ * host build the section pragmas are ignored by the compiler. */
 #pragma section( bss_ai, 0, , , bss )
 #pragma bss(bss_ai)
 static struct {
@@ -31,6 +31,11 @@ static uint16_t ai_memo_used;
 static bool     ai_has_opened;
 static uint8_t  ai_hand_n;
 #pragma bss(bss)
+
+#define AI_STATIC_ASSERT(name, cond) typedef char ai_assert_##name[(cond) ? 1 : -1]
+AI_STATIC_ASSERT(max_ai_hand, MAX_AI_HAND <= 15);
+AI_STATIC_ASSERT(scratch_game_state, sizeof(ai_ram) >= sizeof(GameState));
+AI_STATIC_ASSERT(scratch_seen_tail, sizeof(ai_ram) >= sizeof(GameState) + NUM_CARDS);
 
 #define ai_chunk_mask ai_ram.mask
 #define ai_chunk_next ai_ram.next
@@ -198,61 +203,131 @@ static void reset_candidates(void)
  * This two-state DP is exact for the lexicographic objective
  * (most cards, then pure run when not opened yet, then points).              */
 
+/* Explicit DFS stack instead of recursion: each recursive dp_solve() call
+ * used a 24 B dynamic soft-stack frame, so a 13-card hand needed 14 nested
+ * frames (main's 6 B + 14 * 24 = 342 B) against 333 B of usable STACK before
+ * 0.1.26, silently using the padding below the stack region. The fixed frame
+ * array lives in the compiler's static stack area, so depth is bounded by
+ * MAX_AI_HAND + 1 and cannot grow the dynamic stack. */
+#define DP_MAX_DEPTH  (MAX_AI_HAND + 1)
+
+typedef struct {
+    uint16_t mask;
+    uint16_t i;         /* candidate chain head / current candidate */
+    uint16_t probe;     /* memo slot to fill on completion */
+    uint16_t best0;
+    uint16_t best1;
+    uint8_t  state;     /* 0 entry, 1 skip pending, 2 scan, 3 candidate pending */
+} DpFrame;
+
+AI_STATIC_ASSERT(dp_frame_size, sizeof(DpFrame) <= 12);
+AI_STATIC_ASSERT(dp_depth, DP_MAX_DEPTH >= MAX_AI_HAND + 1);
+
 static uint16_t dp_solve(uint16_t mask, uint16_t *out1)
 {
-    uint16_t probe, steps, best0, best1, bit, i;
-    uint8_t b;
+    DpFrame frames[DP_MAX_DEPTH];
+    uint8_t depth = 1;
+    uint16_t r0 = 0, r1 = 0;
 
-    if (mask == 0) { *out1 = 0; return 0; }
+    frames[0].mask = mask;
+    frames[0].state = 0;
 
-    probe = (uint16_t)((mask ^ (mask >> 5)) & (MEMO_SIZE - 1));
-    steps = 0;
-    while (ai_memo_key[probe] != 0xFFFF) {
-        if (ai_memo_key[probe] == mask) {
-            uint8_t hi = ai_memo_hi[probe];
-            *out1 = (uint16_t)(((uint16_t)(hi >> 4) << 8) | ai_memo_p1[probe]);
-            return (uint16_t)(((uint16_t)(hi & 0x0F) << 8) | ai_memo_p0[probe]);
-        }
-        if (steps >= ai_memo_used) break;
-        probe = (uint16_t)((probe + 1) & (MEMO_SIZE - 1));
-        steps++;
-    }
+    for (;;) {
+        DpFrame *f = &frames[depth - 1];
 
-    bit = (uint16_t)(mask & (uint16_t)(-(int16_t)mask));
-    best0 = dp_solve((uint16_t)(mask ^ bit), &best1);       /* leave the lowest card unused */
-    b = ctz16(bit);
-    for (i = ai_head[b]; i != 0xFFFF; i = ai_chunk_next[i]) {
-        uint16_t cm = ai_chunk_mask[i];
-        if ((cm & mask) == cm) {
-            uint16_t r0, r1, add, v;
-            uint8_t info = ai_chunk_info[i];
-            r0 = dp_solve((uint16_t)(mask ^ cm), &r1);
-            add = (uint16_t)(((uint16_t)(info >> 1) << 8) | ai_chunk_pts[i]);
-            if (info & 1) {
-                /* pure run candidate: the remainder may or may not contain one */
-                uint16_t rb = (r1 >= r0) ? r1 : r0;
-                v = (uint16_t)(rb + add);
-                if (v > best1) best1 = v;
-            } else {
-                v = (uint16_t)(r0 + add);
-                if (v > best0) best0 = v;
-                if (r1 != 0) {
-                    v = (uint16_t)(r1 + add);
-                    if (v > best1) best1 = v;
+        if (f->state == 0) {
+            uint16_t probe, steps, bit;
+            uint8_t hi;
+
+            if (f->mask == 0) {
+                r0 = 0;
+                r1 = 0;
+                goto dp_pop;
+            }
+
+            probe = (uint16_t)((f->mask ^ (f->mask >> 5)) & (MEMO_SIZE - 1));
+            steps = 0;
+            while (ai_memo_key[probe] != 0xFFFF) {
+                if (ai_memo_key[probe] == f->mask) {
+                    hi = ai_memo_hi[probe];
+                    r1 = (uint16_t)(((uint16_t)(hi >> 4) << 8) | ai_memo_p1[probe]);
+                    r0 = (uint16_t)(((uint16_t)(hi & 0x0F) << 8) | ai_memo_p0[probe]);
+                    goto dp_pop;
                 }
+                if (steps >= ai_memo_used) break;
+                probe = (uint16_t)((probe + 1) & (MEMO_SIZE - 1));
+                steps++;
+            }
+            f->probe = probe;
+            bit = (uint16_t)(f->mask & (uint16_t)(-(int16_t)f->mask));
+            f->i = ai_head[ctz16(bit)];
+            f->state = 1;
+            frames[depth].mask = (uint16_t)(f->mask ^ bit);
+            frames[depth].state = 0;
+            depth++;
+            continue;
+        }
+
+        {
+            uint16_t i = f->i;
+            while (i != 0xFFFF) {
+                uint16_t cm = ai_chunk_mask[i];
+                if ((cm & f->mask) == cm) {
+                    f->i = i;
+                    f->state = 3;
+                    frames[depth].mask = (uint16_t)(f->mask ^ cm);
+                    frames[depth].state = 0;
+                    depth++;
+                    goto dp_next;
+                }
+                i = ai_chunk_next[i];
+            }
+            if (ai_memo_used < (MEMO_SIZE - 1)) {
+                ai_memo_key[f->probe] = f->mask;
+                ai_memo_p0[f->probe] = (uint8_t)f->best0;
+                ai_memo_p1[f->probe] = (uint8_t)f->best1;
+                ai_memo_hi[f->probe] = (uint8_t)((uint8_t)(f->best0 >> 8) | (uint8_t)((f->best1 >> 8) << 4));
+                ai_memo_used++;
+            }
+            r0 = f->best0;
+            r1 = f->best1;
+        }
+
+dp_pop:
+        depth--;
+        if (depth == 0) {
+            *out1 = r1;
+            return r0;
+        }
+        {
+            DpFrame *p = &frames[depth - 1];
+            if (p->state == 1) {
+                p->best0 = r0;
+                p->best1 = r1;
+                p->state = 2;
+            } else {
+                uint16_t i = p->i;
+                uint8_t info = ai_chunk_info[i];
+                uint16_t add = (uint16_t)(((uint16_t)(info >> 1) << 8) | ai_chunk_pts[i]);
+                if (info & 1) {
+                    uint16_t rb = (r1 >= r0) ? r1 : r0;
+                    uint16_t v = (uint16_t)(rb + add);
+                    if (v > p->best1) p->best1 = v;
+                } else {
+                    uint16_t v = (uint16_t)(r0 + add);
+                    if (v > p->best0) p->best0 = v;
+                    if (r1 != 0) {
+                        v = (uint16_t)(r1 + add);
+                        if (v > p->best1) p->best1 = v;
+                    }
+                }
+                p->i = ai_chunk_next[i];
+                p->state = 2;
             }
         }
+dp_next:
+        ;
     }
-
-    if (ai_memo_used < (MEMO_SIZE - 1)) {
-        ai_memo_key[probe] = mask;
-        ai_memo_p0[probe] = (uint8_t)best0;
-        ai_memo_p1[probe] = (uint8_t)best1;
-        ai_memo_hi[probe] = (uint8_t)((uint8_t)(best0 >> 8) | (uint8_t)((best1 >> 8) << 4));
-        ai_memo_used++;
-    }
-    *out1 = best1;
-    return best0;
 }
 
 static void decode_candidate(const Card *hand, uint16_t cm, Card *out, uint8_t *outLen)
@@ -613,7 +688,7 @@ void ai_cpu_move(const GameState *g, AiMove *out)
 }
 
 /* scratch buffer shared with the loader (AI is never running while loading);
- * it lives in $A000-$BFFF, which storage.c maps in while loading ($01=$36) */
+ * it lives in bss_ai, which storage.c maps in while loading ($01=$36) */
 void *ai_scratch(void)
 {
     return (void *)&ai_ram;

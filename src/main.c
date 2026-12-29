@@ -5,18 +5,21 @@
  * keyboard + joystick port 2 input and custom CBM IEC disk storage.
  * Game mechanics follow the sibling "zoliky-95" rules engine (see src/game/).
  *
- * Memory map (see docs/MEMORY.md):
+ * Memory map (see docs/MEMORY.md; enforced per build by tools/check_map.py):
  *   $0801-$087F  BASIC stub + Oscar64 startup
- *   $0880-$A11D  program: code, data, 2 B IEC bss
- *   $A11E-$A24B  free padding before the soft stack (302 B)
- *   $A24C-$A50B  soft stack (704 B: 335 B STACK + 361 B static + 8 B sstack)
- *   $A50C-$B9EC  AI/UI/sound/cfg/input working region (bss_ai) - RAM under
+ *   $0880-$9A52  program code (37,330 B in the production build)
+ *   $9A52-$A142  read-only data (1,776 B)
+ *   $A142-$A143  2 B IEC bss
+ *   $A144-$A24B  free padding before the soft stack (264 B)
+ *   $A24C-$A50B  soft stack (704 B: 289 B STACK + 407 B static + 8 B sstack)
+ *   $A50C-$A51A  ro_gap_low packed read-only table (v_cont)
+ *   $A51B-$B9FA  AI/UI/sound/cfg/input working region (bss_ai) - RAM under
  *                BASIC ROM, visible in gameplay ($01=$35) and KERNAL I/O ($36)
- *   $B9EC-$B9FB  ro_gap_low packed read-only table (v_cont)
  *   $B9FB-$B9FF  free (5 B before mus_r1)
  *   $BA00-$BFFF  relocated BAL8TRO music player (mus_r1)
- *   $C000-$C603  game state + UI/engine scratch (bss_high)
- *   $C604-$C621  ro_gap_mid packed read-only tables (dot_pat/suit_chars/hex_chars)
+ *   $C000-$C01C  ro_gap_mid packed read-only tables (dot_pat/suit_chars/hex_chars)
+ *   $C01D-$C61E  game state + UI/engine scratch (bss_high)
+ *   $C61F-$C621  free (3 B before mus_r2)
  *   $C622-$CBFF  relocated BAL8TRO music data (mus_r2)
  *   $CC00-$CFE7  VIC hires colour matrix, $CFF8-$CFFF sprite pointers (VIC bank 3)
  *   $D000-$DFFF  I/O
@@ -28,9 +31,10 @@
  * visible). KERNAL/disk I/O windows use $01=$36 (KERNAL + I/O visible, BASIC
  * RAM); the CPU AI runs in $35 where $A000-$BFFF is already RAM.
  *
- * The $A50C boundary matches the scripted test builds: moving bss_ai up leaves
- * room in main for code/stack growth while keeping the gap regions disjoint
- * from mus_r1/mus_r2.
+ * The regions are physically disjoint: bss_ai's region ends at $BA00 (the
+ * actual section ends $B9FB), bss_high's ends at $C622 (actual end $C61F),
+ * and the three music regions are separate. The same declarations are used by
+ * the scripted test builds in tests/vice/script_main.c.
  */
 #include <c64/vic.h>
 #include <c64/cia.h>
@@ -43,26 +47,26 @@
 #include "c64/storage.h"
 #include "c64/ui.h"
 
-/* no heap; 704 B soft stack covers recursive dp_solve worst-case dynamic use */
+/* no heap; 704 B soft stack (iterative dp_solve uses static frames) */
 #pragma heapsize(0)
 #pragma stacksize(704)
 
 #pragma region( main, 0x0880, 0xA50C, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
-#pragma region( bss_high, 0xC000, 0xCC00, , , {bss_high} )
 #pragma section( bss_ai, 0, , , bss )
-#pragma region( bss_ai, 0xA50C, 0xC000, , , {bss_ai} )
+/* small read-only tables packed at the start of the working-state regions */
+#pragma section( ro_gap_low, 0 )
+#pragma section( ro_gap_mid, 0 )
 /* relocated BAL8TRO music blob (see tools/music/gen_music.py) */
 #pragma section( mus_boot, 0 )
-#pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )
-/* small read-only tables packed into unused gaps between the music regions */
-#pragma section( ro_gap_low, 0 )
-#pragma region( ro_gap_low, 0xB9EC, 0xBA00, , , {ro_gap_low} )
-#pragma section( ro_gap_mid, 0 )
-#pragma region( ro_gap_mid, 0xC604, 0xC622, , , {ro_gap_mid} )
 #pragma section( mus_r1, 0 )
-#pragma region( mus_r1, 0xBA00, 0xC000, , , {mus_r1} )
 #pragma section( mus_r2, 0 )
+#pragma region( ro_gap_low, 0xA50C, 0xA51B, , , {ro_gap_low} )
+#pragma region( bss_ai, 0xA51B, 0xBA00, , , {bss_ai} )
+#pragma region( ro_gap_mid, 0xC000, 0xC01D, , , {ro_gap_mid} )
+#pragma region( bss_high, 0xC01D, 0xC622, , , {bss_high} )
+#pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )
+#pragma region( mus_r1, 0xBA00, 0xC000, , , {mus_r1} )
 #pragma region( mus_r2, 0xC622, 0xCC00, , , {mus_r2} )
 
 extern uint16_t rng_mix(uint16_t a, uint16_t b);

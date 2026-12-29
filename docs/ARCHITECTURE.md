@@ -104,18 +104,22 @@ cell.** Reasons:
 
 Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
-at `$CC00`, game state and engine/rules scratch at `$C000–$C603` (1 B free,
-then 29 B of packed read-only tables at `$C604–$C621`, 1 B before `mus_r2`
-at `$C622`), the AI/UI/sound/input working region (5 344 B, including the
-5 016 B `ai_ram`) in the RAM under the BASIC ROM (`$A50C–$B9EC`, then 15 B
-of packed table at `$B9EC–$B9FB` and 5 B free before `mus_r1` at `$BA00`),
-the relocated BAL8TRO music runtime at `$0400–$07FF`, `$BA00–$BFFF` and
-`$C622–$CBFF`, and the program itself in `$0880–$A50B` (code 37 307 B,
-data 1 776 B, BSS 2 B, 704 B soft stack, 287 B free before the stack). The PRG also carries a
-boot-only `mus_boot` image at `$CC00–$CFFF` (over the colour-matrix range),
-copied to `$0400` before `gfx_init()` clears the matrix, which is why the PRG
-is 51 201 B. An earlier layout (bitmap at `$A000`, matrix at `$8400`)
-overlapped the colour matrix with code/rodata and was discarded.
+at `$CC00`, game state and engine/rules scratch in `bss_high` (`$C01D–$C61F`,
+1 538 B) with 29 B of packed read-only tables at `$C000–$C01D` before it and
+3 B free before `mus_r2` at `$C622`), the AI/UI/sound/input working region
+(5 344 B, including the 5 016 B `ai_ram`) in the RAM under the BASIC ROM in
+`bss_ai` (`$A51B–$B9FB`, region `$A51B–$BA00`, 5 B free before `mus_r1` at
+`$BA00`, preceded by the 15 B `ro_gap_low` table at `$A50C–$A51B`), the
+relocated BAL8TRO music runtime at `$0400–$07FF`, `$BA00–$BFFF` and
+`$C622–$CBFF`, and the program itself in `$0880–$A50B` (code 37 330 B,
+data 1 776 B, BSS 2 B, 704 B soft stack, 264 B free before the stack). The
+PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF` (over the
+colour-matrix range), copied to `$0400` before `gfx_init()` clears the
+matrix, which is why the PRG is 51 201 B. All regions are physically disjoint
+and `tools/check_map.py` validates every production and scripted build's map
+and generated assembly against the layout and worst-case dynamic stack path.
+An earlier layout (bitmap at `$A000`, matrix at `$8400`) overlapped the
+colour matrix with code/rodata and was discarded.
 
 ### 1.4 Controller / Xbox dongle compatibility
 
@@ -506,23 +510,33 @@ rebuilding it), so high scores and settings survive emulator restarts.
 * `dp_solve(mask)` computes the best `(card count, points)` partition of a
   hand mask with an open-addressing memo table of 512 entries (packed to 5 B
   per entry: 16-bit mask key, two 8-bit points bytes and one high-nibble byte
-  for both card counts); it also tracks
-  the best partition containing a pure run so an unopened CPU knows whether it
-  can satisfy the opening requirement. The recursive solver reaches up to 14
-  frames on a 13-card hand (14×22 B + main's 6 B = 314 B of soft stack); the
-  704 B stack budget leaves 333 B of dynamic area below the initial SP (19 B
-  spare over the worst path), so a full round-3 hard CPU turn no longer
-  overflows into `bss`/game state (the earlier 432 B budget had only 59 B of
-  dynamic area and froze mid-turn).
+  for both card counts); it also tracks the best partition containing a pure
+  run so an unopened CPU knows whether it can satisfy the opening requirement.
+  It is an iterative DFS using a fixed 14-entry × 11 B frame array (154 B in
+  the compiler's static stack, bounded by `MAX_AI_HAND + 1`), not recursion.
+  The earlier recursive solver used 24 B per dynamic frame and needed 14
+  frames on a 13-card hand (`main` 6 B + 14×24 B = 342 B, more than the 333 B
+  usable STACK section, silently spilling into the padding below it); the
+  iterative solver has no dynamic frame growth, leaving 287 B usable STACK
+  spare in production. `tools/check_map.py` derives the worst dynamic call
+  path (including the raster IRQ handler) from the generated assembly and
+  fails the build if it plus a 16 B margin does not fit the usable STACK
+  section or if any recursive call cycle appears.
 * `reconstruct()` recovers the chosen melds; `pick_best_discard()` scores
   each remaining card by meld potential, static value and opponent
   observation; `find_joker_swaps()` finds swap opportunities on table sets.
 * Difficulty tuning (easy/normal/hard) as listed in [RULES.md](RULES.md).
-* All AI working arrays (`ai_ram`, 5 016 bytes, 392 candidate entries; max
-  observed 387) live in the `bss_ai` region (`$A50C–$B9EC`), together with
-  the relocated UI/sound/cfg/input/storage state and meld layout scratch
-  (328 B); the rest of the code never touches that memory during normal play.
-  The old 1 024 B `ai_seen` bitmap was removed to make room for the relocated
+* All AI working arrays (`ai_ram`, 5 016 bytes at `$A642–$B9DA`, 392
+  candidate entries; max observed 387) live in the `bss_ai` region
+  (`$A51B–$B9FB`, region `$A51B–$BA00`), together with the relocated
+  UI/sound/cfg/input/storage state and meld layout scratch (328 B); the rest
+  of the code never touches that memory during normal play. `ro_gap_low`
+  (`v_cont`, 15 B at `$A50C–$A51B`) precedes it and `ro_gap_mid`
+  (`dot_pat`/`suit_chars`/`hex_chars`, 29 B at `$C000–$C01D`) precedes
+  `bss_high`; compile-time assertions pin `sizeof(ai_ram) >= sizeof(GameState)
+  + 108` (staged state plus seen array), the 1 173-byte C64 `GameState`, the
+  7-byte `SaveHeader`/1 180-byte save and the UI string buffers. The old
+  1 024 B `ai_seen` bitmap was removed to make room for the relocated
   `mus_r1` music region at `$BA00–$BFFF`; the exact DP results and search
   behaviour are unchanged.
 

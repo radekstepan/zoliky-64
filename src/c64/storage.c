@@ -168,12 +168,16 @@ typedef struct {
     uint16_t sum;
 } SaveHeader;
 
-/* All game data (cfg, game state) lives in $C000-$CBFF and the code/stack in
- * $0880-$9FFF, so everything stays visible while the KERNAL is mapped in
+/* on-disk ZOLIKY.SAV header is exactly 7 bytes; with GameState it is 1,180 B */
+typedef char storage_assert_save_header[(sizeof(SaveHeader) == 7) ? 1 : -1];
+typedef char storage_assert_save_size[(sizeof(SaveHeader) + sizeof(GameState) == 1180) ? 1 : -1];
+
+/* All game data (cfg in $A51B-$B9FB, game state in $C01D-$C61F) and the
+ * code/stack in $0880-$A50C stay visible while the KERNAL is mapped in
  * ($01=$36, BASIC off): the custom IEC routines read and write our buffers
  * directly. The save is first loaded into the AI scratch area (RAM under
- * BASIC, also visible in $01=$36); only after the header, checksum and full
- * GameState validation pass is it copied over the live state. */
+ * BASIC in bss_ai, also visible in $01=$36); only after the header, checksum
+ * and full GameState validation pass is it copied over the live state. */
 extern void *ai_scratch(void);
 
 bool storage_save_game(const void *state, uint16_t len)

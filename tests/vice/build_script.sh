@@ -68,4 +68,9 @@ if [ ! -s "$OUT" ]; then
     echo "build_script.sh: failed to build $OUT" >&2
     exit 1
 fi
+if ! python3 "$ROOT/tools/check_map.py" "${OUT%.prg}.map" "${OUT%.prg}.asm"; then
+    rm -f "$OUT" "$KEYFILE"
+    echo "build_script.sh: map check failed for $OUT" >&2
+    exit 1
+fi
 printf '%s\n' "$KEY" > "$KEYFILE"

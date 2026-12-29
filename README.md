@@ -122,18 +122,19 @@ screen-by-screen map and the Xbox-vs-DB9 discussion.
 
 ## Building
 
-Requirements: a C99 host compiler, Python 3 (only to regenerate art), and
-Oscar64 **v1.32.273**. This workspace keeps a built checkout at
+Requirements: a C99 host compiler, Python 3 (map/stack checker and art
+generator), and Oscar64 **v1.32.273**. This workspace keeps a built checkout at
 `tools/oscar64-src/bin/oscar64` (third-party upstream source at tag
 `v1.32.273`, built with CMake and excluded from git via `.gitignore`); the
 Makefile uses it automatically when present, otherwise it falls back to
 `oscar64` on `PATH` or `OSCAR64=/path/to/oscar64`.
 
 ```sh
-make            # build build/zoliky64.prg  (Oscar64 -tm=c64 -Os -Oo)
+make            # build build/zoliky64.prg; runs tools/check_map.py on the map/asm
+make check-map  # re-check production regions, music bounds and stack margin
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # 46 engine tests + 4 ASan UI text tests + rules (1,500) and AI (401) tests
-make vice-test  # 28 scripted VICE integration checks (x64sc + c1541, ~7 min)
+make test       # map check + 46 engine + 4 ASan UI text + rules (1,500) + AI (401) tests
+make vice-test  # 35 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots
@@ -199,6 +200,7 @@ tests/host/             test_engine.c, test_ui_text.c, diff_rules.c, diff_ai.c, 
 tests/vice/             scripted VICE test binary and runner scripts
 tools/art/              Python font/asset generator + mock-ups
 tools/music/            BAL8TRO extract (by Jammer) + relocation generator
+tools/check_map.py      memory-region/music-bound/dynamic-stack map checker
 tools/export_ai_cases.ts     zoliky-95 → C AI differential fixture exporter
 tools/export_rules_cases.ts  zoliky-95 → C rules/meld fixture exporter
 tools/oscar64-src/      bundled Oscar64 v1.32.273
