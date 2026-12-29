@@ -1,5 +1,11 @@
 #include "cards.h"
 
+#ifdef __C64__
+#define CARD_NOINLINE __noinline
+#else
+#define CARD_NOINLINE
+#endif
+
 uint8_t card_code_of_id(uint8_t id)
 {
     return id >= 54 ? (uint8_t)(id - 54) : id;
@@ -29,17 +35,17 @@ uint8_t suit_rank_code(uint8_t suit, uint8_t rank)
     return (uint8_t)(suit * 13 + rank);
 }
 
-bool card_is_joker(const Card *c)
+CARD_NOINLINE bool card_is_joker(const Card *c)
 {
     return card_id_is_joker(c->id);
 }
 
-uint8_t card_suit(const Card *c)
+CARD_NOINLINE uint8_t card_suit(const Card *c)
 {
     return code_suit(card_code_of_id(c->id));
 }
 
-uint8_t card_rank(const Card *c)
+CARD_NOINLINE uint8_t card_rank(const Card *c)
 {
     return code_rank(card_code_of_id(c->id));
 }

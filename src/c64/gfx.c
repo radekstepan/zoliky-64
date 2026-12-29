@@ -75,86 +75,239 @@ void gfx_wait_frame(void)
     while (vic.raster != 0) ;
 }
 
-void gfx_clear(uint8_t bg)
-{
-    uint16_t i;
-    uint8_t c = (uint8_t)((bg << 4) | (bg & 15));
-    for (i = 0; i < 8000; i++) GFX_BITMAP[i] = 0;
-    for (i = 0; i < 1000; i++) GFX_SCREEN[i] = c;
-}
-
-/* C64 hires bitmap layout: each 8x8 character cell is 8 consecutive bytes.
- * cell (col,row) lives at bitmap offset ((row * 40 + col) * 8). */
-#define GFX_CELLPTR(col, row) (GFX_BITMAP + ((((uint16_t)(row) * 40u + (uint16_t)(col)) << 3)))
-#define GFX_SCRPTR(col, row)  (GFX_SCREEN + ((uint16_t)(row) * 40u + (uint16_t)(col)))
+/* cell index = row * 40 + col; screen = $CC00 + idx, bitmap = $E000 + idx * 8 */
+#define CELL_IDX(col, row) ((uint16_t)((uint16_t)(col) + (uint16_t)(row) * 40u))
+#define BITMAP_IDX(idx)    ((uint16_t)((uint16_t)(idx) << 3))
 
 void gfx_bar(uint8_t col, uint8_t row, uint8_t w, uint8_t h, uint8_t fg, uint8_t bg)
 {
-    uint8_t cbyte = (uint8_t)((fg << 4) | (bg & 15));
-    uint8_t r, c, y;
-    for (r = 0; r < h; r++) {
-        volatile uint8_t *sp = GFX_SCRPTR(col, (uint8_t)(row + r));
-        volatile uint8_t *dp = GFX_CELLPTR(col, (uint8_t)(row + r));
-        for (c = 0; c < w; c++) {
-            sp[c] = cbyte;
-            dp[0] = 0; dp[1] = 0; dp[2] = 0; dp[3] = 0;
-            dp[4] = 0; dp[5] = 0; dp[6] = 0; dp[7] = 0;
-            dp += 8;
-        }
+    uint16_t idx = CELL_IDX(col, row);
+    volatile uint8_t *rowsp = GFX_SCREEN + idx;
+    volatile uint8_t *rowbp = GFX_BITMAP + BITMAP_IDX(idx);
+    volatile uint8_t *sp;
+    volatile uint8_t *bp;
+    uint8_t cb = (uint8_t)((fg << 4) | (bg & 15));
+    __asm volatile {
+        lda w
+        beq gb_done
+        lda h
+        beq gb_done
+    gb_row:
+        lda rowsp
+        sta sp
+        lda rowsp+1
+        sta sp+1
+        lda rowbp
+        sta bp
+        lda rowbp+1
+        sta bp+1
+        ldx w
+    gb_cell:
+        ldy #0
+        lda cb
+        sta (sp),y
+        lda #0
+        sta (bp),y
+        iny
+        sta (bp),y
+        iny
+        sta (bp),y
+        iny
+        sta (bp),y
+        iny
+        sta (bp),y
+        iny
+        sta (bp),y
+        iny
+        sta (bp),y
+        iny
+        sta (bp),y
+        inc sp
+        bne gb_sp_ok
+        inc sp+1
+    gb_sp_ok:
+        clc
+        lda bp
+        adc #8
+        sta bp
+        bcc gb_bp_ok
+        inc bp+1
+    gb_bp_ok:
+        dex
+        bne gb_cell
+        lda rowsp
+        clc
+        adc #40
+        sta rowsp
+        bcc gb_rsp_ok
+        inc rowsp+1
+    gb_rsp_ok:
+        lda rowbp
+        clc
+        adc #$40
+        sta rowbp
+        lda rowbp+1
+        adc #1
+        sta rowbp+1
+        dec h
+        bne gb_row
+    gb_done:
     }
+    (void)sp; (void)bp;
 }
 
 void gfx_felt(uint8_t col, uint8_t row, uint8_t w, uint8_t h, uint8_t style)
 {
+    uint16_t idx = CELL_IDX(col, row);
     uint8_t fg = (style == 0) ? COL_GREEN : COL_BLACK;
     uint8_t bg = (style == 0) ? COL_BLACK : COL_BLUE;
-    uint8_t cbyte = (uint8_t)((fg << 4) | bg);
-    uint8_t r, c;
-    for (r = 0; r < h; r++) {
-        volatile uint8_t *sp = GFX_SCRPTR(col, (uint8_t)(row + r));
-        volatile uint8_t *dp = GFX_CELLPTR(col, (uint8_t)(row + r));
-        for (c = 0; c < w; c++) {
-            sp[c] = cbyte;
-            dp[0] = felt_pat[0]; dp[1] = felt_pat[1]; dp[2] = felt_pat[2]; dp[3] = felt_pat[3];
-            dp[4] = felt_pat[4]; dp[5] = felt_pat[5]; dp[6] = felt_pat[6]; dp[7] = felt_pat[7];
-            dp += 8;
-        }
+    volatile uint8_t *rowsp = GFX_SCREEN + idx;
+    volatile uint8_t *rowbp = GFX_BITMAP + BITMAP_IDX(idx);
+    volatile uint8_t *sp;
+    volatile uint8_t *bp;
+    uint8_t cb = (uint8_t)((fg << 4) | bg);
+    __asm volatile {
+        lda w
+        beq gf_done
+        lda h
+        beq gf_done
+    gf_row:
+        lda rowsp
+        sta sp
+        lda rowsp+1
+        sta sp+1
+        lda rowbp
+        sta bp
+        lda rowbp+1
+        sta bp+1
+        ldx w
+    gf_cell:
+        ldy #0
+        lda cb
+        sta (sp),y
+        lda #$80
+        sta (bp),y
+        iny
+        lda #$00
+        sta (bp),y
+        iny
+        lda #$08
+        sta (bp),y
+        iny
+        lda #$00
+        sta (bp),y
+        iny
+        lda #$20
+        sta (bp),y
+        iny
+        lda #$00
+        sta (bp),y
+        iny
+        lda #$01
+        sta (bp),y
+        iny
+        lda #$00
+        sta (bp),y
+        inc sp
+        bne gf_sp_ok
+        inc sp+1
+    gf_sp_ok:
+        clc
+        lda bp
+        adc #8
+        sta bp
+        bcc gf_bp_ok
+        inc bp+1
+    gf_bp_ok:
+        dex
+        bne gf_cell
+        lda rowsp
+        clc
+        adc #40
+        sta rowsp
+        bcc gf_rsp_ok
+        inc rowsp+1
+    gf_rsp_ok:
+        lda rowbp
+        clc
+        adc #$40
+        sta rowbp
+        lda rowbp+1
+        adc #1
+        sta rowbp+1
+        dec h
+        bne gf_row
+    gf_done:
     }
-}
-
-void gfx_cell_color(uint8_t col, uint8_t row, uint8_t fg, uint8_t bg)
-{
-    *GFX_SCRPTR(col, row) = (uint8_t)((fg << 4) | (bg & 15));
+    (void)sp; (void)bp;
 }
 
 void gfx_cell_zero(uint8_t col, uint8_t row, uint8_t fg, uint8_t bg)
 {
-    volatile uint8_t *d = GFX_CELLPTR(col, row);
-    d[0] = 0; d[1] = 0; d[2] = 0; d[3] = 0; d[4] = 0; d[5] = 0; d[6] = 0; d[7] = 0;
-    *GFX_SCRPTR(col, row) = (uint8_t)((fg << 4) | (bg & 15));
-}
-
-void gfx_cell_solid(uint8_t col, uint8_t row, uint8_t fg, uint8_t bg)
-{
-    volatile uint8_t *d = GFX_CELLPTR(col, row);
-    d[0] = 0xFF; d[1] = 0xFF; d[2] = 0xFF; d[3] = 0xFF; d[4] = 0xFF; d[5] = 0xFF; d[6] = 0xFF; d[7] = 0xFF;
-    *GFX_SCRPTR(col, row) = (uint8_t)((fg << 4) | (bg & 15));
+    uint16_t idx = CELL_IDX(col, row);
+    volatile uint8_t *sp = GFX_SCREEN + idx;
+    volatile uint8_t *dp = GFX_BITMAP + BITMAP_IDX(idx);
+    uint8_t cb = (uint8_t)((fg << 4) | (bg & 15));
+    __asm volatile {
+        ldy #0
+        lda cb
+        sta (sp),y
+        lda #0
+        sta (dp),y
+        iny
+        sta (dp),y
+        iny
+        sta (dp),y
+        iny
+        sta (dp),y
+        iny
+        sta (dp),y
+        iny
+        sta (dp),y
+        iny
+        sta (dp),y
+        iny
+        sta (dp),y
+    }
+    (void)sp; (void)dp;
 }
 
 void gfx_cell(uint8_t col, uint8_t row, const uint8_t *pat, uint8_t fg, uint8_t bg)
 {
-    volatile uint8_t *d = GFX_CELLPTR(col, row);
-    d[0] = pat[0]; d[1] = pat[1]; d[2] = pat[2]; d[3] = pat[3];
-    d[4] = pat[4]; d[5] = pat[5]; d[6] = pat[6]; d[7] = pat[7];
-    *GFX_SCRPTR(col, row) = (uint8_t)((fg << 4) | (bg & 15));
-}
-
-void gfx_cell_packed(uint8_t col, uint8_t row, const uint8_t *pat, uint8_t colbyte)
-{
-    volatile uint8_t *d = GFX_CELLPTR(col, row);
-    d[0] = pat[0]; d[1] = pat[1]; d[2] = pat[2]; d[3] = pat[3];
-    d[4] = pat[4]; d[5] = pat[5]; d[6] = pat[6]; d[7] = pat[7];
-    *GFX_SCRPTR(col, row) = colbyte;
+    uint16_t idx = CELL_IDX(col, row);
+    volatile uint8_t *sp = GFX_SCREEN + idx;
+    volatile uint8_t *dp = GFX_BITMAP + BITMAP_IDX(idx);
+    uint8_t cb = (uint8_t)((fg << 4) | (bg & 15));
+    __asm volatile {
+        ldy #0
+        lda (pat),y
+        sta (dp),y
+        iny
+        lda (pat),y
+        sta (dp),y
+        iny
+        lda (pat),y
+        sta (dp),y
+        iny
+        lda (pat),y
+        sta (dp),y
+        iny
+        lda (pat),y
+        sta (dp),y
+        iny
+        lda (pat),y
+        sta (dp),y
+        iny
+        lda (pat),y
+        sta (dp),y
+        iny
+        lda (pat),y
+        sta (dp),y
+        ldy #0
+        lda cb
+        sta (sp),y
+    }
+    (void)sp; (void)dp;
 }
 
 void gfx_box(uint8_t col, uint8_t row, uint8_t w, uint8_t h, uint8_t fill, uint8_t line)
@@ -178,25 +331,212 @@ uint8_t gfx_strlen(const char *s)
     return n;
 }
 
-void gfx_text(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg)
+/* mode bits: 1 = shift 1px right, 2 = compact 6px glyph */
+static __noinline void gfx_text_draw(uint8_t col, uint8_t row, const char *s,
+                                     uint8_t fg, uint8_t bg, uint8_t mode)
 {
-    uint8_t n = gfx_strlen(s);
+    uint16_t idx = CELL_IDX(col, row);
+    volatile uint8_t *sp = GFX_SCREEN + idx;
+    volatile uint8_t *dp = GFX_BITMAP + BITMAP_IDX(idx);
+    const char *p = s;
     uint8_t cb = (uint8_t)((fg << 4) | (bg & 15));
-    uint8_t i, ch;
-    volatile uint8_t *sp = GFX_SCRPTR(col, row);
-    volatile uint8_t *dp = GFX_CELLPTR(col, row);
+    uint8_t max = (uint8_t)(40 - col);
+    volatile uint8_t *g = (volatile uint8_t *)font_glyphs;
+    uint8_t tmp = 0;
 
-    for (i = 0; i < n && (uint8_t)(col + i) < 40; i++) {
-        const uint8_t *g;
-        ch = (uint8_t)s[i];
-        if (ch >= 32) ch = (uint8_t)(ch - 32);
-        else ch = (uint8_t)(ch + 63);
-        g = font_glyphs[ch];
-        sp[i] = cb;
-        dp[0] = g[0]; dp[1] = g[1]; dp[2] = g[2]; dp[3] = g[3];
-        dp[4] = g[4]; dp[5] = g[5]; dp[6] = g[6]; dp[7] = g[7];
-        dp += 8;
+    __asm volatile {
+    gtx_loop:
+        ldy #0
+        lda max
+        bne gtx_go
+        jmp gtx_done
+    gtx_go:
+        lda (p),y
+        bne gtx_ch
+        jmp gtx_done
+    gtx_ch:
+        inc p
+        bne gtx_p_ok
+        inc p+1
+    gtx_p_ok:
+        cmp #32
+        bcc gtx_spc
+        sbc #32
+        jmp gtx_map
+    gtx_spc:
+        adc #63
+    gtx_map:
+        tax
+        asl
+        asl
+        asl
+        sta g
+        txa
+        lsr
+        lsr
+        lsr
+        lsr
+        lsr
+        sta tmp
+        lda g
+        clc
+        adc #<font_glyphs
+        sta g
+        lda tmp
+        adc #>font_glyphs
+        sta g+1
+        ldy #0
+        lda cb
+        sta (sp),y
+        inc sp
+        bne gtx_sp_ok
+        inc sp+1
+    gtx_sp_ok:
+        lda mode
+        and #2
+        beq gtx_try_r1
+        jmp gtx_c6
+    gtx_try_r1:
+        lda mode
+        and #1
+        beq gtx_norm
+        jmp gtx_r1
+    gtx_norm:
+        lda (g),y
+        sta (dp),y
+        iny
+        lda (g),y
+        sta (dp),y
+        iny
+        lda (g),y
+        sta (dp),y
+        iny
+        lda (g),y
+        sta (dp),y
+        iny
+        lda (g),y
+        sta (dp),y
+        iny
+        lda (g),y
+        sta (dp),y
+        iny
+        lda (g),y
+        sta (dp),y
+        iny
+        lda (g),y
+        sta (dp),y
+        jmp gtx_adv
+    gtx_c6:
+        lda mode
+        and #1
+        beq gtx_c6_plain
+        jmp gtx_c6_r1
+    gtx_c6_plain:
+        lda #0
+        sta (dp),y
+        lda (g),y
+        iny
+        sta (dp),y
+        lda (g),y
+        iny
+        sta (dp),y
+        lda (g),y
+        iny
+        sta (dp),y
+        lda (g),y
+        iny
+        sta (dp),y
+        lda (g),y
+        iny
+        sta (dp),y
+        ldy #6
+        lda (g),y
+        sta (dp),y
+        ldy #7
+        lda #0
+        sta (dp),y
+        jmp gtx_adv
+    gtx_r1:
+        lda (g),y
+        lsr
+        sta (dp),y
+        iny
+        lda (g),y
+        lsr
+        sta (dp),y
+        iny
+        lda (g),y
+        lsr
+        sta (dp),y
+        iny
+        lda (g),y
+        lsr
+        sta (dp),y
+        iny
+        lda (g),y
+        lsr
+        sta (dp),y
+        iny
+        lda (g),y
+        lsr
+        sta (dp),y
+        iny
+        lda (g),y
+        lsr
+        sta (dp),y
+        iny
+        lda (g),y
+        lsr
+        sta (dp),y
+        jmp gtx_adv
+    gtx_c6_r1:
+        lda #0
+        sta (dp),y
+        lda (g),y
+        lsr
+        iny
+        sta (dp),y
+        lda (g),y
+        lsr
+        iny
+        sta (dp),y
+        lda (g),y
+        lsr
+        iny
+        sta (dp),y
+        lda (g),y
+        lsr
+        iny
+        sta (dp),y
+        lda (g),y
+        lsr
+        iny
+        sta (dp),y
+        ldy #6
+        lda (g),y
+        lsr
+        sta (dp),y
+        ldy #7
+        lda #0
+        sta (dp),y
+    gtx_adv:
+        clc
+        lda dp
+        adc #8
+        sta dp
+        bcc gtx_dp_ok
+        inc dp+1
+    gtx_dp_ok:
+        dec max
+        jmp gtx_loop
+    gtx_done:
     }
+    (void)sp; (void)dp; (void)p; (void)g; (void)tmp;
+}
+
+__noinline void gfx_text(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg)
+{
+    gfx_text_draw(col, row, s, fg, bg, 0);
 }
 
 void gfx_text_center(uint8_t row, const char *s, uint8_t fg, uint8_t bg)
@@ -206,40 +546,26 @@ void gfx_text_center(uint8_t row, const char *s, uint8_t fg, uint8_t bg)
     gfx_text(col, row, s, fg, bg);
 }
 
-void gfx_text_off(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg, uint8_t flags)
+void gfx_text_c6(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg)
 {
-    uint8_t n = gfx_strlen(s);
-    uint8_t cb = (uint8_t)((fg << 4) | (bg & 15));
-    uint8_t i, ch, k;
-    volatile uint8_t *sp = GFX_SCRPTR(col, row);
-    volatile uint8_t *dp = GFX_CELLPTR(col, row);
-
-    for (i = 0; i < n && (uint8_t)(col + i) < 40; i++) {
-        const uint8_t *g;
-        ch = (uint8_t)s[i];
-        if (ch >= 32) ch = (uint8_t)(ch - 32);
-        else ch = (uint8_t)(ch + 63);
-        g = font_glyphs[ch];
-        sp[i] = cb;
-        for (k = 0; k < 8; k++) {
-            uint8_t v;
-            if (flags & GFX_TEXT_C6) {
-                v = (k == 0 || k == 7) ? 0 : g[(k == 6) ? 6 : (uint8_t)(k - 1)];
-            } else {
-                v = g[k];
-            }
-            if (flags & GFX_TEXT_R1) v = (uint8_t)(v >> 1);
-            dp[k] = v;
-        }
-        dp += 8;
-    }
+    gfx_text_draw(col, row, s, fg, bg, 2);
 }
 
-void gfx_text_center_off(uint8_t row, const char *s, uint8_t fg, uint8_t bg, uint8_t flags)
+void gfx_text_c6_r1(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg)
+{
+    gfx_text_draw(col, row, s, fg, bg, 3);
+}
+
+void gfx_text_r1(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg)
+{
+    gfx_text_draw(col, row, s, fg, bg, 1);
+}
+
+void gfx_text_center_c6(uint8_t row, const char *s, uint8_t fg, uint8_t bg)
 {
     uint8_t n = gfx_strlen(s);
     uint8_t col = (n < 40) ? (uint8_t)((40 - n) >> 1) : 0;
-    gfx_text_off(col, row, s, fg, bg, flags);
+    gfx_text_c6(col, row, s, fg, bg);
 }
 
 void gfx_text_right(uint8_t right_col, uint8_t row, const char *s, uint8_t fg, uint8_t bg)

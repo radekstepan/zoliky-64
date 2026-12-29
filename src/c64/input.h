@@ -19,6 +19,8 @@ extern uint8_t input_key_cols[8];   /* keyboard matrix columns (bit clear = pres
 extern uint8_t input_held[IN_COUNT];
 
 void input_init(void);
+void input_start_irq(void);
+void input_irq_sample(void);
 void input_poll(void);
 bool input_event(uint8_t action);
 void input_flush(void);

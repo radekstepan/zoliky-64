@@ -4,6 +4,44 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.29 — 2026-12-29
+
+### Patch changes
+
+- Bound rendering to one PAL frame per dirty job and latch input at a fixed
+  50 Hz cadence. `src/c64/ui.c` drains 16 dirty flags through
+  `game_render_next()` one bounded component per frame (2-row felt bands,
+  two-half meld clears, one meld card per frame, 2-column hand bands, split
+  action-bar/status background and labels, incremental meld flash and
+  table-highlight redraw); `ui_busy()` pauses game input dispatch while the
+  scheduler paints while the raster IRQ keeps sampling. `input.c` latches
+  edges/repeats in `input_irq_sample()` from `music_irq_tick()` and
+  `input_poll()` swaps pending events under `SEI`/`CLI`. The diag panel
+  redraws only when the input matrix changes, navigation no longer calls
+  `gfx_clear()` (removed from the code), repeated card cell patterns are
+  pre-shifted (`rank_cells_r1`, `pip_small_r1`, `star_cell_r1`, shared
+  `expand_nibble`), and full/mini cards share a direct `card_draw_front()`
+  blitter. `rules_organize()` drops `o_final`/`o_avail` scratch and repeated
+  tail work while staying exact on 1,500 fixtures and 200,000 random meld
+  inputs; read-only tables moved to `ro_gap_ai`/`ro_gap_hi`, the soft stack
+  was tightened to 683 B, and pre-shifted data/card rendering keep the
+  build inside the map. New VICE scenarios `28_frame_budget` (75 scheduler
+  jobs, worst 17,869 cycles <= 19,656) and `29_key_edge_redraw` (hardware
+  joystick edge survives the 75-frame worst redraw) cover the frame bound
+  and key-edge survival; `27_cpu_ai_budget` still passes at 959,914 cycles
+  (~48.8 PAL frames, <= 982,800). Production map: code 37,150 B, data
+  1,988 B, BSS 0 B, 683 B stack (318 B STACK `$A261–$A39F` / 316 B usable,
+  365 B static frames, 224 B iterative `dp_solve` frames), 255 B free before
+  the stack at `$A261`; `ro_gap_ai` 152 B + `bss_ai` 5,189 B ending `$B9F8`
+  (8 B before `mus_r1`), `ro_gap_hi` 103 B + `bss_high` 1,427 B ending
+  `$C617` (11 B before `mus_r2`); PRG 51,201 B. Tightest scripted build
+  (`27_cpu_ai_budget`, step 22): 37,368 B code + 2,001 B data ending `$A249`,
+  24 B free; frame-budget/key-edge hooks end at `$A1D1`/`$A1AA`
+  (144/183 B free). Verified `make`, `make test` (48 engine + 4 UI text,
+  rules 1,500/0, AI 401/0), `make d64` and full `make vice-test` (38 checks,
+  0 failures). Changeset:
+  [`0030-bounded-render-input-latch.md`](.changeset/0030-bounded-render-input-latch.md)
+
 ## 0.1.28 — 2026-12-29
 
 ### Patch changes

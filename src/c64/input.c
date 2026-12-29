@@ -17,7 +17,9 @@ uint8_t input_key_cols[8];
 uint8_t input_held[IN_COUNT];
 static uint16_t input_events;
 static uint16_t input_prev;
+static uint16_t input_irq_events;
 static uint8_t repeat_timer[4];
+static uint8_t input_irq_active;
 #pragma bss(bss)
 
 void input_init(void)
@@ -31,6 +33,8 @@ void input_init(void)
     for (i = 0; i < IN_COUNT; i++) input_held[i] = 0;
     input_events = 0;
     input_prev = 0;
+    input_irq_events = 0;
+    input_irq_active = 0;
     for (i = 0; i < 4; i++) repeat_timer[i] = 0;
 }
 
@@ -59,14 +63,13 @@ static bool kdown(uint8_t col, uint8_t row)
     return (input_key_cols[col] & (uint8_t)(1u << row)) == 0;
 }
 
-void input_poll(void)
+static void input_step(void)
 {
     uint16_t now = 0;       /* bitmask over IN_* */
     uint8_t i;
     bool shift, ku, kd, kl, kr;
     uint8_t joy;
 
-    input_events = 0;
     raw_scan();
 
     shift = kdown(1, 7) || kdown(6, 4);
@@ -122,6 +125,34 @@ void input_poll(void)
     for (i = 0; i < IN_COUNT; i++) input_held[i] = (now & (uint16_t)(1u << i)) ? 1 : 0;
 }
 
+void input_start_irq(void)
+{
+    input_irq_events = 0;
+    input_irq_active = 1;
+}
+
+void input_irq_sample(void)
+{
+    if (input_irq_active) {
+        input_events = 0;
+        input_step();
+        input_irq_events |= input_events;
+    }
+}
+
+void input_poll(void)
+{
+    if (!input_irq_active) {
+        input_events = 0;
+        input_step();
+        return;
+    }
+    __asm { sei }
+    input_events = input_irq_events;
+    input_irq_events = 0;
+    __asm { cli }
+}
+
 bool input_event(uint8_t action)
 {
     return (input_events & (uint16_t)(1u << action)) != 0;
@@ -129,7 +160,10 @@ bool input_event(uint8_t action)
 
 void input_flush(void)
 {
+    __asm { sei }
     input_events = 0;
+    input_irq_events = 0;
+    __asm { cli }
 }
 
 /* test hook: inject logical action events (used by scripted VICE tests only) */

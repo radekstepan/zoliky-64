@@ -14,7 +14,7 @@
 #   make clean      remove build/
 
 OSCAR64 ?= $(shell if [ -x tools/oscar64-src/bin/oscar64 ]; then echo tools/oscar64-src/bin/oscar64; else echo oscar64; fi)
-OSC_FLAGS ?= -tm=c64 -Os -Oo
+OSC_FLAGS ?= -tm=c64 -Os -Oo -Oz -xz
 
 CC ?= cc
 HOST_CFLAGS ?= -std=c99 -O2 -Wall -Wextra -Wno-unknown-pragmas

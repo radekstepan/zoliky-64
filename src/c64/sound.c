@@ -1,4 +1,5 @@
 #include "sound.h"
+#include "input.h"
 #include "music_blob.h"
 #include <c64/sid.h>
 #include <c64/vic.h>
@@ -243,7 +244,7 @@ void sound_init(void)
  * both modes) and $C622-$CBFF/$0400, so it keeps ticking during disk I/O too. */
 #if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 18)
 volatile uint16_t sound_hook_ticks;
-uint16_t sound_hook_get_ticks(void)
+__noinline uint16_t sound_hook_get_ticks(void)
 {
     return sound_hook_ticks;
 }
@@ -255,6 +256,7 @@ __interrupt void music_irq_tick(void)
     sound_hook_ticks++;
 #endif
     sound_frame();
+    input_irq_sample();
 }
 
 __asm music_irq_hw

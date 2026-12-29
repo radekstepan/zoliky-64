@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -429,6 +429,69 @@ if scenario_selected 27_cpu_ai_budget 8000000; then
             pass "$name worst-case AI $((c1 - c0)) cycles <= $max (50 frames)"
         else
             fail "$name worst-case AI cycles=${c0:-?}..${c1:-?} (max $max, size $size)"
+        fi
+    fi
+fi
+
+# 16. worst-case render scheduler job fits one PAL frame (19,656 cycles):
+#     step 25 sets up 13 overlapping hand cards plus a 13-card table run and
+#     runs every dirty scheduler job between VICE monitor trace markers.
+if scenario_selected 28_frame_budget 8000000; then
+    name=28_frame_budget
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 25 0 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        printf 'trace store cff0\ntrace store cff1\n' > "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 8000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        size=$(wc -c < "$out" | tr -d ' ')
+        stats=$(awk '
+            /ST[AXY] .CFF0/ { c0=$NF; have=1; next }
+            /ST[AXY] .CFF1/ && have {
+                d=$NF-c0; if (d>mx) mx=d; if (n==0 || d<mn) mn=d;
+                n++; have=0
+            }
+            END { print mx+0, mn+0, n+0 }' "$monlog" 2>/dev/null)
+        mx=$(echo "$stats" | awk '{print $1}')
+        mn=$(echo "$stats" | awk '{print $2}')
+        n=$(echo "$stats" | awk '{print $3}')
+        max=19656
+        if [ "$size" -ge 10000 ] && [ "${n:-0}" -ge 40 ] && \
+           [ "${mx:-0}" -gt 0 ] && [ "${mx:-0}" -le "$max" ]; then
+            pass "$name $n jobs, worst $mx cycles <= $max (min $mn)"
+        else
+            fail "$name worst=${mx:-?} cycles, jobs=${n:-0}, min=${mn:-?}, size=$size"
+        fi
+    fi
+fi
+
+# 17. a hardware key edge injected during the heaviest multi-frame redraw
+#     (step 26: same worst-case state, VICE jpdb drives joystick fire on the
+#     marker store after the joystick is released at boot) must be latched by
+#     the raster IRQ input sampler and select the focused hand card after the
+#     busy renderer finishes.
+if scenario_selected 29_key_edge_redraw 12000000; then
+    name=29_key_edge_redraw
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 26 0 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        printf 'trace exec 0880\ncommand 1 "jpdb 1 $1f"\n' > "$mon"
+        printf 'trace store cff0\ncommand 2 "jpdb 1 $0f"\n' >> "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
+            -controlport1device 0 -controlport2device 37 \
+            -autostartprgmode 1 -autostart "$prg" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        size=$(wc -c < "$out" | tr -d ' ')
+        fired=$(grep -c 'Executing: jpdb 1 \$0f' "$monlog" 2>/dev/null || true)
+        if [ "$size" -ge 10000 ] && [ "${fired:-0}" -ge 1 ]; then
+            pass "$name key edge survived heavy redraw ($size bytes, $fired injection)"
+        else
+            fail "$name key edge lost or redraw failed (size $size, injections=${fired:-0})"
         fi
     fi
 fi

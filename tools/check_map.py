@@ -5,7 +5,8 @@ Fails the build on layout or stack-margin violations that the compiler's
 overlapping region declarations could otherwise hide:
 
   * every declared region stays inside its intended physical range and no
-    sections overlap the BAL8TRO music regions or each other;
+    sections overlap the BAL8TRO music regions or each other; the packed
+    ro_gap_ai/ro_gap_hi read-only sections stay inside bss_ai/bss_high;
   * `bss` ends before the soft stack, the soft stack budget is at least 683 B,
     and the worst dynamic soft-stack call path (parsed from the generated
     assembly, including an IRQ interrupting `main`) fits in the usable STACK
@@ -167,7 +168,8 @@ def main():
     # ---- structural layout ----
     required_sections = [
         "startup", "code", "data", "bss", "stack", "sstack",
-        "ro_gap_low", "ro_gap_mid", "bss_ai", "bss_high",
+        "ro_gap_low", "ro_gap_mid", "ro_gap_ai", "ro_gap_hi",
+        "bss_ai", "bss_high",
         "mus_r1", "mus_r2", "mus_boot", "heap", "zeropage",
     ]
     for name in required_sections:
@@ -190,6 +192,14 @@ def main():
             die(
                 "section %s ($%04X-$%04X) escapes its region $%04X-$%04X"
                 % (name, sec_start, sec_end, start, end)
+            )
+    for sec_name, reg_name in (("ro_gap_ai", "bss_ai"), ("ro_gap_hi", "bss_high")):
+        reg_start, reg_end = regions[reg_name][0], regions[reg_name][1]
+        sec_start, sec_end, _typ = sections[sec_name]
+        if sec_start != sec_end and not (reg_start <= sec_start <= sec_end <= reg_end):
+            die(
+                "section %s ($%04X-$%04X) escapes its region %s $%04X-$%04X"
+                % (sec_name, sec_start, sec_end, reg_name, reg_start, reg_end)
             )
 
     if "main" not in regions:
@@ -241,7 +251,8 @@ def main():
     spans = []
     for name in (
         "startup", "code", "data", "bss", "stack", "sstack",
-        "ro_gap_low", "ro_gap_mid", "bss_ai", "bss_high",
+        "ro_gap_low", "ro_gap_mid", "ro_gap_ai", "ro_gap_hi",
+        "bss_ai", "bss_high",
         "mus_r1", "mus_r2", "mus_boot",
     ):
         start, end, _typ = sections[name]
@@ -257,8 +268,12 @@ def main():
     hi_s, hi_e, _ = sections["bss_high"]
     r1_s, r1_e, _ = sections["mus_r1"]
     r2_s, r2_e, _ = sections["mus_r2"]
-    ai_end = EXPECTED_REGIONS["bss_ai"][0] if ai_s == ai_e else ai_e
-    hi_end = EXPECTED_REGIONS["bss_high"][0] if hi_s == hi_e else hi_e
+    ai_ends = [e for n in ("ro_gap_ai", "bss_ai")
+               for s, e, _t in (sections[n],) if s != e]
+    hi_ends = [e for n in ("ro_gap_hi", "bss_high")
+               for s, e, _t in (sections[n],) if s != e]
+    ai_end = max(ai_ends) if ai_ends else EXPECTED_REGIONS["bss_ai"][0]
+    hi_end = max(hi_ends) if hi_ends else EXPECTED_REGIONS["bss_high"][0]
     r1_start = EXPECTED_REGIONS["mus_r1"][0] if r1_s == r1_e else r1_s
     r2_start = EXPECTED_REGIONS["mus_r2"][0] if r2_s == r2_e else r2_s
     if not (ai_end <= 0xBA00 and ai_end <= r1_start):

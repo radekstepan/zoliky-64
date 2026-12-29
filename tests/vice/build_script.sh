@@ -33,7 +33,7 @@ hash_stdin() {
 KEY=$(
     (
         cd "$ROOT" || exit 1
-        printf 'step=%s\nfreeze=%s\nseed=%s\ndefs=%s\ncompiler=%s\n' \
+        printf 'step=%s\nfreeze=%s\nseed=%s\ndefs=%s\ncompiler=%s\nflags=-Os -Oo -Oz -xz\n' \
             "$STEP" "$FREEZE" "$SEED" "${SCRIPT_DEFS:-}" "$OSC"
         find src -type f \( -name '*.c' -o -name '*.h' \) | LC_ALL=C sort | \
         while IFS= read -r f; do
@@ -57,7 +57,7 @@ fi
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT" "$KEYFILE"
 # shellcheck disable=SC2086
-"$OSC" -tm=c64 -Os -Oo -DSCRIPT_STEP="$STEP" $EXTRA ${SCRIPT_DEFS:-} -o="$OUT" \
+"$OSC" -tm=c64 -Os -Oo -Oz -xz -DSCRIPT_STEP="$STEP" $EXTRA ${SCRIPT_DEFS:-} -o="$OUT" \
     "$ROOT/tests/vice/script_main.c" \
     "$ROOT/src/game/cards.c" "$ROOT/src/game/text.c" "$ROOT/src/game/rules.c" "$ROOT/src/game/engine.c" "$ROOT/src/game/ai.c" \
     "$ROOT/src/c64/random.c" "$ROOT/src/c64/gfx.c" "$ROOT/src/c64/cards_render.c" "$ROOT/src/c64/input.c" \

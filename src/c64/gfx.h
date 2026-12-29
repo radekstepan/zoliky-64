@@ -20,28 +20,23 @@ enum {
 void gfx_init(void);
 void gfx_wait_frame(void);
 
-void gfx_clear(uint8_t bg);
+
 void gfx_bar(uint8_t col, uint8_t row, uint8_t w, uint8_t h, uint8_t fg, uint8_t bg);
 void gfx_felt(uint8_t col, uint8_t row, uint8_t w, uint8_t h, uint8_t style);
 void gfx_box(uint8_t col, uint8_t row, uint8_t w, uint8_t h, uint8_t fill, uint8_t line);
 
 void gfx_cell_zero(uint8_t col, uint8_t row, uint8_t fg, uint8_t bg);
-void gfx_cell_solid(uint8_t col, uint8_t row, uint8_t fg, uint8_t bg);
 void gfx_cell(uint8_t col, uint8_t row, const uint8_t *pat, uint8_t fg, uint8_t bg);
-void gfx_cell_color(uint8_t col, uint8_t row, uint8_t fg, uint8_t bg);
-void gfx_cell_packed(uint8_t col, uint8_t row, const uint8_t *pat, uint8_t colbyte);
 
 uint8_t gfx_strlen(const char *s);
 void gfx_text(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg);
 void gfx_text_center(uint8_t row, const char *s, uint8_t fg, uint8_t bg);
 void gfx_text_right(uint8_t right_col, uint8_t row, const char *s, uint8_t fg, uint8_t bg);
-/* text rendering options: GFX_TEXT_R1 shifts the glyphs 1px right (left
- * padding); GFX_TEXT_C6 renders a compact 6px-high glyph (font row 5 is
- * dropped) with 1px blank scanlines above and below inside the cell */
-#define GFX_TEXT_R1 0x01
-#define GFX_TEXT_C6 0x02
-void gfx_text_off(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg, uint8_t flags);
-void gfx_text_center_off(uint8_t row, const char *s, uint8_t fg, uint8_t bg, uint8_t flags);
+/* compact 6px-high glyph (font row 5 dropped) and 1px right-shifted variants */
+void gfx_text_c6(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg);
+void gfx_text_c6_r1(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg);
+void gfx_text_r1(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg);
+void gfx_text_center_c6(uint8_t row, const char *s, uint8_t fg, uint8_t bg);
 
 /* hardware sprites (0..7) */
 void gfx_sprite_setup(uint8_t i, const uint8_t *pat64, uint8_t color);

@@ -32,13 +32,34 @@ def main():
     lines.append(" */")
     lines.append('#include "assets.h"')
     lines.append("")
+    lines.append("#pragma section( ro_gap_ai, 0 )")
+    lines.append("#pragma section( ro_gap_hi, 0 )")
+    lines.append("")
     # font: ASCII 32..95 then specials 1..16 in FONT_ORDER
+    font_rows = [FONT[ch] for ch in FONT_ORDER]
     lines.append("const uint8_t font_glyphs[FONT_COUNT][8] = {")
     for ch in FONT_ORDER:
         row = FONT[ch]
         name = ch if 32 <= ord(ch) < 127 else "0x%02X" % ord(ch)
         lines.append("    { " + fmt_bytes(row) + " }, /* %s */" % name.replace("*/", "* /"))
     lines.append("};")
+    lines.append("")
+    def shifted(rows):
+        return [[b >> 1 for b in row] for row in rows]
+    rank_idx = [18 + r for r in range(8)] + [64, 42, 49, 43, 33]
+    lines.append("/* pre-shifted 1px-right card cell patterns (cached repeats) */")
+    lines.append(fmt_2d("rank_cells_r1", shifted([font_rows[i] for i in rank_idx])))
+    lines.append("")
+    lines.append(fmt_2d("pip_small_r1", shifted([tiles.SMALL_PIP[i] for i in range(4)])))
+    lines.append("")
+    lines.append("const uint8_t star_cell_r1[8] = { " + fmt_bytes(shifted([font_rows[63 + 10]])[0]) + " };")
+    lines.append("")
+    lines.append("/* 4-bit nibble -> pixel-doubled byte (2x scale cards and big text) */")
+    lines.append("#pragma data( ro_gap_ai )")
+    lines.append("const uint8_t expand_nibble[16] = {")
+    lines.append("    " + ", ".join("0x%02X" % v for v in [0x00,0x03,0x0C,0x0F,0x30,0x33,0x3C,0x3F,0xC0,0xC3,0xCC,0xCF,0xF0,0xF3,0xFC,0xFF]) + ",")
+    lines.append("};")
+    lines.append("#pragma data( data )")
     lines.append("")
     # small pips: order hearts, spades, diamonds, clubs
     lines.append(fmt_2d("pip_small", [tiles.SMALL_PIP[i] for i in range(4)], comment="hearts, spades, diamonds, clubs"))
@@ -87,7 +108,9 @@ def main():
         "........",
     ])
     lines.append("const uint8_t felt_pat[8] = { " + fmt_bytes(felt) + " };")
+    lines.append("#pragma data( ro_gap_hi )")
     lines.append("const uint8_t back_lat[8] = { " + fmt_bytes(tiles.BACK_LAT) + " };")
+    lines.append("#pragma data( data )")
     lines.append("")
     with open(OUT, "w") as f:
         f.write("\n".join(lines) + "\n")

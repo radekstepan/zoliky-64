@@ -3,86 +3,65 @@
 /* scratch arrays for rules_organize (never called recursively) */
 #pragma section( bss_high, 0, , , bss )
 #pragma bss(bss_high)
-static Card    o_tmp[16];
-static Card    o_nonj[16];
-static uint8_t o_joker[16];
 static int8_t  o_idx[16];
 static Card    o_item[16];
-static uint8_t o_avail[16];
-static Card    o_final[16];
 #pragma bss(bss)
+
+static int8_t run_index(uint8_t rank, bool ace_low);
 
 /* ---------- run validation (trySequence from zoliky-95) ---------- */
 static MeldInfo try_sequence(const uint8_t *ranks, uint8_t non, uint8_t jokers, bool ace_low)
 {
     MeldInfo res;
-    res.valid = 0; res.points = 0; res.type = MELD_NONE; res.pure = 0;
+    uint16_t mask = 0;
+    uint8_t i, points = 0, gaps = 0;
+    int8_t prev = 0, first = 0, last = 0;
 
-    /* sorted by index: getIdx(rank) = (ace_low && rank == ACE) ? -1 : rank */
-    uint8_t sorted[16];
-    uint8_t i, k;
+    res.valid = 0; res.points = 0; res.type = MELD_NONE; res.pure = 0;
     for (i = 0; i < non; i++) {
         uint8_t r = ranks[i];
-        int8_t idx = (int8_t)((ace_low && r == RANK_ACE) ? -1 : r);
-        uint8_t j = i;
-        while (j > 0) {
-            uint8_t pr = sorted[j - 1];
-            int8_t pidx = (int8_t)((ace_low && pr == RANK_ACE) ? -1 : pr);
-            if (pidx <= idx) break;
-            sorted[j] = sorted[j - 1];
-            j--;
-        }
-        sorted[j] = r;
+        int8_t pos = run_index(r, ace_low);
+        uint16_t bit = (uint16_t)(1u << (uint8_t)(pos + 1));
+        if (mask & bit) return res;
+        mask |= bit;
+        points = (uint8_t)(points + rank_value(r, ace_low));
     }
-
-    uint8_t points = 0;
-    for (i = 0; i < non; i++) points = (uint8_t)(points + rank_value(sorted[i], ace_low));
-
-    uint8_t gaps = 0;
-    for (i = 0; i + 1 < non; i++) {
-        int8_t a = (int8_t)((ace_low && sorted[i] == RANK_ACE) ? -1 : sorted[i]);
-        int8_t b = (int8_t)((ace_low && sorted[i + 1] == RANK_ACE) ? -1 : sorted[i + 1]);
-        int8_t diff = (int8_t)(b - a);
-        if (diff < 1) return res;       /* duplicate rank */
-        if (diff > 2) return res;       /* would need adjacent jokers */
-        uint8_t missing = (uint8_t)(diff - 1);
-        gaps = (uint8_t)(gaps + missing);
-        for (k = 1; k <= missing; k++) {
-            int8_t midx = (int8_t)(a + k);
-            if (midx == -1) points = (uint8_t)(points + 1);
-            else points = (uint8_t)(points + rank_value((uint8_t)midx, ace_low));
+    i = 0;
+    while (!(mask & (uint16_t)(1u << i))) i++;
+    first = (int8_t)i - 1;
+    prev = first;
+    for (i = (uint8_t)(i + 1); i < 14; i++) {
+        if (!(mask & (uint16_t)(1u << i))) continue;
+        last = (int8_t)i - 1;
+        if ((uint8_t)(last - prev) > 2) return res;
+        if ((uint8_t)(last - prev) == 2) {
+            gaps++;
+            points = (uint8_t)(points + rank_value((uint8_t)(prev + 1), ace_low));
         }
+        prev = last;
     }
-
     if (gaps > jokers) return res;
-
-    uint8_t remaining = (uint8_t)(jokers - gaps);
-    if (remaining > 2) return res;
-
-    int8_t left_idx = (int8_t)((ace_low && sorted[0] == RANK_ACE) ? -1 : sorted[0]);
-    int8_t right_idx = (int8_t)((ace_low && sorted[non - 1] == RANK_ACE) ? -1 : sorted[non - 1]);
-    uint8_t added_right = 0, added_left = 0;
-    uint8_t pending = remaining;
-
-    while (pending > 0) {
-        uint8_t placed = 0;
-        if (added_right == 0 && right_idx < RANK_ACE) {
-            right_idx++;
-            added_right++;
-            points = (uint8_t)(points + rank_value((uint8_t)right_idx, ace_low));
-            placed = 1;
-            pending--;
-        } else if (added_left == 0 && left_idx > (ace_low ? -1 : 0)) {
-            left_idx--;
-            added_left++;
-            if (left_idx == -1) points = (uint8_t)(points + 1);
-            else points = (uint8_t)(points + rank_value((uint8_t)left_idx, ace_low));
-            placed = 1;
-            pending--;
+    {
+        uint8_t remaining = (uint8_t)(jokers - gaps);
+        bool added_r = 0, added_l = 0;
+        int8_t right = last, left = first;
+        if (remaining > 2) return res;
+        while (remaining > 0) {
+            if (!added_r && right < RANK_ACE) {
+                right++;
+                points = (uint8_t)(points + rank_value((uint8_t)right, ace_low));
+                added_r = 1;
+                remaining--;
+            } else if (!added_l && left > (ace_low ? -1 : 0)) {
+                left--;
+                points = (uint8_t)(points + (left == -1 ? 1 : rank_value((uint8_t)left, ace_low)));
+                added_l = 1;
+                remaining--;
+            } else {
+                return res;
+            }
         }
-        if (!placed && pending > 0) return res;
     }
-
     res.valid = 1;
     res.points = points;
     res.type = MELD_RUN;
@@ -167,20 +146,18 @@ static uint8_t rank_from_run_index(int8_t idx)
 
 uint8_t rules_organize(Card *cards, uint8_t n)
 {
-    uint8_t i, k, m, key;
+    uint8_t i, k, m;
     if (n < 2) return n;
-
     for (i = 0; i < n; i++) {
         if (card_is_joker(&cards[i]) && cards[i].rep != NO_REP) {
             for (k = 0; k < n; k++) {
-                if (!card_is_joker(&cards[k]) && card_code_of_id(cards[k].id) == cards[i].rep) {
+                if (card_code_of_id(cards[k].id) == cards[i].rep) {
                     cards[i].rep = NO_REP;
                     break;
                 }
             }
         }
     }
-
     MeldInfo vr = rules_validate(cards, n);
     if (!vr.valid) return n;
 
@@ -195,159 +172,131 @@ uint8_t rules_organize(Card *cards, uint8_t n)
             else if (cards[i].rep != NO_REP) used |= (uint8_t)(1 << code_suit(cards[i].rep));
         }
         for (k = 0; k < 4; k++) {
-            uint8_t s = assign_order[k];
-            if (used & (uint8_t)(1 << s)) continue;
+            uint8_t su = assign_order[k];
+            if (used & (uint8_t)(1 << su)) continue;
             for (i = 0; i < n; i++) {
                 if (card_is_joker(&cards[i]) && cards[i].rep == NO_REP) {
-                    cards[i].rep = suit_rank_code(s, first_rank);
-                    used |= (uint8_t)(1 << s);
+                    cards[i].rep = suit_rank_code(su, first_rank);
+                    used |= (uint8_t)(1 << su);
                     break;
                 }
             }
         }
-        Card *tmp = o_tmp;
-        Card *out = o_final;
+        Card *tmp = o_item;
         m = 0;
         for (i = 0; i < n; i++) if (!card_is_joker(&cards[i])) tmp[m++] = cards[i];
         for (i = 0; i < n; i++) if (card_is_joker(&cards[i])) tmp[m++] = cards[i];
         m = 0;
-        for (key = 0; key < 5; key++) {
-            int8_t want = (int8_t)key - 1;
+        for (k = 0; k < 5; k++) {
+            uint8_t want = (uint8_t)((int8_t)k - 1);
             for (i = 0; i < n; i++) {
-                int8_t kk;
+                uint8_t kk;
                 if (card_is_joker(&tmp[i]))
-                    kk = (tmp[i].rep != NO_REP) ? (int8_t)code_suit(tmp[i].rep) : (int8_t)-1;
+                    kk = (tmp[i].rep == NO_REP) ? 0xFF : code_suit(tmp[i].rep);
                 else
-                    kk = (int8_t)card_suit(&tmp[i]);
-                if (kk == want) out[m++] = tmp[i];
+                    kk = card_suit(&tmp[i]);
+                if (kk == want) cards[m++] = tmp[i];
             }
         }
-        for (i = 0; i < n; i++) cards[i] = out[i];
         return n;
     }
 
     if (vr.type == MELD_RUN) {
-        Card *nonj = o_nonj;
-        uint8_t nj = 0, njk = 0;
-        uint8_t *jidx = o_joker;
+        uint8_t nj = 0, ni = 0, nav = 0, gaps = 0;
+        bool has_ace = false, has_low = false;
+        uint8_t suit = 0;
+        uint8_t jstore[4];
         for (i = 0; i < n; i++) {
-            if (!card_is_joker(&cards[i])) {
+            if (card_is_joker(&cards[i])) jstore[nj++] = i;
+            else {
                 uint8_t r = card_rank(&cards[i]);
-                uint8_t j = nj;
-                while (j > 0 && card_rank(&nonj[j - 1]) > r) {
-                    nonj[j] = nonj[j - 1];
-                    j--;
-                }
-                nonj[j] = cards[i];
-                nj++;
-            } else {
-                jidx[njk++] = i;
+                suit = card_suit(&cards[i]);
+                if (r == RANK_ACE) has_ace = true;
+                if (r <= 3) has_low = true;
             }
         }
-        bool has_ace = false, has_low = false;
-        for (i = 0; i < nj; i++) {
-            uint8_t r = card_rank(&nonj[i]);
-            if (r == RANK_ACE) has_ace = true;
-            if (r <= 3) has_low = true;
-        }
         bool ace_low = has_ace && has_low;
-        if (ace_low) {
-            Card *tmp = o_tmp;
-            m = 0;
-            for (i = 0; i < nj; i++) if (card_rank(&nonj[i]) == RANK_ACE) tmp[m++] = nonj[i];
-            for (i = 0; i < nj; i++) if (card_rank(&nonj[i]) != RANK_ACE) tmp[m++] = nonj[i];
-            for (i = 0; i < nj; i++) nonj[i] = tmp[i];
+        /* sorted natural run sequence: scan rank positions */
+        {
+            int8_t pos = ace_low ? -1 : 0;
+            int8_t end = ace_low ? 11 : 12;
+            for (; pos <= end; pos++) {
+                for (i = 0; i < n; i++) {
+                    if (card_is_joker(&cards[i])) continue;
+                    if (run_index(card_rank(&cards[i]), ace_low) == pos) {
+                        o_item[ni] = cards[i];
+                        o_idx[ni] = pos;
+                        ni++;
+                        break;
+                    }
+                }
+            }
         }
-        uint8_t gaps = 0;
-        for (i = 0; i + 1 < nj; i++) {
-            int8_t a = run_index(card_rank(&nonj[i]), ace_low);
-            int8_t b = run_index(card_rank(&nonj[i + 1]), ace_low);
-            if (b - a > 1) gaps = (uint8_t)(gaps + (b - a - 1));
-        }
-        uint8_t suit = card_suit(&nonj[0]);
-        int8_t *item_idx = o_idx;
-        Card *item_card = o_item;
-        uint8_t ni = 0;
-        for (i = 0; i < nj; i++) {
-            item_card[ni] = nonj[i];
-            item_idx[ni] = run_index(card_rank(&nonj[i]), ace_low);
-            ni++;
+        for (i = 0; i + 1 < ni; i++) {
+            int8_t diff = (int8_t)(o_idx[i + 1] - o_idx[i]);
+            if (diff > 1) gaps = (uint8_t)(gaps + (diff - 1));
         }
         if (gaps == 0) {
-            for (k = 0; k < njk; k++) {
-                Card *jc = &cards[jidx[k]];
+            for (k = 0; k < nj; k++) {
+                Card *jc = &cards[jstore[k]];
                 if (jc->rep == NO_REP) continue;
                 int8_t idx = run_index(code_rank(jc->rep), ace_low);
                 uint8_t j = ni;
-                while (j > 0 && item_idx[j - 1] > idx) {
-                    item_idx[j] = item_idx[j - 1];
-                    item_card[j] = item_card[j - 1];
+                while (j > 0 && o_idx[j - 1] > idx) {
+                    o_idx[j] = o_idx[j - 1];
+                    o_item[j] = o_item[j - 1];
                     j--;
                 }
-                item_idx[j] = idx;
-                item_card[j] = *jc;
+                o_idx[j] = idx;
+                o_item[j] = *jc;
                 ni++;
             }
         }
-        uint8_t *avail = o_avail;
-        uint8_t nav = 0;
-        for (k = 0; k < njk; k++) {
-            Card *jc = &cards[jidx[k]];
-            if (gaps > 0) {
-                jc->rep = NO_REP;
-                avail[nav++] = jidx[k];
-            } else if (jc->rep == NO_REP) {
-                avail[nav++] = jidx[k];
-            }
+        for (k = 0; k < nj; k++) {
+            Card *jc = &cards[jstore[k]];
+            if (gaps > 0) jc->rep = NO_REP;
+            if (gaps > 0 || jc->rep == NO_REP) o_item[ni + nav++] = *jc;
         }
-        Card *final = o_final;
+        /* Build the final sequence directly in cards[]; available jokers live
+         * in o_item[ni..ni+nav) and are consumed in order. */
         uint8_t nf = 0, next = 0;
         for (i = 0; i < ni; i++) {
-            if (i == 0) {
-                final[nf++] = item_card[0];
-            } else {
-                int8_t prev = item_idx[i - 1];
-                int8_t diff = (int8_t)(item_idx[i] - prev);
-                if (diff > 1) {
-                    uint8_t needed = (uint8_t)(diff - 1), kk;
-                    for (kk = 0; kk < needed; kk++) {
-                        if (next < nav) {
-                            Card *jc = &cards[avail[next++]];
-                            jc->rep = suit_rank_code(suit, rank_from_run_index((int8_t)(prev + 1 + (int8_t)kk)));
-                            final[nf++] = *jc;
-                        }
-                    }
+            if (i > 0) {
+                int8_t prev = o_idx[i - 1];
+                int8_t diff = (int8_t)(o_idx[i] - prev);
+                while (diff > 1 && next < nav) {
+                    Card jc = o_item[ni + next++];
+                    jc.rep = suit_rank_code(suit, rank_from_run_index((int8_t)(prev + 1)));
+                    cards[nf++] = jc;
+                    prev++;
+                    diff--;
                 }
-                final[nf++] = item_card[i];
             }
+            cards[nf++] = o_item[i];
         }
-        while (next < nav) {
-            Card *jc = &cards[avail[next++]];
-            int8_t last_idx;
-            Card last = final[nf - 1];
-            if (card_is_joker(&last) && last.rep != NO_REP) last_idx = run_index(code_rank(last.rep), ace_low);
-            else if (!card_is_joker(&last)) last_idx = run_index(card_rank(&last), ace_low);
-            else last_idx = (ni > 0) ? item_idx[ni - 1] : 0;
-            if (last_idx + 1 < RANK_ACE + 1) {
-                jc->rep = suit_rank_code(suit, rank_from_run_index((int8_t)(last_idx + 1)));
-                final[nf++] = *jc;
-            } else {
-                int8_t first_idx;
-                Card first = final[0];
-                if (card_is_joker(&first) && first.rep != NO_REP) first_idx = run_index(code_rank(first.rep), ace_low);
-                else if (!card_is_joker(&first)) first_idx = run_index(card_rank(&first), ace_low);
-                else first_idx = 99;
-                if (first_idx - 1 >= -1) {
-                    jc->rep = suit_rank_code(suit, rank_from_run_index((int8_t)(first_idx - 1)));
-                    for (m = nf; m > 0; m--) final[m] = final[m - 1];
-                    final[0] = *jc;
+        {
+            Card last = cards[nf - 1], first = cards[0];
+            int8_t last_idx = card_is_joker(&last) ? run_index(code_rank(last.rep), ace_low)
+                                                   : run_index(card_rank(&last), ace_low);
+            int8_t first_idx = card_is_joker(&first) ? run_index(code_rank(first.rep), ace_low)
+                                                     : run_index(card_rank(&first), ace_low);
+            while (next < nav) {
+                Card jc = o_item[ni + next++];
+                if (last_idx < RANK_ACE) {
+                    last_idx++;
+                    jc.rep = suit_rank_code(suit, rank_from_run_index(last_idx));
+                    cards[nf++] = jc;
+                } else if (first_idx - 1 >= -1) {
+                    first_idx--;
+                    jc.rep = suit_rank_code(suit, rank_from_run_index(first_idx));
+                    for (m = nf; m > 0; m--) cards[m] = cards[m - 1];
+                    cards[0] = jc;
                     nf++;
                 } else {
-                    final[nf++] = *jc;
+                    cards[nf++] = jc;
                 }
             }
         }
-        for (i = 0; i < n && i < nf; i++) cards[i] = final[i];
         return n;
     }
     return n;

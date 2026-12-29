@@ -5,12 +5,12 @@ the actual C64 binary:
 
 | Layer | Command | What it proves |
 |---|---|---|
-| Map / stack layout check | every `make` and scripted build (`tools/check_map.py <map> <asm>`; also `make check-map`) | disjoint regions and exact music/bss bounds, no section overlap, 258 B / 10 B free before the stack in production/tightest scripted build, 704 B soft stack (>= 683 B), worst dynamic stack path + 16 B margin fits the usable STACK section, no recursive call cycles, and all music sections stay inside `$BA00–$BFFF`, `$C622–$CBFF`, `$CC00–$CFFF` |
+| Map / stack layout check | every `make` and scripted build (`tools/check_map.py <map> <asm>`; also `make check-map`) | disjoint regions and exact music/bss bounds, packed `ro_gap_ai`/`ro_gap_hi` inside their regions, 255 B / 24 B free before the stack in production/tightest scripted build, 683 B soft stack (>= 683 B), worst dynamic stack path + 16 B margin fits the usable STACK section, no recursive call cycles, and all music sections stay inside `$BA00–$BFFF`, `$C622–$CBFF`, `$CC00–$CFFF` |
 | Host unit/integration tests | `make test` (runs `build/host_tests`) | `src/game/` rules engine, turn actions, Joker hunt, Jolly Hand, CPU split turn, AI sanity, work-budget fallback/difficulty caps, 120 random full games with full-state invariants, save-state validation/restore corpus |
 | UI string tests (ASan/UBSan) | `make test` (runs `build/ui_text_tests`) | bounded 48-byte `TextBuf` truncation, `card_name()` for all 108 cards × 256 joker rep bytes and capacities 1–8, all six card-name caller shapes, max-length diagnostic strings |
 | Differential rules test | `make test` (runs `build/diff_rules tests/host/data/rules_cases.txt`) | C meld validation and organisation match the original zoliky-95 TypeScript engine on 1,500 exported melds |
 | Differential AI test | `make test` (runs `build/diff_ai tests/host/data/ai_cases.txt`) | C AI decisions match the original zoliky-95 TypeScript AI on 401 exported positions |
-| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O, a MUSIC OFF/ON round-trip, real port-2 joystick line levels through VICE joyport I/O simulation, absent-drive fast boot, mid-read wedge recovery, DOS status-channel and failed-write UI checks, settings-write coalescing, and a worst-case CPU AI turn capped at 50 PAL frames by the work budget |
+| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O, a MUSIC OFF/ON round-trip, real port-2 joystick line levels through VICE joyport I/O simulation, absent-drive fast boot, mid-read wedge recovery, DOS status-channel and failed-write UI checks, settings-write coalescing, a worst-case CPU AI turn capped at 50 PAL frames by the work budget, a worst-case 75-job dirty-render pass under one 19,656-cycle PAL frame, and a hardware joystick edge surviving that heaviest redraw |
 
 `make shots` runs the same VICE scenarios and keeps named 640×400 screenshots
 in `build/shots/`.
@@ -118,7 +118,7 @@ bounded string module `src/game/text.c` and checks:
   line that previously overflowed `sbufA[48]` into `game` (`$C030`).
 
 `ui.c` static assertions also pin `sbuf.data` to `TEXT_CAP` (48), `sbuf.len` to
-one byte, and `g_msg`/`t_msg`/`m_msg` to 42 bytes.
+one byte, and the two 42-byte message buffers (`g_msg`/`tm_msg`) to 42 bytes.
 
 Latest run: `4 UI text tests, 0 failures`.
 
@@ -219,31 +219,32 @@ before the tests above were added:
 
 * `tests/vice/script_main.c` is a test-only `main()` around the real UI,
   engine and C64 layers (same sources, same memory layout and build flags as
-  the production build; both use the disjoint region declarations: `main`
-  `$0880–$A50C`, `ro_gap_low` `$A50C–$A51B`, `bss_ai` `$A51B–$BA00` with the
-  actual section ending `$B9FE`, `mus_r1` `$BA00–$C000`, `ro_gap_mid`
-  `$C000–$C01D`, `bss_high` `$C01D–$C622` with actual end `$C61F`, `mus_r2`
-  `$C622–$CC00`, `mus_boot` `$CC00–$D000`). Production code is 37 084 B, data
-  2 028 B and BSS 2 B with 258 B free before the stack; the production build
-  uses a 704 B soft stack (331 B STACK section `$A24C–$A397` with 329 B
-  usable below the initial SP, 365 B compiler static frames `$A397–$A504`
-  including the 224 B iterative `dp_solve` 14 × 16 B frame array, and 8 B
-  `sstack` `$A504–$A50C`); `dp_solve` has no dynamic frames (worst dynamic
-  path 0 B, margin 329 B). Scripted builds use the same 704 B soft stack
-  (`$A24C–$A50B`) and compact test-only hook/script tables; the tightest
-  hook/script build by bytes free (`27_cpu_ai_budget`, step 22) totals
-  37 319 B code, 2 041 B data and 2 B BSS ending `$A242` with 10 B free
-  before the stack (its STACK section is 233 B with 231 B usable);
-  `11_meld_open`/`12_meld_add` (step 13) total 37 255 B code, 2 087 B data,
-  2 B BSS ending `$A230` with 28 B free (STACK section 329 B / 327 B usable);
-  `19_cpu_ai_hard` ends at `$A22D` with 31 B free (STACK 287 B / 285 B usable).
-  `tests/vice/build_script.sh` runs
-  `tools/check_map.py <prg>.map <prg>.asm` after every compile and deletes the
-  PRG/key on failure; `tools/check_map.py` parses `SP` allocations and `JSR`
-  edges from the assembly, rejects recursion, adds the raster IRQ handler path
-  to `main`, and requires the worst dynamic stack plus a 16 B margin to fit
-  the usable STACK section. Static assertions in `src/game/ai.c`,
-  `src/game/engine.c`, `src/c64/storage.c` and `src/c64/ui.c` pin
+  the production build: `-Os -Oo -Oz -xz`; both use the disjoint region
+  declarations: `main` `$0880–$A50C`, `ro_gap_low` `$A50C–$A51B`,
+  `ro_gap_ai`/`bss_ai` `$A51B–$BA00` with actual `bss_ai` section ending
+  `$B9F8`, `mus_r1` `$BA00–$C000`, `ro_gap_mid` `$C000–$C01D`,
+  `ro_gap_hi`/`bss_high` `$C01D–$C622` with actual `bss_high` ending `$C617`,
+  `mus_r2` `$C622–$CC00`, `mus_boot` `$CC00–$D000`). Production code is
+  37 150 B, data 1 988 B, empty `bss` and 255 B free before the stack; the
+  production build uses a 683 B soft stack (318 B STACK section
+  `$A261–$A39F` with 316 B usable below the initial SP, 365 B compiler static
+  frames `$A39F–$A50C` including the 224 B iterative `dp_solve` 14 × 16 B
+  frame array, and an empty `sstack` marker at `$A50C`); `dp_solve` has no
+  dynamic frames (worst dynamic path 0 B, margin 316 B). Scripted builds use
+  the same 683 B soft stack (`$A261–$A50B`) and compact test-only hook/script
+  tables; the tightest hook/script build by bytes free
+  (`27_cpu_ai_budget`, step 22) totals 37 368 B code, 2 001 B data and 0 B
+  BSS ending `$A249` with 24 B free before the stack (its STACK section is
+  216 B with 214 B usable); the frame-budget/key-edge hooks (steps 25/26)
+  end at `$A1D1`/`$A1AA` with 144/183 B free (STACK 316 B / 314 B usable).
+  `tests/vice/build_script.sh` runs `tools/check_map.py <prg>.map <prg>.asm`
+  after every compile and deletes the PRG/key on failure; `tools/check_map.py`
+  validates the packed `ro_gap_ai`/`ro_gap_hi` sections inside their regions,
+  parses `SP` allocations and `JSR` edges from the assembly, rejects
+  recursion, adds the raster IRQ handler path to `main`, and requires the
+  worst dynamic stack plus a 16 B margin to fit the usable STACK section.
+  Static assertions in `src/game/ai.c`, `src/game/engine.c`,
+  `src/c64/storage.c` and `src/c64/ui.c` pin
   `ai_ram >= sizeof(GameState) + 108`, `sizeof(GameState) == 1173` on C64,
   `sizeof(SaveHeader) == 7`, save size 1 180 B, `sizeof(DpFrame) == 16`,
   `sbuf.data == TEXT_CAP` and the 42 B message buffers.
@@ -286,16 +287,26 @@ before the tests above were added:
   `ui_hook_cpu_budget_test()` around a Hard 13-card four-joker hand and
   requires `ai_budget_hits > 0` plus a legal discard (failure blanks the
   screen); monitor `trace store cff0` records the `$11`/`$22` marker stores
-  and enforces `$22-$11 <= 50 × 19,656 = 982,800` cycles (measured 859,999
-  cycles, ~43.8 PAL frames), with no drive attached so disk boot timing does
+  and enforces `$22-$11 <= 50 × 19,656 = 982,800` cycles (measured 959,914
+  cycles, ~48.8 PAL frames), with no drive attached so disk boot timing does
   not affect the marker window.
+  `28_frame_budget` (step 25, `-DVICE_HOOKS`, `-drive8type 0`) sets up the
+  worst-case game state (13 overlapping hand cards plus a 13-card table run),
+  runs all 75 dirty-scheduler jobs between `$CFF0`/`$CFF1` marker stores and
+  enforces every component delta at most 19,656 cycles (measured worst 17,869
+  cycles, min 492). `29_key_edge_redraw` (step 26, `-DVICE_HOOKS`,
+  `-drive8type 0`, VICE joyport I/O) releases port 2 at boot, sets up the same
+  heavy state, injects a hardware joystick FIRE edge on the `$CFF0` marker
+  store and verifies the raster IRQ-latched edge selects the focused card
+  after the 75-frame busy scheduler finishes (failure blanks the screen; the
+  monitor log must show the injection).
 * `tests/vice/build_script.sh <prg> <step> [freeze] [seed]` builds a scenario
   and caches it next to the output: `<prg>.key` stores a hash of the game
   sources/headers, `script_main.c`, step/freeze/seed and `SCRIPT_DEFS`, so
   unchanged re-runs skip the compiler entirely. A failed compile or map check
   removes the output and key so stale bytes are never run in VICE. A cold single-scenario
-  run takes ~21 s (~17.5 s compiler + VICE); cached re-runs skip all 25
-  scripted compiles, and the warm full suite drops from ~8 min to ~160 s.
+  run takes ~21 s (~17.5 s compiler + VICE); cached re-runs skip all scripted
+  compiles, and the warm full suite drops from ~8 min to ~160 s.
   `tests/vice/run_shot.sh <prg> <cycles> <out.png>` runs one screenshot.
 * `tests/vice/run_scenarios.sh test [name...]` (also `make vice-test`, with
   optional `VICE_FILTER=name...`) builds and runs the scenarios, crops
@@ -363,12 +374,40 @@ stale bytes.
 | `24_disk_full` | step 23, freeze 140, own full D64 (0 blocks free) | full-disk write must be rejected (non-00 DOS status/error path) and no `ZOLIKY.CFG` appears on disk |
 | `25_dos_status` | step 24, freeze 60, own D64 with CFG/SAV | missing-file OPEN leaves DOS status `62`; `iec_disk_status_ok()` must reject it (failure blanks the screen) |
 | `26_cfg_coalesce` | step 3, freeze 170, own D64, monitor `trace exec iec_disk_write` | five quick settings toggles produce exactly one `ZOLIKY.CFG` write with the final bytes `5a360101010001` |
-| `27_cpu_ai_budget` | step 22, no drive, monitor `trace store cff0` | Hard four-joker hand trips the AI work budget and still discards a legal card (hook otherwise blanks the screen); `$22-$11` marker-store delta must be at most 50 PAL frames = 982,800 cycles (measured 859,999 cycles, ~43.8 frames) |
+| `27_cpu_ai_budget` | step 22, no drive, monitor `trace store cff0` | Hard four-joker hand trips the AI work budget and still discards a legal card (hook otherwise blanks the screen); `$22-$11` marker-store delta must be at most 50 PAL frames = 982,800 cycles (measured 959,914 cycles, ~48.8 frames) |
+| `28_frame_budget` | step 25, `-DVICE_HOOKS`, no drive, monitor `trace store cff0/cff1` | worst-case 13-card hand + 13-card table run runs all 75 dirty-scheduler jobs; every single job delta must be at most one PAL frame (19,656 cycles; measured worst 17,869, min 492) and the screenshot must be non-blank |
+| `29_key_edge_redraw` | step 26, `-DVICE_HOOKS`, no drive, VICE joyport `jpdb` | joystick released at boot then FIRE injected during the 75-frame heavy redraw; the raster IRQ input latch must preserve the edge and select the focused hand card after the busy scheduler finishes (hook blanks on failure; monitor log must record the injection) |
 
-Latest full run: **36 checks, 0 failures** (0.1.28; the dump/screenshot
-outputs are in `build/vice/` and `make shots` copies the curated screenshots
-to `build/shots/`). 0.1.28 bounds the CPU AI's single-frame cost: direct
-rank/suit candidate generation without duplicate joker-run masks,
+Latest full run: **38 checks, 0 failures** (0.1.29; the dump/screenshot
+outputs are in `build/vice/` and `make shots` copies curated screenshots to
+`build/shots/`). 0.1.29 bounds rendering and decouples input: gameplay uses
+the 16-flag `g_dirty`/`g_dirty2` scheduler painting one bounded component per
+PAL frame (2-row felt bands, split meld clear, one meld card per frame,
+2-column hand bands, split action/status bars, incremental meld flash, split
+table-highlight redraw), pre-shifted card cell tables + shared `expand_nibble`,
+a diag input-matrix cache, and removal of `gfx_clear()` from shipped
+navigation/code. The raster IRQ latches input each 50 Hz tick into
+`input_irq_events`; `input_poll()` drains it under `SEI`/`CLI` and the main
+loop skips polling while `ui_busy()`. VICE scenarios `28_frame_budget`
+(worst single scheduler job 17,869 cycles <= 19,656 over 75 jobs) and
+`29_key_edge_redraw` (hardware joystick edge during the 75-job heavy redraw)
+cover the frame bound and key-edge survival; `27_cpu_ai_budget` still passes
+at 959,914 cycles (~48.8 PAL frames, <= 982,800). The rules differential
+remains 1,500/0 after the compact set/run organiser rewrite, the AI fixture
+401/0, host tests 48 engine + 4 UI text, and all scripted builds compile and
+pass `check_map.py`. Production map: code 37 150 B, data 1 988 B, BSS 0 B,
+683 B stack (318 B STACK / 316 B usable, 365 B static frames including 224 B
+`dp_solve` 14 × 16 B frames, empty `sstack` marker), 255 B free before the
+stack at `$A261`; `bss_ai` 5 189 B (`ro_gap_ai` 152 B + `bss_ai` section to
+`$B9F8`, 8 B before `mus_r1`), `bss_high` 1 427 B (`ro_gap_hi` 103 B +
+`bss_high` to `$C617`, 11 B before `mus_r2`), `ro_gap_low` 15 B,
+`ro_gap_mid` 29 B; PRG 51 201 B. Tightest scripted build
+(`27_cpu_ai_budget`, step 22) totals 37 368 B code, 2 001 B data, 0 B BSS
+ending `$A249`, 24 B free (STACK 216 B / 214 B usable); frame-budget/key-edge
+hooks end at `$A1D1`/`$A1AA` with 144/183 B free (STACK 316 B / 314 B usable).
+The same run executed 48 engine tests + 4 UI text tests + the 1,500-case
+rules and 401-case AI differentials. 0.1.28 bounds the CPU AI's single-frame
+cost: direct rank/suit candidate generation without duplicate joker-run masks,
 difficulty-aware candidate caps (Easy 64, Normal 160, Hard 392), a
 direct-mapped packed 512-entry DP memo, 16 B padded iterative DP frames, a
 3,200-unit per-turn work budget with `ai_work_used`/`ai_budget_hits`/
@@ -379,20 +418,17 @@ depend on `src/**/*.h` as well as `.c` files. The 48th engine test
 (`ai_work_budget_and_difficulty_pruning`, including the highest-work external
 2,822-case position) and VICE scenario `27_cpu_ai_budget` cover the fallback,
 diagnostics and 50-frame (982,800-cycle) ceiling; the measured worst-case hook
-took 859,999 cycles (~43.8 PAL frames). Production map: code 37 084 B,
-data 2 028 B, BSS 2 B,
+took 859,999 cycles in 0.1.28 (~43.8 PAL frames). Production map (0.1.28):
+code 37 084 B, data 2 028 B, BSS 2 B,
 704 B stack (331 B STACK / 329 B usable, 365 B static frames including 224 B
 `dp_solve` 14 × 16 B frames, 8 B `sstack`), 258 B free before the stack;
 `bss_ai` 5 347 B ending `$B9FE` (2 B free before `mus_r1`), `bss_high`
-1 538 B ending `$C61F`; PRG 51 201 B. Tightest scripted build
+1 538 B ending `$C61F`; PRG 51 201 B. Tightest scripted build (0.1.28)
 (`27_cpu_ai_budget`, step 22) totals 37 319 B code, 2 041 B data, 2 B BSS
 ending `$A242`, 10 B free before the stack (STACK 233 B / 231 B usable);
 `11_meld_open`/`12_meld_add` total 37 255 B code, 2 087 B data, 2 B BSS
 ending `$A230` with 28 B free; `19_cpu_ai_hard` is 37 413 B code, 1 926 B
-data, 2 B BSS with 31 B free. The same run executed 48 engine tests + 4 UI
-text tests + the 1,500-case rules and 401-case AI differentials (max work
-2,089 units on 401 cases; 2,890 units / 0 mismatches / 0 budget hits on the
-full 2,822-case development fixture). 0.1.27 stores the Jolly Card identity
+data, 2 B BSS with 31 B free. 0.1.27 stores the Jolly Card identity
 in `bottom` and undoes it by id (with sorting disabled during the Jolly turn), checks hand
 capacity before drawing, bounds joker swaps with `MAX_SWAPS` (4), makes
 `game_cancel_turn_melds()` preflight hand capacity and return
@@ -543,7 +579,7 @@ menu, save, quit, continue and load paths.
 make            # build/zoliky64.prg via tools/oscar64-src/bin/oscar64
 make d64        # build/zoliky64.d64 (ZOLIKY64.PRG + room for ZOLIKY.CFG/.SAV)
 make test       # 48 engine tests + 4 ASan UI text tests + 1,500 rules + 401 AI cases
-make vice-test  # 36 scripted VICE checks (needs x64sc + c1541)
+make vice-test  # 38 scripted VICE checks (needs x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # one matching scripted scenario
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # same scenarios, keeps screenshots in build/shots/

@@ -13,5 +13,6 @@ enum {
 
 void ui_init(void);
 void ui_frame(void);        /* call once per frame after input_poll() and sound_frame() */
+bool ui_busy(void);         /* true while a multi-frame render job is pending */
 
 #endif

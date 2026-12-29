@@ -137,7 +137,7 @@ make            # build build/zoliky64.prg; runs tools/check_map.py on the map/a
 make check-map  # re-check production regions, music bounds and stack margin
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
 make test       # map check + 48 engine + 4 ASan UI text + rules (1,500) + AI (401) tests
-make vice-test  # 36 scripted VICE integration checks (x64sc + c1541)
+make vice-test  # 38 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots

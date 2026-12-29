@@ -17,24 +17,27 @@
 #include "../../src/c64/ui.h"
 
 #pragma heapsize(0)
-#pragma stacksize(704)
+#pragma stacksize(683)
 /* scripted builds carry test-only code in main; the region layout matches
- * production (bss_ai region ends $BA00, bss_high region ends $C622) and
- * tools/check_map.py validates each scripted map/asm pair after compilation */
+ * production (ro_gap_ai/bss_ai share $A51B-$BA00, ro_gap_hi/bss_high share
+ * $C01D-$C622) and tools/check_map.py validates each scripted map/asm pair
+ * after compilation */
 #pragma region( main, 0x0880, 0xA50C, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
 #pragma section( bss_ai, 0, , , bss )
 /* small read-only tables packed at the start of the working-state regions */
 #pragma section( ro_gap_low, 0 )
 #pragma section( ro_gap_mid, 0 )
+#pragma section( ro_gap_ai, 0 )
+#pragma section( ro_gap_hi, 0 )
 /* relocated BAL8TRO music blob (see tools/music/gen_music.py) */
 #pragma section( mus_boot, 0 )
 #pragma section( mus_r1, 0 )
 #pragma section( mus_r2, 0 )
 #pragma region( ro_gap_low, 0xA50C, 0xA51B, , , {ro_gap_low} )
-#pragma region( bss_ai, 0xA51B, 0xBA00, , , {bss_ai} )
+#pragma region( bss_ai, 0xA51B, 0xBA00, , , {ro_gap_ai, bss_ai} )
 #pragma region( ro_gap_mid, 0xC000, 0xC01D, , , {ro_gap_mid} )
-#pragma region( bss_high, 0xC01D, 0xC622, , , {bss_high} )
+#pragma region( bss_high, 0xC01D, 0xC622, , , {ro_gap_hi, bss_high} )
 #pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )
 #pragma region( mus_r1, 0xBA00, 0xC000, , , {mus_r1} )
 #pragma region( mus_r2, 0xC622, 0xCC00, , , {mus_r2} )
@@ -62,6 +65,9 @@ extern uint16_t sound_hook_get_ticks(void);
 extern void ui_hook_cpu_ai_setup(void);
 extern uint8_t ui_hook_cpu_ai_ok(void);
 extern void ui_hook_cpu_budget_test(void);
+extern void ui_hook_frame_budget(void);
+extern void ui_hook_keyedge_setup(void);
+extern uint8_t ui_hook_keyedge_ok(void);
 #endif
 
 static uint8_t rti_opcode = 0x40;
@@ -186,7 +192,7 @@ static void script(uint16_t f)
         if (f == 40) { input_inject(EV(IN_FIRE)); return; }
         if (f == 245) {
             if (ui_hook_screen() != SCR_GAME) {
-                gfx_clear(COL_BLACK);
+                gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
                 for (;;) gfx_wait_frame();
             }
             return;
@@ -205,7 +211,7 @@ static void script(uint16_t f)
     else if (f == 132) input_inject(EV(IN_FIRE)); /* RESUME */
     else if (f == 145) {
         if (ui_hook_screen() != SCR_GAME) {
-            gfx_clear(COL_BLACK);
+            gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
             for (;;) gfx_wait_frame();
         }
     }
@@ -221,7 +227,7 @@ static void script(uint16_t f)
         storage_save_settings();
         after = sound_hook_get_ticks();
         if ((uint16_t)(after - before) < 64u) {
-            gfx_clear(COL_BLACK);
+            gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
             for (;;) gfx_wait_frame();
         }
     }
@@ -243,7 +249,7 @@ static void script(uint16_t f)
      * 13-card hard hand exercises the deepest recursive DP stack path */
     if (f == 40) { ui_hook_cpu_ai_setup(); return; }
     if (f >= 600 && !ui_hook_cpu_ai_ok()) {
-        gfx_clear(COL_BLACK);
+        gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
         for (;;) gfx_wait_frame();
     }
     return;
@@ -258,7 +264,7 @@ static void script(uint16_t f)
     case 80: input_inject(EV(IN_FIRE)); break;
     case 120:
         if (storage_status() != STOR_FAILED) {
-            gfx_clear(COL_BLACK);
+            gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
             for (;;) gfx_wait_frame();
         }
         break;
@@ -270,12 +276,25 @@ static void script(uint16_t f)
      * VICE monitor cycle counts between the two marker stores */
     if (f == 40) ui_hook_cpu_budget_test();
     return;
+#elif SCRIPT_STEP == 25
+    /* worst-case scheduler pass for VICE cycle measurement (requires -DVICE_HOOKS) */
+    if (f == 40) ui_hook_frame_budget();
+    return;
+#elif SCRIPT_STEP == 26
+    /* key edge injected by VICE during the heaviest redraw must survive the
+     * busy scheduler and select the focused hand card once it completes */
+    if (f == 40) { ui_hook_keyedge_setup(); return; }
+    if (f == 45 && !ui_hook_keyedge_ok()) {
+        gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+        for (;;) gfx_wait_frame();
+    }
+    return;
 #elif SCRIPT_STEP == 24
     /* verify the DOS error channel check rejects a non-00 status: OPEN a
      * missing file leaves status 62, which iec_disk_status_ok() must reject */
     if (f == 40) {
         if (!iec_disk_open("@0:NOFILE,P,R") || iec_disk_status_ok()) {
-            gfx_clear(COL_BLACK);
+            gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
             for (;;) gfx_wait_frame();
         }
         iec_disk_close();
@@ -408,19 +427,22 @@ int main(void)
         for (;;) gfx_wait_frame();
     }
 fail:
-    gfx_clear(COL_BLACK);
+    gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
     for (;;) gfx_wait_frame();
 #endif
+    input_start_irq();
     for (;;) {
         gfx_wait_frame();
-        input_poll();
-        script(f++);
+        if (!ui_busy()) {
+            input_poll();
+            script(f++);
+        }
         ui_frame();
         storage_tick();
 #if SCRIPT_FREEZE > 0
         /* stop the world right after the target frame has been fully drawn, so a
          * late screenshot shows exactly that frame no matter how slow the host is */
-        if (f > SCRIPT_FREEZE) {
+        if (f > SCRIPT_FREEZE && !ui_busy()) {
             for (;;) gfx_wait_frame();
         }
 #endif
