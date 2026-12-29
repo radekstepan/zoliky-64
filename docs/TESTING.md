@@ -10,7 +10,7 @@ the actual C64 binary:
 | UI string tests (ASan/UBSan) | `make test` (runs `build/ui_text_tests`) | bounded 48-byte `TextBuf` truncation, `card_name()` for all 108 cards × 256 joker rep bytes and capacities 1–8, all six card-name caller shapes, max-length diagnostic strings |
 | Differential rules test | `make test` (runs `build/diff_rules tests/host/data/rules_cases.txt`) | C meld validation and organisation match the original zoliky-95 TypeScript engine on 1,500 exported melds |
 | Differential AI test | `make test` (runs `build/diff_ai tests/host/data/ai_cases.txt`) | C AI decisions match the original zoliky-95 TypeScript AI on 401 exported positions |
-| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O, a MUSIC OFF/ON round-trip, real port-2 joystick line levels through VICE joyport I/O simulation, absent-drive fast boot, mid-read wedge recovery, DOS status-channel and failed-write UI checks, settings-write coalescing, a worst-case CPU AI turn capped at 50 PAL frames by the work budget, a worst-case 75-job dirty-render pass under one 19,656-cycle PAL frame, a hardware joystick edge surviving that heaviest redraw, and a 14-card run clipped inside the meld area with no spillover |
+| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O, a MUSIC OFF/ON round-trip, title music restarting after a finished game (and staying silent with MUSIC OFF), real port-2 joystick line levels through VICE joyport I/O simulation, absent-drive fast boot, mid-read wedge recovery, DOS status-channel and failed-write UI checks, settings-write coalescing, a worst-case CPU AI turn capped at 50 PAL frames by the work budget, a worst-case 75-job dirty-render pass under one 19,656-cycle PAL frame, a hardware joystick edge surviving that heaviest redraw, and a 14-card run clipped inside the meld area with no spillover |
 
 `make shots` runs the same VICE scenarios and keeps named 640×400 screenshots
 in `build/shots/`.
@@ -241,8 +241,9 @@ before the tests above were added:
   (`27_cpu_ai_budget`, step 22) totals 37 382 B code, 2 001 B data and 0 B
   BSS ending `$A257` with 10 B free before the stack (its STACK section is
   216 B with 214 B usable); the frame-budget/key-edge hooks (steps 25/26)
-  end at `$A1E3`/`$A1B8` with 126/169 B free (STACK 316 B / 314 B usable), and
-  the wide-meld step-27 hook ends at `$A230` with 49 B free.
+  end at `$A1E3`/`$A1B8` with 126/169 B free (STACK 316 B / 314 B usable), the
+  wide-meld step-27 hook ends at `$A230` with 49 B free, and the title-music
+  step-28 hook ends at `$A223` with 62 B free.
   `tests/vice/build_script.sh` runs `tools/check_map.py <prg>.map <prg>.asm`
   after every compile and deletes the PRG/key on failure; `tools/check_map.py`
   validates the packed `ro_gap_ai`/`ro_gap_hi` sections inside their regions,
@@ -293,7 +294,7 @@ before the tests above were added:
   `ui_hook_cpu_budget_test()` around a Hard 13-card four-joker hand and
   requires `ai_budget_hits > 0` plus a legal discard (failure blanks the
   screen); monitor `trace store cff0` records the `$11`/`$22` marker stores
-  and enforces `$22-$11 <= 50 × 19,656 = 982,800` cycles (measured 960,234
+  and enforces `$22-$11 <= 50 × 19,656 = 982,800` cycles (measured 960,223
   cycles, ~48.9 PAL frames), with no drive attached so disk boot timing does
   not affect the marker window.
   `28_frame_budget` (step 25, `-DVICE_HOOKS`, `-drive8type 0`) sets up the
@@ -310,7 +311,13 @@ before the tests above were added:
   (13 natural + joker) on the table, sentinels the stock-column screen/bitmap
   cells a column-40 wrap would hit during an isolated meld repaint, blanks the
   screen on any spillover, then schedules the full screen for the screenshot
-  (header shows the `+` clip marker).
+  (header shows the `+` clip marker). `31_title_music` (step 28,
+  `-DVICE_HOOKS`, `-drive8type 0`, freeze 210) plays a game to the round-over
+  screen, cancels back to the title and requires `music_playing` on with the
+  music tick counter advancing (the hook blanks the screen on failure); it
+  then toggles MUSIC OFF in Settings, plays another game to round over,
+  returns to the title and requires `music_playing` false and no music ticks
+  across the OFF interval.
 * `tests/vice/build_script.sh <prg> <step> [freeze] [seed]` builds a scenario
   and caches it next to the output: `<prg>.key` stores a hash of the game
   sources/headers, `script_main.c`, step/freeze/seed and `SCRIPT_DEFS`, so
@@ -385,14 +392,29 @@ stale bytes.
 | `24_disk_full` | step 23, freeze 140, own full D64 (0 blocks free) | full-disk write must be rejected (non-00 DOS status/error path) and no `ZOLIKY.CFG` appears on disk |
 | `25_dos_status` | step 24, freeze 60, own D64 with CFG/SAV | missing-file OPEN leaves DOS status `62`; `iec_disk_status_ok()` must reject it (failure blanks the screen) |
 | `26_cfg_coalesce` | step 3, freeze 170, own D64, monitor `trace exec iec_disk_write` | five quick settings toggles produce exactly one `ZOLIKY.CFG` write with the final bytes `5a360101010001` |
-| `27_cpu_ai_budget` | step 22, no drive, monitor `trace store cff0` | Hard four-joker hand trips the AI work budget and still discards a legal card (hook otherwise blanks the screen); `$22-$11` marker-store delta must be at most 50 PAL frames = 982,800 cycles (measured 960,234 cycles, ~48.9 frames) |
+| `27_cpu_ai_budget` | step 22, no drive, monitor `trace store cff0` | Hard four-joker hand trips the AI work budget and still discards a legal card (hook otherwise blanks the screen); `$22-$11` marker-store delta must be at most 50 PAL frames = 982,800 cycles (measured 960,223 cycles, ~48.9 frames) |
 | `28_frame_budget` | step 25, `-DVICE_HOOKS`, no drive, monitor `trace store cff0/cff1` | worst-case 13-card hand + 13-card table run runs all 75 dirty-scheduler jobs; every single job delta must be at most one PAL frame (19,656 cycles; measured worst 17,947, min 492) and the screenshot must be non-blank |
 | `29_key_edge_redraw` | step 26, `-DVICE_HOOKS`, no drive, VICE joyport `jpdb` | joystick released at boot then FIRE injected during the 75-frame heavy redraw; the raster IRQ input latch must preserve the edge and select the focused hand card after the busy scheduler finishes (hook blanks on failure; monitor log must record the injection) |
 | `30_wide_meld` | step 27, `-DVICE_HOOKS`, freeze 120, no drive | legal 14-card run (13 natural hearts + joker) draws inside the 29-column meld area (last card clipped at col 39, header `+` marker); stock-column cells a column-40 wrap would overwrite are sentinel-checked during an isolated meld repaint (hook blanks on spillover), then the full game screen is repainted for a non-blank screenshot |
+| `31_title_music` | step 28, `-DVICE_HOOKS`, freeze 210, no drive | after round over the title music must restart when enabled (music tick counter advances and state is on), and after toggling MUSIC OFF in Settings the title stays silent across a second finished game (state off, no ticks); failure blanks the screen |
 
-Latest full run: **39 checks, 0 failures** (0.1.30; the dump/screenshot
+Latest full run: **40 checks, 0 failures** (0.1.31; the dump/screenshot
 outputs are in `build/vice/` and `make shots` copies curated screenshots to
-`build/shots/`). 0.1.30 clamps wide-meld rendering: `layout_melds()` caps each
+`build/shots/`). 0.1.31 restarts the BAL8TRO title music: `ui_init()` no
+longer starts music before `ui_enter_title()`; `ui_enter_title()` itself
+calls `music_start()`, which resets the player and honours `snd_music_on`.
+Returning to the title after a finished game (where `ui_enter_over()` calls
+`music_stop()`) or from the pause menu now resumes the theme when MUSIC is ON
+and stays silent when MUSIC is OFF. VICE scenario `31_title_music` (step 28)
+covers both paths. The startup-call move shifted instruction timing enough to
+expose a missing listener-release settle gap in `iec_writeb()` (the 1541
+handshake in `06_settings`/`26_cfg_coalesce` failed intermittently by phase);
+`delay(10)` after `wait_line(DATAIN,1)` replaces `delay(5)` and makes both
+deterministic with unchanged code size. The production map is unchanged (code
+37 164 B, data 1 988 B, BSS 0 B, 683 B stack, 241 B free before `$A261`; PRG
+51 201 B) and the step-28 scripted build ends at `$A223` with 62 B free.
+0.1.30 clamps
+wide-meld rendering: `layout_melds()` caps each
 meld's packed width at `MELD_AREA_W` (29 cells), `card_draw_front()` rejects
 columns past `clipR`, and `draw_meld_hdr()` appends `+` when a meld is
 clipped. A legal 14-card run (13 natural + joker, the maximum accepted run)
@@ -616,7 +638,7 @@ menu, save, quit, continue and load paths.
 make            # build/zoliky64.prg via tools/oscar64-src/bin/oscar64
 make d64        # build/zoliky64.d64 (ZOLIKY64.PRG + room for ZOLIKY.CFG/.SAV)
 make test       # 49 engine tests + 4 ASan UI text tests + 1,500 rules + 401 AI cases
-make vice-test  # 39 scripted VICE checks (needs x64sc + c1541)
+make vice-test  # 40 scripted VICE checks (needs x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # one matching scripted scenario
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # same scenarios, keeps screenshots in build/shots/

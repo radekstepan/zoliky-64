@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -512,6 +512,26 @@ if scenario_selected 30_wide_meld 12000000; then
             pass "$name 14-card meld clipped without spillover ($size bytes)"
         else
             fail "$name 14-card meld spillover or blank ($size bytes)"
+        fi
+    fi
+fi
+
+# 19. title music after a finished game (step 28, -DVICE_HOOKS): round over
+#     stops the music; returning to the title restarts it when MUSIC is ON,
+#     and after toggling MUSIC OFF the title stays silent (music state off,
+#     player tick counter frozen); hook blanks the screen on failure.
+if scenario_selected 31_title_music 30000000; then
+    name=31_title_music
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 28 210 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        run_shot "$raw" "$out" 30000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg"
+        size=$(wc -c < "$out" | tr -d ' ')
+        if [ "$size" -ge 10000 ]; then
+            pass "$name title music restarts ON and stays silent OFF ($size bytes)"
+        else
+            fail "$name title music state or blank screenshot ($size bytes)"
         fi
     fi
 fi

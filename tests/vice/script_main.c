@@ -69,9 +69,29 @@ extern void ui_hook_frame_budget(void);
 extern void ui_hook_keyedge_setup(void);
 extern uint8_t ui_hook_keyedge_ok(void);
 extern void ui_hook_wide_meld(void);
+extern uint8_t sound_hook_music_state(void);
+extern uint8_t sound_hook_music_ticks_get(void);
 #endif
 
 static uint8_t rti_opcode = 0x40;
+
+#if SCRIPT_STEP == 28
+static void script28_fail(void)
+{
+    gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+    for (;;) gfx_wait_frame();
+}
+
+static uint8_t script28_on(void)
+{
+    return (ui_hook_screen() == SCR_TITLE && sound_hook_music_state()) ? 1 : 0;
+}
+
+static uint8_t script28_off(void)
+{
+    return (ui_hook_screen() == SCR_TITLE && !sound_hook_music_state() && !snd_music_on) ? 1 : 0;
+}
+#endif
 
 static void enter_kernal_ram_mode(void)
 {
@@ -295,6 +315,34 @@ static void script(uint16_t f)
      * clipped meld writes nothing past the meld area, then repaints the game
      * screen for the screenshot */
     if (f == 40) ui_hook_wide_meld();
+    return;
+#elif SCRIPT_STEP == 28
+    /* title music must restart after a finished game when enabled and stay
+     * silent when MUSIC is OFF (requires -DVICE_HOOKS) */
+    {
+        static const uint8_t tab[] = {
+            0x04, 0xEE, 0xF1, 0x11, 0x13, 0x14, 0x31, 0x14,
+            0x21, 0x11, 0x14, 0xB2, 0x10, 0x10, 0x14, 0xEE
+        };
+        static uint8_t base;
+        uint8_t i, fr = 40;
+        if (f == 64 || f == 172) { ui_hook_game_over(1, -7); return; }
+        if (f == 68) base = sound_hook_music_ticks_get();
+        if (f == 92 && (!script28_on() ||
+                        (uint8_t)(sound_hook_music_ticks_get() - base) < 15))
+            script28_fail();
+        if (f == 138) {
+            if (!script28_off()) script28_fail();
+            base = sound_hook_music_ticks_get();
+        }
+        if (f == 198 && (!script28_off() || sound_hook_music_ticks_get() != base))
+            script28_fail();
+        for (i = 0; i < sizeof(tab); i++) {
+            fr = (uint8_t)(fr + ((tab[i] >> 4) << 1));
+            if (fr == f) { input_inject(EV(tab[i] & 15)); return; }
+            if (fr > f) return;
+        }
+    }
     return;
 #elif SCRIPT_STEP == 24
     /* verify the DOS error channel check rejects a non-00 status: OPEN a

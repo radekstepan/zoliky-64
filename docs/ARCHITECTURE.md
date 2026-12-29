@@ -221,7 +221,10 @@ masks) cheap on a 1 MHz 6502.
   the 29-column meld area and a `+` overflow marker in the header; the hook
   sentinels the stock-column cells a column-40 wrap would hit around an
   isolated meld repaint, then repaints the full game screen for the
-  screenshot. There is no measurable flicker in captured VICE frames.
+  screenshot. `31_title_music` plays a game to round over and back to the
+  title to require music ticks to resume with MUSIC ON, then toggles MUSIC OFF
+  in Settings and verifies the title stays silent across a second finished
+  game. There is no measurable flicker in captured VICE frames.
 * The expensive step is the CPU AI (`ai_cpu_move`). The port uses the same
   exact DP as zoliky-95 with a 512-entry memo table; typical turns complete in
   a fraction of a second on a 1 MHz 6502, and the UI deliberately paces the
@@ -481,8 +484,14 @@ tick can interrupt disk I/O). `sound_init()` resets SID and the player;
 `music_start()` resets the initial state/self-modified code and starts only if
 `snd_music_on`; `music_stop()` silences music voices, filter and volume
 (`resfilt=0`, `ffreq=0`, `fmodevol=0x0F`) while preserving an active SFX.
-MUSIC OFF/ON in Settings therefore yields clean silence and a clean restart;
-the track loops seamlessly (verified loop period 5 880 frames ≈ 117.31 s).
+The IEC byte sender (`iec_writeb()`) waits for the listener's DATA release and
+then holds the bus for `delay(10)` before clocking the eight data bits; this
+settle gap keeps the cycle-exact 1541 handshake deterministic after code
+timing shifts. `ui_enter_title()` calls `music_start()`, so returning to the title after the
+round-over screen (which calls `music_stop()`) or from the pause menu
+restarts the theme when MUSIC is ON and stays silent when it is OFF. MUSIC
+OFF/ON in Settings therefore yields clean silence and a clean restart; the
+track loops seamlessly (verified loop period 5 880 frames ≈ 117.31 s).
 
 SFX are a ten-entry bank (select, move, deal, draw, discard, meld, invalid,
 jolly, win, lose) with attack/decay/sustain/release envelopes and optional

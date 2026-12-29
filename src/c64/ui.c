@@ -529,6 +529,7 @@ static void ui_enter_title(void)
     screen = SCR_TITLE;
     t_row = 0; t_col = 0;
     tm_msg[0] = 0;
+    music_start();
     sprites_off();
     title_draw_backdrop();
     input_flush();
@@ -2661,7 +2662,6 @@ void ui_init(void)
     g_cpuTimer = 0;
     g_cpuFlashTimer = 0;
     ui_status_seen = storage_status();
-    music_start();
     ui_enter_title();
 }
 
@@ -2700,7 +2700,7 @@ void ui_frame(void)
     if (screen == SCR_GAME && (g_dirty | g_dirty2)) { game_render_next(); ui_update_sprites(); }
 }
 
-#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 16 || SCRIPT_STEP == 17)
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 16 || SCRIPT_STEP == 17 || SCRIPT_STEP == 28)
 /* test-build-only hook used by tests/vice/script_main.c (never compiled into
  * the shipped PRG): inspect the current screen */
 uint8_t ui_hook_screen(void)
@@ -2709,7 +2709,7 @@ uint8_t ui_hook_screen(void)
 }
 #endif
 
-#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 11 || SCRIPT_STEP == 12)
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 11 || SCRIPT_STEP == 12 || SCRIPT_STEP == 28)
 void ui_hook_game_over(uint8_t won, int8_t score)
 {
     game.lastWinner = won ? WIN_HUMAN : WIN_CPU;

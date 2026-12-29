@@ -208,6 +208,19 @@ void music_stop(void)
     __asm { cli }
 }
 
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 28)
+/* test-build-only hooks for the title-music regression scenario */
+volatile uint8_t sound_hook_music_ticks;
+uint8_t sound_hook_music_ticks_get(void)
+{
+    return sound_hook_music_ticks;
+}
+uint8_t sound_hook_music_state(void)
+{
+    return music_playing ? 1 : 0;
+}
+#endif
+
 void sound_init(void)
 {
     uint8_t i;
@@ -306,6 +319,9 @@ void sound_frame(void)
     /* --- BAL8TRO music tick (writes the full $D400-$D418 snapshot) --- */
     if (music_playing) {
         if (snd_music_on) {
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 28)
+            sound_hook_music_ticks++;
+#endif
             music_tick();
         } else {
             music_playing = false;
