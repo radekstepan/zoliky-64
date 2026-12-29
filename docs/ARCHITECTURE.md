@@ -111,8 +111,8 @@ at `$CC00`, game state and engine/rules scratch in `bss_high` (`$C01D–$C61F`,
 `bss_ai` (`$A51B–$B9FB`, region `$A51B–$BA00`, 5 B free before `mus_r1` at
 `$BA00`, preceded by the 15 B `ro_gap_low` table at `$A50C–$A51B`), the
 relocated BAL8TRO music runtime at `$0400–$07FF`, `$BA00–$BFFF` and
-`$C622–$CBFF`, and the program itself in `$0880–$A50B` (code 37 330 B,
-data 1 776 B, BSS 2 B, 704 B soft stack, 264 B free before the stack). The
+`$C622–$CBFF`, and the program itself in `$0880–$A50B` (code 37 221 B,
+data 1 914 B, BSS 2 B, 704 B soft stack, 235 B free before the stack). The
 PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF` (over the
 colour-matrix range), copied to `$0400` before `gfx_init()` clears the
 matrix, which is why the PRG is 51 201 B. All regions are physically disjoint
@@ -244,7 +244,7 @@ src/
     storage.h/.c         ZOLIKY.CFG / ZOLIKY.SAV sequential files via IEC
     ui.h/.c              screen state machine, game HUD, overlays, CPU pacing
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests (46)
+  host/test_engine.c     unit + integration + random-simulation tests (47)
   host/test_ui_text.c    ASan/UBSan bounded UI string + card name tests (4)
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         differential AI test vs exported zoliky-95 results
@@ -367,7 +367,13 @@ hotkeys (`D`, `P`, `M`, `X`, `J`, `U`, `S`, `H`, `Q`, `DEL`, fire) or zones
 navigated with the joystick/cursor keys. Actions call `do_draw`,
 `do_meld`, `do_add_to_meld`, `do_discard`, `do_jolly`, `do_undo`, `do_sort`,
 play the matching SFX and set a status message; invalid actions call
-`res_text(r)` for a human-readable reason.
+`res_text(r)` for a human-readable reason. Undo is engine-enforced: the Jolly
+take keeps its card id in `bottom` and `game_undo_jolly()` removes it by id
+(sorting is disabled during the Jolly turn); failed draws at `MAX_HAND` return
+before popping or reshuffling; joker swaps are bounded by `MAX_SWAPS` (4);
+and `game_cancel_turn_melds()` preflights hand capacity and returns
+`RES_ERR_TABLE_FULL` instead of dropping cards (it does not undo swaps, so a
+discard-take card swapped onto the table stays fulfilled).
 
 CPU turns are paced by `cpu_tick()` with `g_cpuState` 0 draw → 1 think →
 2 discard → 3 wrap-up and `g_cpuTimer` delays; `g_cpuFlashTimer` flashes newly

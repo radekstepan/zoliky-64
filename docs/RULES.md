@@ -75,7 +75,9 @@ completes the opening in the same turn.
   discard. Taking from the discard marks `drawnFromDiscardId`; that card must
   be melded this turn before discarding (`RES_ERR_MUST_MELD_DISCARD`).
   Melding or adding it, or swapping it into a table joker meld, marks
-  `discardCardUsed` and fulfils the requirement.
+  `discardCardUsed` and fulfils the requirement. The hand limit is checked
+  before popping the stock/discard or reshuffling the discard pile, so a
+  draw attempted at `MAX_HAND` fails without losing or moving any card.
   *Intentional fix vs zoliky-95:* card id 0 (2♥ of deck 1) is a valid pickup.
   zoliky-95 tests `if (state.drawnFromDiscardId)`, so JavaScript treats id 0 as
   falsy and skips the requirement; the C port uses the `NO_CARD` (0xFF)
@@ -89,7 +91,9 @@ completes the opening in the same turn.
     card, the matching natural card in hand (same card code); sets must have
     4 cards to swap. The joker goes into the hand and the swapped-in card takes
     its place; the joker must then be melded before discarding
-    (`RES_ERR_MUST_MELD_JOKER`),
+    (`RES_ERR_MUST_MELD_JOKER`). At most `MAX_SWAPS` (4) joker swaps can be
+    recorded per turn; a further swap is rejected with `RES_ERR_TABLE_FULL`
+    without changing the state.
   * discard exactly one selected card (`game_attempt_discard`). Every
     precondition (phase, Jolly Hand, opening, discard-take and swapped-joker
     obligations, card in hand, unopened go-out) is checked before any state is
@@ -100,8 +104,20 @@ completes the opening in the same turn.
   completes the opening (36+ points with a pure run this turn); meld/add
   attempts that would empty the hand without satisfying the opening are
   rejected with `RES_ERR_CANNOT_WIN_UNOPENED` and leave the state unchanged.
-* **Undo**: before discarding, the draw (if nothing else happened), the Jolly
-  Hand take, or all melds/additions/swap of the turn can be undone.
+* **Undo**: before discarding:
+  * taking from the discard pile can be undone (`game_undo_draw`) if no meld,
+    addition or swap has happened this turn; stock draws are not undoable;
+  * the Jolly Hand take can be undone before any meld/addition/swap
+    (`game_undo_jolly`); the Jolly Card is stored in `bottom` while
+    `hasBottom` is false, so undo finds and removes it by id rather than
+    assuming it is still the last hand card;
+  * melds and additions placed this turn can be taken back while the player
+    is still unopened (the UI calls `game_cancel_turn_melds()`); if restoring
+    them would exceed `MAX_HAND`, the call returns `RES_ERR_TABLE_FULL` and
+    leaves the state untouched instead of dropping cards. Joker swaps are not
+    undone and a swapped joker's meld obligation remains; cancelling after a
+    discard-take swap keeps `discardCardUsed` set because that card stays on
+    the table.
 
 ### Jolly Hand (face-up Jolly Card)
 
@@ -112,6 +128,8 @@ drawing (`game_attempt_jolly`, `game_can_take_jolly`):
 * the player must meld all cards except one, then discard the last card
   (`RES_ERR_JOLLY_MUST_MELD`);
 * the take can be undone before any meld is placed (`game_undo_jolly`);
+  sorting the hand is disabled during the Jolly turn, and undo still finds
+  the card by id if the array was reordered;
 * once the player has opened, the Jolly Hand is no longer available
   (`RES_ERR_JOLLY_OPENED`).
 
@@ -191,7 +209,7 @@ The table below lists every parameter that a different variant would touch.
 | Jolly Hand | round ≥ 3, unopened, 12 cards | `game_can_take_jolly()`, `game_attempt_jolly()` in `engine.c` |
 | Card values | 2–10 face, J/Q/K 10, A 10 (1 low) | `rank_value()` / `card_value()` in `cards.c` |
 | Win/loss score | ± cards left in the losing hand | `game_attempt_discard()`, `game_cpu_discard()` in `engine.c` |
-| Hand / meld table limits | 16 cards, 16 melds, 16 meld cards, 16 additions | `MAX_HAND`, `MAX_MELDS`, `MAX_MELD_CARDS`, `MAX_ADDS` in `engine.h` |
+| Hand / meld table limits | 16 cards, 16 melds, 16 meld cards, 16 additions, 4 swapped-joker slots | `MAX_HAND`, `MAX_MELDS`, `MAX_MELD_CARDS`, `MAX_ADDS`, `MAX_SWAPS` in `engine.h` |
 | AI candidate / memo limits | 392 candidates, 512 packed memo entries, 13-card hand | `MAX_CAND`, `MEMO_SIZE`, `MAX_AI_HAND` in `ai.c` |
 | CPU pacing in the UI | 14/42/10 frame delays | `cpu_tick()` in `src/c64/ui.c` |
 | CPU label | `CPU` | `banner_text()` and strings in `src/c64/ui.c` |
@@ -205,12 +223,13 @@ compiles unchanged on a host with any C99 compiler.
 
 ## Fidelity verification
 
-* `tests/host/test_engine.c` – **42** unit/integration tests covering the card
+* `tests/host/test_engine.c` – **47** unit/integration tests covering the card
   model and hand sorting, deck creation, deterministic Joker hunt, set/run
   validation and joker organisation, opening checks (including additions to
   old and newly created melds), drawing from stock/discard and undo, the card
   id 0 fix, joker swaps and their obligations, the discard-take + joker-swap
-  regression, Jolly Hand errors and win,
+  regression, Jolly Hand errors and win, Jolly take → sort → undo by
+  identity, max-hand draw/swap/cancel edge guards,
   going out via discard and via adding to a meld, scoring, CPU draw sources,
   the split CPU turn, Easy/Normal/Hard AI behaviour, opponent tracking, dead
   cards, state-preserving error paths and a 120-game random simulation with

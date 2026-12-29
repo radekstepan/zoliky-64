@@ -175,28 +175,26 @@ static void script(uint16_t f)
 #elif SCRIPT_STEP == 16
     /* pause -> SETTINGS -> toggle TABLE -> BACK -> RESUME must return to the
      * game (blue table; requires -DVICE_HOOKS). The table toggle writes
-     * ZOLIKY.CFG while the sound IRQ keeps running during KERNAL I/O. */
-    switch (f) {
-    case 40:  input_inject(EV(IN_FIRE)); break;   /* NEW GAME */
-    case 120: input_inject(EV(IN_MENU)); break;   /* pause menu */
-    case 130: case 136: case 142: case 148:
-              input_inject(EV(IN_DOWN)); break;   /* focus SETTINGS */
-    case 154: input_inject(EV(IN_FIRE)); break;   /* enter SETTINGS */
-    case 164: case 170:
-              input_inject(EV(IN_DOWN)); break;   /* focus TABLE */
-    case 176: input_inject(EV(IN_FIRE)); break;   /* toggle TABLE -> BLUE */
-    case 190: input_inject(EV(IN_DOWN)); break;   /* focus BACK */
-    case 196: input_inject(EV(IN_FIRE)); break;   /* back to pause menu */
-    case 210: case 216: case 222: case 228:
-              input_inject(EV(IN_UP)); break;     /* focus RESUME */
-    case 234: input_inject(EV(IN_FIRE)); break;   /* resume -> game */
-    case 245:
-        if (ui_hook_screen() != SCR_GAME) {
-            gfx_clear(COL_BLACK);
-            for (;;) gfx_wait_frame();
+     * ZOLIKY.CFG while the sound IRQ keeps running during KERNAL I/O.
+     * Compact byte stream from frame 120: ((delta / 2) << 4) | IN_* action. */
+    {
+        static const uint8_t s16_tab[] = {
+            13, 81, 49, 49, 49, 52, 81, 49, 52, 113, 52, 112, 48, 48, 48, 52
+        };
+        uint8_t i, fr = 120;
+        if (f == 40) { input_inject(EV(IN_FIRE)); return; }
+        if (f == 245) {
+            if (ui_hook_screen() != SCR_GAME) {
+                gfx_clear(COL_BLACK);
+                for (;;) gfx_wait_frame();
+            }
+            return;
         }
-        break;
-    default: break;
+        for (i = 0; i < sizeof(s16_tab); i++) {
+            fr = (uint8_t)(fr + ((s16_tab[i] >> 4) << 1));
+            if (fr == f) { input_inject(EV(s16_tab[i] & 15)); return; }
+            if (fr > f) return;
+        }
     }
     return;
 #elif SCRIPT_STEP == 17

@@ -11,6 +11,7 @@
 #define MAX_MELDS       16
 #define MAX_MELD_CARDS  16
 #define MAX_ADDS        16
+#define MAX_SWAPS       4
 
 #define TURN_HUMAN      0
 #define TURN_CPU        1
@@ -103,7 +104,7 @@ typedef struct {
 
     uint8_t drawnFromDiscardId;     /* NO_CARD if none */
     bool discardCardUsed;
-    uint8_t swappedJokerIds[4];
+    uint8_t swappedJokerIds[MAX_SWAPS];
     uint8_t swappedJokerCount;
     bool isJollyTurn;
 
@@ -142,7 +143,7 @@ uint8_t game_undo_draw(GameState *g);
 uint8_t game_attempt_meld(GameState *g, const uint8_t *ids, uint8_t n);
 uint8_t game_add_to_meld(GameState *g, uint8_t meldIndex, const uint8_t *ids, uint8_t n);
 uint8_t game_attempt_joker_swap(GameState *g, uint8_t meldIndex, uint8_t handCardId);
-void game_cancel_turn_melds(GameState *g);
+uint8_t game_cancel_turn_melds(GameState *g);
 uint8_t game_attempt_discard(GameState *g, uint8_t cardId);
 uint8_t game_attempt_jolly(GameState *g);
 uint8_t game_undo_jolly(GameState *g);

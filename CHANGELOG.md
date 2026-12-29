@@ -4,6 +4,43 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.27 — 2026-12-28
+
+### Patch changes
+
+- Fix Jolly Hand undo identity and the remaining draw/swap/cancel turn edges.
+  `game_attempt_jolly()` keeps the Jolly Card id in `bottom` while
+  `hasBottom` is false and `game_undo_jolly()` finds and removes that card by
+  id instead of popping the last hand card, so an externally reordered hand
+  still restores the real Joker; sorting is also disabled in the UI action
+  bar and `do_sort()` during a Jolly turn as defense in depth.
+  `game_draw_card()` checks the human/CPU `MAX_HAND` limit before popping the
+  stock/discard or reshuffling the discard pile, leaving the full state
+  unchanged on failure.
+- Bound joker swaps with `MAX_SWAPS` (4): the fifth swap in a turn returns
+  `RES_ERR_TABLE_FULL` without changing state while the fourth succeeds.
+  `game_cancel_turn_melds()` now returns `uint8_t`, preflights restored hand
+  size using `addCardCount` and the turn's new-meld lengths, refuses with
+  `RES_ERR_TABLE_FULL` (unchanged state) instead of silently dropping cards at
+  `MAX_HAND`, and keeps `discardCardUsed` when the discard-take card was
+  swapped onto the table. Swaps are not undone; `docs/RULES.md` now documents
+  the actual undo rules accurately. Add `jolly_sort_and_turn_edge_guards`
+  covering Jolly take → sort → undo, max-hand draws, swap count 4, cancel
+  at/under `MAX_HAND`, and cancel after a discard-take swap.
+- Share repeated UI strings and compact the scripted AI hook and pause/resume
+  input stream to recover code space. Production map: code 37,221 B (−109),
+  data 1,914 B (+138), BSS 2 B, 704 B stack (289 B `STACK` `$A24C–$A36D`
+  with 287 B usable, 407 B static frames, 8 B `sstack`), 235 B free before the
+  stack; `ai_ram` `$A642–$B9DA`, `bss_ai` 5,344 B ending `$B9FB`, `bss_high`
+  1,538 B ending `$C61F`; PRG 51,201 B. Tightest scripted build
+  (`11_meld_open`/`12_meld_add`): 37,390 B code, 1,973 B data, 2 B BSS ending
+  `$A245` with 7 B free before the stack (`19_cpu_ai_hard`: 37,413 B code,
+  1,926 B data, 2 B BSS ending `$A22D`, 31 B free). Verified `make`,
+  `make test` (47 engine tests + 4 UI text tests, rules 1,500/0, AI 401/0),
+  `make d64` and full `make vice-test` (35 checks, 0 failures).
+  Changeset:
+  [`0028-jolly-draw-swap-cancel-edges.md`](.changeset/0028-jolly-draw-swap-cancel-edges.md)
+
 ## 0.1.26 — 2026-12-28
 
 ### Patch changes

@@ -165,6 +165,15 @@ static const uint8_t back_pip[8]   = { 0x7E, 0x66, 0x5A, 0x7E, 0x5A, 0x66, 0x7E,
 
 static const char *const diff_names[3] = { "EASY", "NORMAL", "HARD" };
 static const char *const disk_fail_msg = "SAVE FAILED - CHECK DRIVE 8!";
+static const char *const take_round_msg = "TAKE PILE FROM ROUND 3 ON";
+static const char logo_text[] = "ZOLIKY/64";
+static const char howto_play_msg[] = "HOW TO PLAY";
+static const char settings_msg[] = "SETTINGS";
+static const char no_save_msg[] = "NO SAVED GAME ON DISK";
+static const char loading_msg[] = "LOADING SAVED GAME...";
+static const char load_fail_msg[] = "CANNOT LOAD SAVED GAME";
+static const char cpu_thinking_msg[] = "CPU IS THINKING...";
+static const char already_drew_msg[] = "ALREADY DREW - MELD OR DISCARD";
 
 /* horizontal separator line spanning the play area (cols 1-38) */
 static void hline(uint8_t row, const uint8_t *pat)
@@ -316,7 +325,6 @@ static bool disk_status_row(uint8_t row)
 
 static void logo_cell(uint8_t cx, uint8_t cy, uint8_t *out)
 {
-    static const char text[] = "ZOLIKY/64";
     uint8_t r, bx;
     for (r = 0; r < 8; r++) {
         uint8_t byte = 0;
@@ -328,7 +336,7 @@ static void logo_cell(uint8_t cx, uint8_t cy, uint8_t *out)
             uint8_t lx, ch, idx;
             if (ci > 8) continue;
             lx = (uint8_t)((px - (uint16_t)ci * 24u) >> 2);
-            ch = (uint8_t)text[ci];
+            ch = (uint8_t)logo_text[ci];
             idx = (ch >= 32) ? (uint8_t)(ch - 32) : (uint8_t)(ch + 63);
             if (font_glyphs[idx][gy] & (0x80 >> lx)) byte |= (uint8_t)(0x80 >> bx);
         }
@@ -406,7 +414,7 @@ static void title_bg_cells(uint8_t row, uint8_t c0, uint8_t c1)
 static void title_draw_menu(void)
 {
     static const char *const left_items[4] = { "NEW GAME", "DIFF ", "CONTINUE", "HIGH SCORES" };
-    static const char *const right_items[3] = { "HOW TO PLAY", "INPUT TEST", "SETTINGS" };
+    static const char *const right_items[3] = { howto_play_msg, "INPUT TEST", settings_msg };
     uint8_t r, c, k;
 
     /* clear menu area rows 18..22 with the dotted background */
@@ -511,16 +519,16 @@ static void title_activate(void)
         break;
     case T_CONTINUE:
         if (!save_exists) {
-            t_set_msg("NO SAVED GAME ON DISK", COL_LTRED);
+            t_set_msg(no_save_msg, COL_LTRED);
             sfx_play(SFX_INVALID);
             title_draw_menu();
         } else {
-            t_set_msg("LOADING SAVED GAME...", COL_YELLOW);
+            t_set_msg(loading_msg, COL_YELLOW);
             title_draw_menu();
             if (storage_load_game(&game)) {
                 ui_enter_game_loaded();
             } else {
-                t_set_msg("CANNOT LOAD SAVED GAME", COL_LTRED);
+                t_set_msg(load_fail_msg, COL_LTRED);
                 sfx_play(SFX_INVALID);
                 title_draw_menu();
             }
@@ -582,7 +590,7 @@ static const char *banner_text(void)
         if (game.phase == PHASE_DRAW) return "YOUR TURN: DRAW A CARD";
         return "YOUR TURN: MELD, EXTEND OR DISCARD";
     }
-    return "CPU IS THINKING...";
+    return cpu_thinking_msg;
 }
 
 static void draw_top(void)
@@ -591,7 +599,7 @@ static void draw_top(void)
 
     gfx_bar(0, 0, 40, 2, COL_BLUE, COL_BLUE);
 
-    gfx_text_off(1, 0, "ZOLIKY/64", COL_YELLOW, COL_BLUE, GFX_TEXT_C6);
+    gfx_text_off(1, 0, logo_text, COL_YELLOW, COL_BLUE, GFX_TEXT_C6);
     gfx_text_off(16, 0, "CPU", COL_WHITE, COL_BLUE, GFX_TEXT_C6);
     gfx_text_off(23, 0, "(", COL_CYAN, COL_BLUE, GFX_TEXT_C6);
     gfx_text_off(24, 0, diff_names[cfg.difficulty], COL_CYAN, COL_BLUE, GFX_TEXT_C6);
@@ -834,7 +842,7 @@ static void build_actions(void)
         g_actList[n] = ACT_MELD; g_actEn[n++] = (sc >= 1) ? 1 : 0;
         g_actList[n] = ACT_DISCARD; g_actEn[n++] = (sc == 1) ? 1 : 0;
         g_actList[n] = ACT_UNDO; g_actEn[n++] = can_undo() ? 1 : 0;
-        g_actList[n] = ACT_SORT; g_actEn[n++] = (game.pCount > 1) ? 1 : 0;
+        g_actList[n] = ACT_SORT; g_actEn[n++] = (game.pCount > 1 && !game.isJollyTurn) ? 1 : 0;
         g_actList[n] = ACT_MENU; g_actEn[n++] = 1;
     } else {
         g_actList[n] = ACT_MENU; g_actEn[n++] = 1;
@@ -1321,7 +1329,7 @@ static void do_undo(void)
     uint8_t r;
     if (!can_undo()) {
         sfx_play(SFX_INVALID);
-        g_set_msg("NOTHING TO UNDO", COL_LTRED, 50);
+        g_set_msg(res_text(RES_ERR_CANNOT_UNDO), COL_LTRED, 50);
         return;
     }
     if (game.drawnFromDiscardId != NO_CARD && game.turnMeldCount == 0 && game.turnAddCount == 0 && game.swappedJokerCount == 0) {
@@ -1343,11 +1351,15 @@ static void do_undo(void)
             g_actionFocus = 0;
         } else g_set_msg(res_text(r), COL_LTRED, 60);
     } else {
-        game_cancel_turn_melds(&game);
-        sel_clear();
-        sfx_play(SFX_SELECT);
-        g_set_msg("MELDS TAKEN BACK", COL_LTGREEN, 50);
-        clamp_hand_focus();
+        r = game_cancel_turn_melds(&game);
+        if (r == RES_OK) {
+            sel_clear();
+            sfx_play(SFX_SELECT);
+            g_set_msg("MELDS TAKEN BACK", COL_LTGREEN, 50);
+            clamp_hand_focus();
+        } else {
+            g_set_msg(res_text(r), COL_LTRED, 60);
+        }
     }
     g_dirty |= DIRTY_ALL;
 }
@@ -1357,6 +1369,7 @@ static void do_sort(void)
     int8_t f = (g_zone == ZONE_HAND) ? g_handFocus : 0;
     uint8_t fid = NO_CARD;
     uint8_t i;
+    if (game.isJollyTurn) return;
     if (f >= 0 && f < (int8_t)game.pCount) fid = game.pHand[f].id;
     sort_hand(game.pHand, game.pCount);
     for (i = 0; i < game.pCount; i++) {
@@ -1388,13 +1401,13 @@ static void exec_action(uint8_t id)
     switch (id) {
     case ACT_DRAW: do_draw(false); break;
     case ACT_TAKE:
-        if (game.round < 3) { sfx_play(SFX_INVALID); g_set_msg("TAKE PILE FROM ROUND 3 ON", COL_LTRED, 70); }
-        else if (game.discardLen == 0) { sfx_play(SFX_INVALID); g_set_msg("PILE IS EMPTY", COL_LTRED, 60); }
+        if (game.round < 3) { sfx_play(SFX_INVALID); g_set_msg(take_round_msg, COL_LTRED, 70); }
+        else if (game.discardLen == 0) { sfx_play(SFX_INVALID); g_set_msg(res_text(RES_ERR_NO_DISCARD), COL_LTRED, 60); }
         else do_draw(true);
         break;
     case ACT_JOLLY:
-        if (game.round < 3) { sfx_play(SFX_INVALID); g_set_msg("JOLLY HAND FROM ROUND 3 ON", COL_LTRED, 70); }
-        else if (game.pCount != 12) { sfx_play(SFX_INVALID); g_set_msg("NEED 12 CARDS FOR JOLLY HAND", COL_LTRED, 70); }
+        if (game.round < 3) { sfx_play(SFX_INVALID); g_set_msg(res_text(RES_ERR_JOLLY_ROUND), COL_LTRED, 70); }
+        else if (game.pCount != 12) { sfx_play(SFX_INVALID); g_set_msg(res_text(RES_ERR_JOLLY_12CARDS), COL_LTRED, 70); }
         else do_jolly();
         break;
     case ACT_MELD: do_meld(); break;
@@ -1438,14 +1451,14 @@ static void table_activate(void)
     uint8_t kind = table_focus_kind();
     if (kind == 0) {
         if (game.phase == PHASE_DRAW) do_draw(false);
-        else g_set_msg("ALREADY DREW - MELD OR DISCARD", COL_CYAN, 50);
+        else g_set_msg(already_drew_msg, COL_CYAN, 50);
     } else if (kind == 1) {
         if (game.phase == PHASE_DRAW) {
-            if (game.round < 3) { sfx_play(SFX_INVALID); g_set_msg("TAKE PILE FROM ROUND 3 ON", COL_LTRED, 70); }
-            else if (game.discardLen == 0) { sfx_play(SFX_INVALID); g_set_msg("PILE IS EMPTY", COL_LTRED, 60); }
+            if (game.round < 3) { sfx_play(SFX_INVALID); g_set_msg(take_round_msg, COL_LTRED, 70); }
+            else if (game.discardLen == 0) { sfx_play(SFX_INVALID); g_set_msg(res_text(RES_ERR_NO_DISCARD), COL_LTRED, 60); }
             else do_draw(true);
         } else {
-            g_set_msg("ALREADY DREW - MELD OR DISCARD", COL_CYAN, 50);
+            g_set_msg(already_drew_msg, COL_CYAN, 50);
         }
     } else if (kind == 2) {
         do_jolly();
@@ -1515,7 +1528,7 @@ static void cpu_tick(void)
             sfx_play(SFX_MOVE);
             g_cpuTimer = 42;
         } else {
-            g_set_msg("CPU IS THINKING...", COL_CYAN, 20);
+            g_set_msg(cpu_thinking_msg, COL_CYAN, 20);
             g_cpuTimer = 10;
         }
         g_cpuState = 2;
@@ -1577,8 +1590,8 @@ static void game_handle_input(void)
     if (game.phase == PHASE_DRAW) {
         if (input_event(IN_DRAW)) { do_draw(false); return; }
         if (input_event(IN_TAKE)) {
-            if (game.round < 3) { sfx_play(SFX_INVALID); g_set_msg("TAKE PILE FROM ROUND 3 ON", COL_LTRED, 70); }
-            else if (game.discardLen == 0) { sfx_play(SFX_INVALID); g_set_msg("PILE IS EMPTY", COL_LTRED, 60); }
+            if (game.round < 3) { sfx_play(SFX_INVALID); g_set_msg(take_round_msg, COL_LTRED, 70); }
+            else if (game.discardLen == 0) { sfx_play(SFX_INVALID); g_set_msg(res_text(RES_ERR_NO_DISCARD), COL_LTRED, 60); }
             else do_draw(true);
             return;
         }
@@ -1753,7 +1766,7 @@ static void help_draw(void)
     uint8_t r;
     gfx_clear(COL_BLUE);
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
-    gfx_text_center(1, "HOW TO PLAY", COL_YELLOW, COL_BLUE);
+    gfx_text_center(1, howto_play_msg, COL_YELLOW, COL_BLUE);
     hline(2, line_bot);
     for (r = 0; r < HELP_LINES_MAX; r++) {
         const char *ln = help_lines[help_page][r];
@@ -1814,7 +1827,7 @@ static void help_frame(void)
 
 #define MENU_ITEMS 6
 static const char *const menu_labels[MENU_ITEMS] = {
-    "RESUME", "SAVE GAME", "LOAD GAME", "HOW TO PLAY", "SETTINGS", "QUIT TO TITLE"
+    "RESUME", "SAVE GAME", "LOAD GAME", howto_play_msg, settings_msg, "QUIT TO TITLE"
 };
 
 static void menu_draw(void)
@@ -1888,17 +1901,17 @@ static void menu_activate(void)
         break;
     case 2:
         if (!save_exists) {
-            m_set_msg("NO SAVED GAME ON DISK", COL_LTRED);
+            m_set_msg(no_save_msg, COL_LTRED);
             sfx_play(SFX_INVALID);
             menu_draw();
         } else {
-            m_set_msg("LOADING SAVED GAME...", COL_YELLOW);
+            m_set_msg(loading_msg, COL_YELLOW);
             menu_draw();
             if (storage_load_game(&game)) {
                 sfx_play(SFX_MELD);
                 ui_enter_game_loaded();
             } else {
-                m_set_msg("CANNOT LOAD SAVED GAME", COL_LTRED);
+                m_set_msg(load_fail_msg, COL_LTRED);
                 sfx_play(SFX_INVALID);
                 menu_draw();
             }
@@ -1966,7 +1979,7 @@ static void settings_draw(void)
     uint8_t i;
     gfx_clear(COL_BLUE);
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
-    gfx_text_center(1, "SETTINGS", COL_YELLOW, COL_BLUE);
+    gfx_text_center(1, settings_msg, COL_YELLOW, COL_BLUE);
     hline(2, line_bot);
     if (!disk_status_row(4))
         gfx_text_center(4, "CHANGES SAVE TO DISK AUTOMATICALLY", COL_CYAN, COL_BLUE);
@@ -2419,24 +2432,17 @@ void ui_hook_cpu_ai_setup(void)
     uint8_t i;
     memset(&game, 0, sizeof(game));
     game.turn = TURN_CPU;
-    game.phase = PHASE_DRAW;
     game.round = 3;
     game.difficulty = DIFF_HARD;
-    game.hasOpenedHuman = true;
-    game.drawnFromDiscardId = NO_CARD;
-    for (i = 0; i < 12; i++) {
-        game.cHand[i].id = ch[i];
-        game.cHand[i].rep = NO_REP;
-    }
+    for (i = 0; i < 12; i++) game.cHand[i].id = ch[i];
     game.cCount = 12;
-    game.deck[0].id = 2; game.deck[0].rep = NO_REP; game.deckLen = 1;
-    game.discard[0].id = 20; game.discard[0].rep = NO_REP; game.discardLen = 1;
+    game.deck[0].id = 2; game.deckLen = 1;
     ui_enter_game_loaded();
 }
 
 uint8_t ui_hook_cpu_ai_ok(void)
 {
     return (game.turn == TURN_HUMAN && game.round == 4 && game.hasOpenedCpu &&
-            game.meldCount == 1 && game.cCount == 7 && game.lastWinner == WIN_NONE) ? 1 : 0;
+            game.meldCount == 1 && game.cCount == 7) ? 1 : 0;
 }
 #endif

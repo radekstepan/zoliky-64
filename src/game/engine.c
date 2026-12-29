@@ -223,7 +223,7 @@ static const VLimit v_limits[] = {
     { offsetof(GameState, turnMeldCount), MAX_MELDS },
     { offsetof(GameState, turnAddCount), MAX_ADDS },
     { offsetof(GameState, addCardCount), MAX_HAND },
-    { offsetof(GameState, swappedJokerCount), 4 },
+    { offsetof(GameState, swappedJokerCount), MAX_SWAPS },
     { offsetof(GameState, cpuMeldedBase), MAX_MELDS },
     { offsetof(GameState, turn), TURN_CPU },
     { offsetof(GameState, phase), PHASE_ACTION },
@@ -385,13 +385,23 @@ static uint8_t build_selection(const GameState *g, const uint8_t *ids, uint8_t n
 uint8_t game_draw_card(GameState *g, bool fromDiscard)
 {
     Card card;
-    g->drawnCardId = NO_CARD;
 
     if (g->phase != PHASE_DRAW) return RES_ERR_PHASE;
 
     if (fromDiscard) {
         if (g->round < 3) return RES_ERR_ROUND;
         if (g->discardLen == 0) return RES_ERR_NO_DISCARD;
+    }
+
+    /* check the hand limit before popping or reshuffling so a failed draw
+     * never loses a card or changes any state */
+    if (g->turn == TURN_HUMAN) {
+        if (g->pCount >= MAX_HAND) return RES_ERR_DECK_EMPTY;
+    } else {
+        if (g->cCount >= MAX_HAND) return RES_ERR_DECK_EMPTY;
+    }
+
+    if (fromDiscard) {
         card = g->discard[--g->discardLen];
         g->drawnFromDiscardId = card.id;
     } else {
@@ -410,11 +420,9 @@ uint8_t game_draw_card(GameState *g, bool fromDiscard)
     card.rep = NO_REP;
 
     if (g->turn == TURN_HUMAN) {
-        if (g->pCount >= MAX_HAND) return RES_ERR_DECK_EMPTY;
         g->pHand[g->pCount++] = card;
         if (fromDiscard) observed_set(g, card.id);
     } else {
-        if (g->cCount >= MAX_HAND) return RES_ERR_DECK_EMPTY;
         g->cHand[g->cCount++] = card;
         sort_hand(g->cHand, g->cCount);
     }
@@ -597,6 +605,7 @@ uint8_t game_attempt_joker_swap(GameState *g, uint8_t meldIndex, uint8_t handCar
     cand[jokerIdx] = handCard;
     rules_organize(cand, m);
     if (!rules_validate(cand, m).valid) return RES_ERR_SWAP_MISMATCH;
+    if (g->swappedJokerCount >= MAX_SWAPS) return RES_ERR_TABLE_FULL;
 
     /* commit */
     memcpy(g->melds[meldIndex], cand, (unsigned int)m * sizeof(Card));
@@ -618,10 +627,24 @@ uint8_t game_attempt_joker_swap(GameState *g, uint8_t meldIndex, uint8_t handCar
     return RES_OK;
 }
 
-void game_cancel_turn_melds(GameState *g)
+uint8_t game_cancel_turn_melds(GameState *g)
 {
     int i, j, k;
-    uint8_t m;
+    uint8_t m, t, restore;
+
+    /* Refuse before touching anything if the restored cards would overfill
+     * the hand; never silently drop a card. */
+    if (g->pCount > MAX_HAND || g->addCardCount > (uint8_t)(MAX_HAND - g->pCount))
+        return RES_ERR_TABLE_FULL;
+    restore = (uint8_t)(g->pCount + g->addCardCount);
+    for (t = 0; t < g->turnMeldCount; t++) {
+        uint8_t idx = g->turnMelds[t];
+        if (idx < g->meldCount) {
+            uint8_t len = g->meldLen[idx];
+            if (len > (uint8_t)(MAX_HAND - restore)) return RES_ERR_TABLE_FULL;
+            restore = (uint8_t)(restore + len);
+        }
+    }
 
     /* revert additions to existing melds, newest first */
     for (i = (int)g->turnAddCount - 1; i >= 0; i--) {
@@ -646,7 +669,7 @@ void game_cancel_turn_melds(GameState *g)
         for (j = 0; j < a->count; j++) {
             Card c = g->addCards[a->start + j];
             c.rep = NO_REP;
-            if (g->pCount < MAX_HAND) g->pHand[g->pCount++] = c;
+            g->pHand[g->pCount++] = c;
         }
     }
     g->turnAddCount = 0;
@@ -659,7 +682,7 @@ void game_cancel_turn_melds(GameState *g)
             for (j = 0; j < g->meldLen[idx]; j++) {
                 Card c = g->melds[idx][j];
                 c.rep = NO_REP;
-                if (g->pCount < MAX_HAND) g->pHand[g->pCount++] = c;
+                g->pHand[g->pCount++] = c;
             }
             for (m = idx; m + 1 < g->meldCount; m++) {
                 memcpy(g->melds[m], g->melds[m + 1], sizeof(g->melds[0]));
@@ -670,7 +693,11 @@ void game_cancel_turn_melds(GameState *g)
     }
     g->turnMeldCount = 0;
     g->turnPoints = 0;
-    g->discardCardUsed = false;
+    /* Swaps are not undone; if the discard-take card was swapped onto the
+     * table it stays fulfilled, otherwise restoring it to the hand clears it. */
+    g->discardCardUsed = g->drawnFromDiscardId != NO_CARD &&
+        game_find_in_hand(g->pHand, g->pCount, g->drawnFromDiscardId) == NO_CARD;
+    return RES_OK;
 }
 
 uint8_t game_attempt_discard(GameState *g, uint8_t cardId)
@@ -743,6 +770,8 @@ uint8_t game_attempt_jolly(GameState *g)
     if (!g->hasBottom) return RES_ERR_JOLLY_NO_BOTTOM;
     if (g->phase != PHASE_DRAW) return RES_ERR_JOLLY_DRAW_ONLY;
 
+    /* bottom keeps the Jolly Card's id while hasBottom is false; undo finds
+     * that card by id instead of assuming it is still the last hand card */
     g->pHand[g->pCount++] = g->bottom;
     g->hasBottom = false;
     g->phase = PHASE_ACTION;
@@ -752,15 +781,15 @@ uint8_t game_attempt_jolly(GameState *g)
 
 uint8_t game_undo_jolly(GameState *g)
 {
-    Card card;
+    uint8_t idx;
     if (g->phase != PHASE_ACTION) return RES_ERR_JOLLY_UNDO;
     if (!g->isJollyTurn) return RES_ERR_JOLLY_UNDO;
     if (g->turnMeldCount > 0 || g->turnAddCount > 0 || g->swappedJokerCount > 0) return RES_ERR_JOLLY_UNDO;
-    if (g->pCount == 0) return RES_ERR_JOLLY_UNDO;
 
-    card = g->pHand[--g->pCount];
-    card.rep = NO_REP;
-    g->bottom = card;
+    idx = game_find_in_hand(g->pHand, g->pCount, g->bottom.id);
+    if (idx == NO_CARD) return RES_ERR_JOLLY_UNDO;
+    remove_at(g->pHand, &g->pCount, idx);
+    g->bottom.rep = NO_REP;
     g->hasBottom = true;
     g->isJollyTurn = false;
     g->phase = PHASE_DRAW;

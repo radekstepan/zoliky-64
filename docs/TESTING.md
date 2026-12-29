@@ -5,7 +5,7 @@ the actual C64 binary:
 
 | Layer | Command | What it proves |
 |---|---|---|
-| Map / stack layout check | every `make` and scripted build (`tools/check_map.py <map> <asm>`; also `make check-map`) | disjoint regions and exact music/bss bounds, no section overlap, 264 B / 16 B free before the stack in production/largest scripted build, 704 B soft stack (>= 683 B), worst dynamic stack path + 16 B margin fits the usable STACK section, no recursive call cycles, and all music sections stay inside `$BA00–$BFFF`, `$C622–$CBFF`, `$CC00–$CFFF` |
+| Map / stack layout check | every `make` and scripted build (`tools/check_map.py <map> <asm>`; also `make check-map`) | disjoint regions and exact music/bss bounds, no section overlap, 235 B / 7 B free before the stack in production/tightest scripted build, 704 B soft stack (>= 683 B), worst dynamic stack path + 16 B margin fits the usable STACK section, no recursive call cycles, and all music sections stay inside `$BA00–$BFFF`, `$C622–$CBFF`, `$CC00–$CFFF` |
 | Host unit/integration tests | `make test` (runs `build/host_tests`) | `src/game/` rules engine, turn actions, Joker hunt, Jolly Hand, CPU split turn, AI sanity, 120 random full games with full-state invariants, save-state validation/restore corpus |
 | UI string tests (ASan/UBSan) | `make test` (runs `build/ui_text_tests`) | bounded 48-byte `TextBuf` truncation, `card_name()` for all 108 cards × 256 joker rep bytes and capacities 1–8, all six card-name caller shapes, max-length diagnostic strings |
 | Differential rules test | `make test` (runs `build/diff_rules tests/host/data/rules_cases.txt`) | C meld validation and organisation match the original zoliky-95 TypeScript engine on 1,500 exported melds |
@@ -19,7 +19,7 @@ in `build/shots/`.
 
 Compiled with the system C99 compiler against the exact `src/game/*.c` sources
 used by the C64 build (C64 pragmas are ignored by clang; includes `text.c`).
-**46 engine tests**:
+**47 engine tests**:
 
 * `rules_runs`, `rules_sets`, `rules_jokers` – run/set validation, ace high and
   low, joker representations, organisation of melds;
@@ -50,6 +50,13 @@ used by the C64 build (C64 pragmas are ignored by clang; includes `text.c`).
   (including opening melds, turn counters, hand/table contents and the
   previous discard), Jolly Hand error paths and win, scoring via discard and
   via adding the last card to a meld;
+* `jolly_sort_and_turn_edge_guards` – Jolly take → sort → undo restores the
+  real Jolly Card by identity; draws at `MAX_HAND` fail before popping or
+  reshuffling the stock/discard (human and CPU); a fifth joker swap is
+  rejected with unchanged state while the fourth still succeeds; cancelling
+  at `MAX_HAND` returns `RES_ERR_TABLE_FULL` without dropping cards and the
+  exact-boundary restore succeeds; cancelling after a discard-take swap keeps
+  the take requirement fulfilled;
 * `meld_all_and_empty_hand_wins` – an opened player winning by melding their
   whole hand; unopened meld-all/add-all rejection with bit-identical state
   when under 36 points or without a pure run; unopened meld-all/add-all wins
@@ -80,7 +87,7 @@ used by the C64 build (C64 pragmas are ignored by clang; includes `text.c`).
   it also calls `game_state_valid()` at every step so the shared save
   validator cannot drift from reachable game states.
 
-Latest run: `46 tests, 0 failures` (`sim: H=49 C=68 stalls=3 errors=0
+Latest run: `47 tests, 0 failures` (`sim: H=49 C=68 stalls=3 errors=0
 max_melds=7 max_meld_len=5 max_round=3001`).
 
 ### UI text tests (`tests/host/test_ui_text.c`, ASan/UBSan)
@@ -202,17 +209,18 @@ before the tests above were added:
   `$0880–$A50C`, `ro_gap_low` `$A50C–$A51B`, `bss_ai` `$A51B–$BA00` with the
   actual section ending `$B9FB`, `mus_r1` `$BA00–$C000`, `ro_gap_mid`
   `$C000–$C01D`, `bss_high` `$C01D–$C622` with actual end `$C61F`, `mus_r2`
-  `$C622–$CC00`, `mus_boot` `$CC00–$D000`). Production code is 37 330 B, data
-  1 776 B and BSS 2 B with 264 B free before the stack; the production build
+  `$C622–$CC00`, `mus_boot` `$CC00–$D000`). Production code is 37 221 B, data
+  1 914 B and BSS 2 B with 235 B free before the stack; the production build
   uses a 704 B soft stack (289 B STACK section `$A24C–$A36D` with 287 B
   usable below the initial SP, 407 B compiler static frames `$A36D–$A504`
   including the 154 B iterative `dp_solve` frame array, and 8 B `sstack`
   `$A504–$A50C`); `dp_solve` has no dynamic frames (worst dynamic path 0 B,
   margin 287 B). Scripted builds use the same 704 B soft stack (`$A24C–$A50B`)
-  and compact test-only hook/script tables; the largest hook/script build
-  (`19_cpu_ai_hard`) totals 37 566 B code, 1 788 B data and 2 B BSS ending
-  `$A23C` with 16 B free before the stack (its STACK section is 287 B with
-  285 B usable). `tests/vice/build_script.sh` runs
+  and compact test-only hook/script tables; the tightest hook/script build
+  (`11_meld_open`/`12_meld_add`, step 13) totals 37 390 B code, 1 973 B data
+  and 2 B BSS ending `$A245` with 7 B free before the stack (its STACK section
+  is 287 B with 285 B usable); `19_cpu_ai_hard` ends at `$A22D` with 31 B
+  free. `tests/vice/build_script.sh` runs
   `tools/check_map.py <prg>.map <prg>.asm` after every compile and deletes the
   PRG/key on failure; `tools/check_map.py` parses `SP` allocations and `JSR`
   edges from the assembly, rejects recursion, adds the raster IRQ handler path
@@ -332,9 +340,22 @@ stale bytes.
 | `25_dos_status` | step 24, freeze 60, own D64 with CFG/SAV | missing-file OPEN leaves DOS status `62`; `iec_disk_status_ok()` must reject it (failure blanks the screen) |
 | `26_cfg_coalesce` | step 3, freeze 170, own D64, monitor `trace exec iec_disk_write` | five quick settings toggles produce exactly one `ZOLIKY.CFG` write with the final bytes `5a360101010001` |
 
-Latest full run: **35 checks, 0 failures** (0.1.26; the dump/screenshot
+Latest full run: **35 checks, 0 failures** (0.1.27; the dump/screenshot
 outputs are in `build/vice/` and `make shots` copies the curated screenshots
-to `build/shots/`). 0.1.26 made the memory regions physically disjoint
+to `build/shots/`). 0.1.27 stores the Jolly Card identity in `bottom` and
+undoes it by id (with sorting disabled during the Jolly turn), checks hand
+capacity before drawing, bounds joker swaps with `MAX_SWAPS` (4), makes
+`game_cancel_turn_melds()` preflight hand capacity and return
+`RES_ERR_TABLE_FULL` instead of dropping cards, keeps the discard-take
+requirement across a non-undone swap/cancel, deduplicates repeated UI strings
+and compacts scripted hooks/streams to stay within the memory map. Production
+map: code 37 221 B, data 1 914 B, BSS 2 B, 704 B stack (289 B STACK / 287 B
+usable, 407 B static frames, 8 B `sstack`), 235 B free before the stack;
+tightest scripted build (`11_meld_open`/`12_meld_add`) 37 390 B code, 1 973 B
+data, 2 B BSS with 7 B before the stack (`19_cpu_ai_hard`: 37 413 B code,
+1 926 B data, 2 B BSS, 31 B free). The same run executed 47 engine tests + 4
+UI text tests + the 1,500-case rules and 401-case AI differentials. 0.1.26
+made the memory regions physically disjoint
 (`ro_gap_low` at `$A50C–$A51B`, `bss_ai` region `$A51B–$BA00`, `ro_gap_mid`
 at `$C000–$C01D`, `bss_high` region `$C01D–$C622`, separate music regions),
 added `tools/check_map.py` to every production and scripted build (layout
@@ -471,8 +492,8 @@ menu, save, quit, continue and load paths.
 ```sh
 make            # build/zoliky64.prg via tools/oscar64-src/bin/oscar64
 make d64        # build/zoliky64.d64 (ZOLIKY64.PRG + room for ZOLIKY.CFG/.SAV)
-make test       # 46 engine tests + 4 ASan UI text tests + 1,500 rules + 401 AI cases
-make vice-test  # 28 scripted VICE checks (needs x64sc + c1541, ~7 minutes)
+make test       # 47 engine tests + 4 ASan UI text tests + 1,500 rules + 401 AI cases
+make vice-test  # 35 scripted VICE checks (needs x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # one matching scripted scenario
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # same scenarios, keeps screenshots in build/shots/

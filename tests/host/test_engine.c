@@ -205,7 +205,7 @@ static bool full_state_invariants(const GameState *g)
     if (g->pCount > MAX_HAND || g->cCount > MAX_HAND) return false;
     if (g->meldCount > MAX_MELDS || g->turnMeldCount > MAX_MELDS) return false;
     if (g->turnAddCount > MAX_ADDS || g->addCardCount > MAX_HAND) return false;
-    if (g->swappedJokerCount > 4) return false;
+    if (g->swappedJokerCount > MAX_SWAPS) return false;
     if (g->turn > TURN_CPU || g->phase > PHASE_ACTION || g->difficulty > DIFF_HARD) return false;
     for (i = 0; i < g->deckLen; i++) seen[g->deck[i].id]++;
     for (i = 0; i < g->discardLen; i++) seen[g->discard[i].id]++;
@@ -383,7 +383,7 @@ TEST(save_validation_corrupt_corpus_rejected)
     REJECT(bad.turnMeldCount = MAX_MELDS + 1);
     REJECT(bad.turnAddCount = MAX_ADDS + 1);
     REJECT(bad.addCardCount = MAX_HAND + 1);
-    REJECT(bad.swappedJokerCount = 5);
+    REJECT(bad.swappedJokerCount = MAX_SWAPS + 1);
     REJECT(bad.cpuMeldedBase = MAX_MELDS + 1);
     REJECT(bad.turn = 2);
     REJECT(bad.phase = 2);
@@ -870,6 +870,131 @@ TEST(jolly_hand)
     cards[0] = g.pHand[0]; cards[1] = g.pHand[1]; cards[2] = g.pHand[2];
     CHECK(game_attempt_meld(&g, ids_from(cards, 3, ids), 3) == RES_OK);
     CHECK(game_undo_jolly(&g) == RES_ERR_JOLLY_UNDO);
+}
+
+TEST(jolly_sort_and_turn_edge_guards)
+{
+    GameState g, ok, before;
+    Card set4[] = { C(1, 0, 0), C(2, 0, 0), C(3, 0, 0), C(0, 0, 0) }; /* 2S 2D 2C 2H */
+    Card added = C(0, 0, 0);                                  /* 2H added to old set */
+    Card run[] = { C(0, 2, 0), C(0, 3, 0), JKR(0, 0) };       /* 4H 5H JK(6H) */
+    uint8_t i;
+
+    /* Jolly take -> sort moves the appended card away from the end -> undo
+     * must find and remove the Jolly Card by identity, not pop the tail. */
+    blank_state(&g);
+    g.round = 3;
+    g.phase = PHASE_DRAW;
+    g.hasBottom = true;
+    g.bottom = CI(0);                                         /* 2H */
+    for (i = 0; i < 12; i++) add_hand_id(&g, (uint8_t)(i + 1)); /* 3H..AH */
+    CHECK(game_attempt_jolly(&g) == RES_OK);
+    CHECK(g.pCount == 13 && g.pHand[12].id == 0 && !g.hasBottom && g.isJollyTurn);
+    sort_hand(g.pHand, g.pCount);
+    CHECK(g.pHand[0].id == 0 && g.pHand[12].id == 12);
+    CHECK(game_undo_jolly(&g) == RES_OK);
+    CHECK(g.pCount == 12 && !g.isJollyTurn && g.phase == PHASE_DRAW && g.hasBottom);
+    CHECK(g.bottom.id == 0 && game_find_in_hand(g.pHand, g.pCount, 0) == NO_CARD);
+    CHECK(game_find_in_hand(g.pHand, g.pCount, 12) != NO_CARD);
+
+    /* Drawing at MAX_HAND fails before popping/reshuffling any card. */
+    blank_state(&g);
+    g.phase = PHASE_DRAW;
+    for (i = 0; i < MAX_HAND; i++) add_hand_id(&g, (uint8_t)(60 + i));
+    g.deck[0] = CI(10); g.deckLen = 1;
+    g.discard[0] = CI(11); g.discardLen = 1;
+    g.drawnCardId = 44;
+    before = g;
+    CHECK(game_draw_card(&g, false) == RES_ERR_DECK_EMPTY);
+    CHECK(same_game_state(&g, &before));
+
+    before = g;
+    CHECK(game_draw_card(&g, true) == RES_ERR_DECK_EMPTY);
+    CHECK(same_game_state(&g, &before));
+
+    g.deckLen = 0;                                            /* would reshuffle */
+    g.discard[0] = CI(11); g.discardLen = 1;
+    before = g;
+    CHECK(game_draw_card(&g, false) == RES_ERR_DECK_EMPTY);
+    CHECK(same_game_state(&g, &before));
+
+    blank_state(&g);
+    g.turn = TURN_CPU;
+    g.phase = PHASE_DRAW;
+    for (i = 0; i < MAX_HAND; i++) g.cHand[i] = CI((uint8_t)(60 + i));
+    g.cCount = MAX_HAND;
+    g.deck[0] = CI(10); g.deckLen = 1;
+    before = g;
+    CHECK(game_draw_card(&g, false) == RES_ERR_DECK_EMPTY);
+    CHECK(same_game_state(&g, &before));
+
+    /* A fifth joker swap in one turn is rejected without changing state; the
+     * fourth (count 3 -> 4) still succeeds. */
+    blank_state(&g);
+    add_table_meld(&g, run, 3, true);
+    g.hasOpenedHuman = true;
+    add_hand_id(&g, 4);                                       /* 6H matches */
+    g.swappedJokerCount = MAX_SWAPS;
+    for (i = 0; i < MAX_SWAPS; i++) g.swappedJokerIds[i] = (uint8_t)(52 + i);
+    before = g;
+    CHECK(game_attempt_joker_swap(&g, 0, 4) == RES_ERR_TABLE_FULL);
+    CHECK(same_game_state(&g, &before));
+
+    g.swappedJokerCount = MAX_SWAPS - 1;
+    CHECK(game_attempt_joker_swap(&g, 0, 4) == RES_OK);
+    CHECK(g.swappedJokerCount == MAX_SWAPS && g.pCount == 1 &&
+          game_find_in_hand(g.pHand, g.pCount, 52) != NO_CARD);
+
+    /* Cancelling at MAX_HAND refuses instead of dropping restored cards. */
+    blank_state(&g);
+    g.hasOpenedHuman = true;
+    for (i = 0; i < MAX_HAND; i++) add_hand_id(&g, (uint8_t)(60 + i));
+    add_table_meld(&g, set4, 4, true);                        /* meld 0: old + add */
+    add_table_meld(&g, run, 3, true);                         /* meld 1: new this turn */
+    g.turnAddCount = 1;
+    g.turnAdds[0].meldIndex = 0;
+    g.turnAdds[0].start = 0;
+    g.turnAdds[0].count = 1;
+    g.addCardCount = 1;
+    g.addCards[0] = added;
+    g.turnMeldCount = 1;
+    g.turnMelds[0] = 1;
+    before = g;
+    CHECK(game_cancel_turn_melds(&g) == RES_ERR_TABLE_FULL);
+    CHECK(same_game_state(&g, &before));
+
+    /* Exactly filling the hand (15 + 1 restored) succeeds. */
+    blank_state(&ok);
+    ok.hasOpenedHuman = true;
+    for (i = 0; i < MAX_HAND - 1; i++) add_hand_id(&ok, (uint8_t)(60 + i));
+    add_table_meld(&ok, set4, 4, true);
+    ok.turnAddCount = 1;
+    ok.turnAdds[0].meldIndex = 0;
+    ok.turnAdds[0].start = 0;
+    ok.turnAdds[0].count = 1;
+    ok.addCardCount = 1;
+    ok.addCards[0] = added;
+    CHECK(game_cancel_turn_melds(&ok) == RES_OK);
+    CHECK(ok.pCount == MAX_HAND && ok.meldLen[0] == 3 &&
+          ok.turnAddCount == 0 && ok.addCardCount == 0 &&
+          game_find_in_hand(ok.pHand, ok.pCount, added.id) != NO_CARD &&
+          rules_validate(ok.melds[0], ok.meldLen[0]).valid);
+
+    /* Cancelling melds does not undo a swap, so a discard-take card swapped
+     * onto the table must keep fulfilling the take requirement. */
+    blank_state(&g);
+    g.phase = PHASE_DRAW;
+    g.hasOpenedHuman = true;
+    add_table_meld(&g, run, 3, true);
+    add_hand_id(&g, 45);                                      /* 8C */
+    add_hand_id(&g, 37);                                      /* KD */
+    g.discard[0] = CI(4); g.discardLen = 1;                   /* 6H */
+    CHECK(game_draw_card(&g, true) == RES_OK);
+    CHECK(game_attempt_joker_swap(&g, 0, 4) == RES_OK);
+    CHECK(g.discardCardUsed);
+    CHECK(game_cancel_turn_melds(&g) == RES_OK);
+    CHECK(g.discardCardUsed && g.swappedJokerCount == 1);
+    CHECK(game_attempt_discard(&g, 37) == RES_ERR_MUST_MELD_JOKER);
 }
 
 TEST(draw_and_discard_pile)
@@ -2410,6 +2535,7 @@ int main(void)
     ok &= run_test(discard_draw_card_zero_requirement, "discard_draw_card_zero_requirement");
     ok &= run_test(failed_discard_is_transactional, "failed_discard_is_transactional");
     ok &= run_test(jolly_rules_and_win, "jolly_rules_and_win");
+    ok &= run_test(jolly_sort_and_turn_edge_guards, "jolly_sort_and_turn_edge_guards");
     ok &= run_test(win_via_add_and_scores, "win_via_add_and_scores");
     ok &= run_test(meld_all_and_empty_hand_wins, "meld_all_and_empty_hand_wins");
     ok &= run_test(cpu_draw_source_rules, "cpu_draw_source_rules");
