@@ -126,9 +126,9 @@ static void card_draw_front(uint8_t col, uint8_t row, const Card *c, uint8_t out
                 cpat = font_glyphs[0];
                 ccb = (uint8_t)((white << 4) | white);
                 if (gy == 1 && cx == 1) {
-                    if (!joker) cpat = rank_cells_r1[rank];
-                    else if (!mini) cpat = star_cell_r1;
-                    else if (ghost) cpat = rank_cells_r1[rep_rank];
+                    if (!joker) cpat = rank_cells[rank];
+                    else if (!mini) cpat = star_cell;
+                    else if (ghost) cpat = rank_cells[rep_rank];
                     else cpat = font_glyphs[63 + CH_STAR];
                     ccb = (uint8_t)((ink << 4) | white);
                 } else if (gy == 1 && cx == 2) {
@@ -142,10 +142,10 @@ static void card_draw_front(uint8_t col, uint8_t row, const Card *c, uint8_t out
                     }
                 } else if (gy == 2 && cx == 1) {
                     if (joker) {
-                        cpat = mini ? font_glyphs[63 + CH_STAR] : star_cell_r1;
+                        cpat = mini ? font_glyphs[63 + CH_STAR] : star_cell;
                         ccb = (uint8_t)((ink2 << 4) | white);
                     } else {
-                        cpat = pip_small_r1[suit];
+                        cpat = pip_small[suit];
                         ccb = (uint8_t)((ink << 4) | white);
                     }
                 } else if (gy == 2 && cx == 2) {

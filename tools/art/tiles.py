@@ -216,18 +216,94 @@ STAR_BIG = big16_cells(STAR16_ART)
 STAR_SMALL = FONT['\x0a']
 
 
-def tall_cells(art):
-    """halve a 16x16 suit/star pictogram horizontally into two 8x8 cells for
-    the narrow 4x5 full cards (keeps the symbol tall and readable)."""
-    rows = []
-    for row in art:
-        narrow = "".join("#" if "#" in row[x:x + 2] else "." for x in range(0, 16, 2))
-        rows.append(rows_bits([narrow])[0])
-    return [rows[0:8], rows[8:16]]
+# full-card centre pips: 8px wide, 11-12px high. The previous art halved the
+# 16x16 pips horizontally into narrow 8x16 slivers; these keep the full cell
+# width so the suit reads as a proper symbol next to the corner index.
+TALL_SUIT_ART = {
+    0: [  # hearts
+        ".##..##.",
+        ".##..##.",
+        "########",
+        "########",
+        "########",
+        "########",
+        "########",
+        ".######.",
+        "..####..",
+        "..####..",
+        "...##...",
+        "...##...",
+    ],
+    1: [  # spades
+        "...##...",
+        "..####..",
+        ".######.",
+        "########",
+        "########",
+        "########",
+        ".######.",
+        "..####..",
+        ".#.##.#.",
+        "...##...",
+        "..####..",
+    ],
+    2: [  # diamonds
+        "...##...",
+        "...##...",
+        "..####..",
+        ".######.",
+        ".######.",
+        "########",
+        "########",
+        "########",
+        ".######.",
+        "..####..",
+        "..####..",
+        "...##...",
+    ],
+    3: [  # clubs
+        "..####..",
+        "..####..",
+        "..####..",
+        "...##...",
+        ".##..##.",
+        "########",
+        "########",
+        "########",
+        ".######.",
+        "...##...",
+        "...##...",
+        "..####..",
+    ],
+}
+TALL_STAR_ART = [
+    "...##...",
+    "...##...",
+    "..####..",
+    "..####..",
+    ".######.",
+    "########",
+    "########",
+    ".######.",
+    "..####..",
+    "..####..",
+    "...##...",
+    "...##...",
+]
 
 
-PIP_TALL = {s: tall_cells(BIG16[s]) for s in BIG16}
-STAR_TALL = tall_cells(STAR16_ART)
+def tall_cells(rows, top=2):
+    """pack an 8px-wide pictogram into two stacked 8x8 cells for a full card;
+    the art is centred vertically with 2px top/bottom padding."""
+    assert all(len(r) == 8 for r in rows) and len(rows) <= 16 - top
+    canvas = ["........"] * top + list(rows)
+    canvas += ["........"] * (16 - len(canvas))
+    bits = [rows_bits([row])[0] for row in canvas[:16]]
+    return [bits[0:8], bits[8:16]]
+
+
+PIP_TALL = {s: tall_cells(TALL_SUIT_ART[s]) for s in TALL_SUIT_ART}
+STAR_TALL = tall_cells(TALL_STAR_ART)
 
 # ---------------- card frame cells (white card on black outline) ----------------
 # '#' = card white, '.' = outline / shadow
@@ -390,9 +466,10 @@ def _back_cells():
 BACK_LAT = _back_cells()
 
 
-def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=False, face_down=False, ghost=False):
+def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=False, face_down=False, ghost=False, inset=False):
     """card: None (empty), ('back',) or dict(r=rank_idx, s=suit, joker=bool, rep=(suit,rank) or None)
     Draws a 4x5 (or 4x4 mini) cell card. outline = colour used for the frame/shadow.
+    inset shifts the corner index 1px right (used by the 3x3 title-card face).
     """
     if face_down:
         _draw_back(s, c, r)
@@ -428,9 +505,9 @@ def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=F
     if card.get('joker'):
         ink = PURPLE if not ghost else GREY
         ink2 = ORANGE if not ghost else GREY
-        # corner: sparkle (1px left inset) in the interior index column
-        s.cell(c + 1, r + 1, shift1(STAR_SMALL), ink, white)
-        s.cell(c + 1, r + 2, shift1(STAR_SMALL), ink2, white)
+        # corner sparkle in the interior index column
+        s.cell(c + 1, r + 1, shift1(STAR_SMALL) if inset else STAR_SMALL, ink, white)
+        s.cell(c + 1, r + 2, shift1(STAR_SMALL) if inset else STAR_SMALL, ink2, white)
         # tall star centre pip in column 2, bottom sparkle
         s.cell(c + 2, r + 1, STAR_TALL[0], ink, white)
         s.cell(c + 2, r + 2, STAR_TALL[1], ink2, white)
@@ -443,9 +520,14 @@ def draw_card(s, c, r, card, scale=1, outline=BLACK, lift_highlight=None, mini=F
     ink = GREY if ghost else (RED if red else BLACK)
 
     rank_ch = '\x01' if rank == 8 else "23456789JQKA"[rank if rank < 8 else rank - 1]
-    # corner index: rank at (1,1), suit pip at (1,2), 1px left inset
-    s.cell(c + 1, r + 1, shift1(FONT[rank_ch]), ink, white)
-    s.cell(c + 1, r + 2, shift1(SMALL_PIP[suit]), ink, white)
+    # corner index: rank at (1,1), suit pip at (1,2)
+    rank_pat = FONT[rank_ch]
+    suit_pat = SMALL_PIP[suit]
+    if inset:
+        rank_pat = shift1(rank_pat)
+        suit_pat = shift1(suit_pat)
+    s.cell(c + 1, r + 1, rank_pat, ink, white)
+    s.cell(c + 1, r + 2, suit_pat, ink, white)
     # tall centre pip in column 2, small pip bottom (1px lower)
     s.cell(c + 2, r + 1, PIP_TALL[suit][0], ink, white)
     s.cell(c + 2, r + 2, PIP_TALL[suit][1], ink, white)
@@ -478,7 +560,7 @@ def _draw_mini(s, c, r, card, outline, ghost):
         if ghost and card.get('rep') is not None:
             rs, rr_ = card['rep']
             rank_ch = '\x01' if rr_ == 8 else "23456789JQKA"[rr_ if rr_ < 8 else rr_ - 1]
-            s.cell(c + 1, r + 1, shift1(FONT[rank_ch]), GREY, white)
+            s.cell(c + 1, r + 1, FONT[rank_ch], GREY, white)
             s.cell(c + 2, r + 1, SMALL_PIP[rs], GREY, white)
             s.cell(c + 1, r + 2, FONT['\x0a'], ink, white)
             s.cell(c + 2, r + 2, FONT['\x0a'], ink2, white)
@@ -494,8 +576,8 @@ def _draw_mini(s, c, r, card, outline, ghost):
     red = suit in (0, 2)
     ink = (RED if red else BLACK) if not ghost else GREY
     rank_ch = '\x01' if rank == 8 else "23456789JQKA"[rank if rank < 8 else rank - 1]
-    s.cell(c + 1, r + 1, shift1(FONT[rank_ch]), ink, white)
-    s.cell(c + 1, r + 2, shift1(SMALL_PIP[suit]), ink, white)
+    s.cell(c + 1, r + 1, FONT[rank_ch], ink, white)
+    s.cell(c + 1, r + 2, SMALL_PIP[suit], ink, white)
     s.cell(c + 2, r + 1, [0] * 8, white, white)
     s.cell(c + 2, r + 2, SMALL_PIP[suit], ink, white)
 

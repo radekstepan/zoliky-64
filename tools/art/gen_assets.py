@@ -44,15 +44,11 @@ def main():
         lines.append("    { " + fmt_bytes(row) + " }, /* %s */" % name.replace("*/", "* /"))
     lines.append("};")
     lines.append("")
-    def shifted(rows):
-        return [[b >> 1 for b in row] for row in rows]
     rank_idx = [18 + r for r in range(8)] + [64, 42, 49, 43, 33]
-    lines.append("/* pre-shifted 1px-right card cell patterns (cached repeats) */")
-    lines.append(fmt_2d("rank_cells_r1", shifted([font_rows[i] for i in rank_idx])))
+    lines.append("/* card corner rank glyphs and joker star (left-aligned; corners reuse pip_small) */")
+    lines.append(fmt_2d("rank_cells", [font_rows[i] for i in rank_idx]))
     lines.append("")
-    lines.append(fmt_2d("pip_small_r1", shifted([tiles.SMALL_PIP[i] for i in range(4)])))
-    lines.append("")
-    lines.append("const uint8_t star_cell_r1[8] = { " + fmt_bytes(shifted([font_rows[63 + 10]])[0]) + " };")
+    lines.append("const uint8_t star_cell[8] = { " + fmt_bytes(font_rows[63 + 10]) + " };")
     lines.append("")
     lines.append("/* 4-bit nibble -> pixel-doubled byte (2x scale cards and big text) */")
     lines.append("#pragma data( ro_gap_ai )")

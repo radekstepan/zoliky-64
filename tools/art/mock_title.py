@@ -118,7 +118,7 @@ def draw_title_card(s, col, row, card):
             else:
                 s.cell(col + x, row + y, [0] * 8, WHITE, WHITE)
     tmp = Screen()
-    draw_card(tmp, 0, 0, card)
+    draw_card(tmp, 0, 0, card, inset=True)
     for sy in range(1, 4):
         for sx in range(1, 4):
             pat = tmp.pat[sy * 40 + sx]

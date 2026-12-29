@@ -27,8 +27,8 @@ Ultimate-specific hardware or APIs.
   meld organisation are checked against the TypeScript engine on 1,500
   exported cases (0 mismatches).
 * **Hires bitmap card table** (320×200, 2 colours per cell): custom 80-glyph
-  font, card backs, narrow 4×5-cell full cards with tall suit pips, 4×4-cell
-  meld cards, rounded title cards, pips and suit symbols, framed
+  font, card backs, narrow 4×5-cell full cards with full-width centre suit
+  pips, 4×4-cell meld cards, rounded title cards, pips and suit symbols, framed
   selection/highlight, felt dither, hardware sprite arrow over
   the focused card, separate title, help, pause, settings, Hall of Fame,
   input-test and round-over screens.
@@ -163,7 +163,7 @@ large and `-O2 -Oo` hits a compiler assertion in v1.32.273. The PRG is
 51,201 B (`$0801–$CFFF`) because it also carries the 1 KB boot music image at
 `$CC00–$CFFF`, copied to `$0400` before the colour matrix is cleared.
 `tools/art/` contains the Python font/asset generators and mock-up renderers
-used to design the screens and cards; `tools/gen_assets.py` output is
+used to design the screens and cards; `tools/art/gen_assets.py` output is
 byte-identical to the committed `src/c64/assets_data.c`. `tools/music/`
 contains the verbatim `$B000–$BF50` BAL8TRO image (music by Jammer) and
 `gen_music.py` that relocates it into `src/c64/music_blob.c/.h`.
