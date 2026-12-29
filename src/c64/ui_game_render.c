@@ -1,0 +1,874 @@
+/*
+ * ui_game_render.c - game screen layout, dirty scheduler and bounded redraws
+ */
+#include "ui_internal.h"
+#include "gfx.h"
+#include "assets.h"
+#include "cards_render.h"
+#include "../game/cards.h"
+#include "../game/rules.h"
+#include "../game/engine.h"
+#include "../game/text.h"
+#include <string.h>
+
+/* screen layout constants (must match tools/art/mock_game.py) */
+#define PILE_STOCK_COL 0
+#define PILE_DISC_COL  5
+#define PILE_CARD_ROW  4
+#define MELD_X         11
+#define MELD_Y         4
+#define MELD_AREA_W    29
+#define MELD_BANDS     3
+#define ACT_ROW        16
+#define STATUS_ROW     17
+#define HAND_ROW       20
+#define HAND_TOP       18
+#define HAND_BAND_W    2
+
+#pragma data( data )
+static const uint8_t back_pip[8]   = { 0x7E, 0x66, 0x5A, 0x7E, 0x5A, 0x66, 0x7E, 0 };
+
+#pragma section( bss_high, 0, , , bss )
+#pragma bss( bss_high )
+static uint8_t meld_posX[MAX_MELDS];
+static uint8_t meld_bandOf[MAX_MELDS];
+#pragma bss( bss )
+
+#pragma section( bss_ai, 0, , , bss )
+#pragma bss( bss_ai )
+uint8_t g_dirty, g_dirty2;
+static uint8_t g_feltRow;
+static uint8_t g_handL, g_handR, g_handBand;
+static uint8_t g_meldTile, g_meldMi;
+static uint8_t g_meldFresh;
+static uint8_t g_tableHlShown;
+uint8_t g_flashIndex;
+uint8_t g_flashCi;
+static uint8_t g_splitPhase;
+static uint8_t g_meldCi;
+static uint8_t g_handX0;
+#pragma bss( bss )
+
+
+static const char *banner_text(void)
+{
+    if (game.lastWinner != WIN_NONE) return "GAME OVER";
+    if (game.turn == TURN_HUMAN) {
+        if (game.phase == PHASE_DRAW) return "YOUR TURN: DRAW A CARD";
+        return "YOUR TURN: MELD, EXTEND OR DISCARD";
+    }
+    return cpu_thinking_msg;
+}
+
+void mark_hand_cols(uint8_t l, uint8_t r)
+{
+    if (l > 39) l = 39;
+    if (r > 39) r = 39;
+    if (l > r) return;
+    if (!(g_dirty & DIRTY_HAND)) {
+        g_handL = l; g_handR = r; g_handBand = l;
+    } else {
+        if (l < g_handL) { g_handL = l; g_handBand = l; }
+        if (r > g_handR) g_handR = r;
+    }
+    g_dirty |= DIRTY_HAND;
+}
+
+void mark_hand_full(void)
+{
+    g_handL = 0; g_handR = 39; g_handBand = 0;
+    g_dirty |= DIRTY_HAND;
+}
+
+static uint8_t hand_x(uint8_t idx)
+{
+    uint8_t n = game.pCount;
+    uint8_t pitch = (n <= 13) ? 3 : 2;
+    uint8_t total = (n > 0) ? (uint8_t)(CARD_FULL_W + (n - 1) * pitch) : 0;
+    uint8_t x0 = (n > 0) ? (uint8_t)((40 - total) >> 1) : 0;
+    return (uint8_t)(x0 + idx * pitch);
+}
+
+void mark_hand_card(int8_t idx)
+{
+    uint8_t c;
+    if (idx < 0 || idx >= (int8_t)game.pCount) return;
+    c = hand_x((uint8_t)idx);
+    mark_hand_cols(c, (uint8_t)(c + 3));
+}
+
+void mark_hand_focus(int8_t oldi, int8_t newi)
+{
+    uint8_t l = 39, r = 0, c;
+    if (oldi >= 0 && oldi < (int8_t)game.pCount) {
+        c = hand_x((uint8_t)oldi);
+        if (c < l) l = c;
+        if ((uint8_t)(c + 3) > r) r = (uint8_t)(c + 3);
+    }
+    if (newi >= 0 && newi < (int8_t)game.pCount) {
+        c = hand_x((uint8_t)newi);
+        if (c < l) l = c;
+        if ((uint8_t)(c + 3) > r) r = (uint8_t)(c + 3);
+    }
+    if (l <= r) mark_hand_cols(l, r);
+}
+
+void mark_melds_full(void)
+{
+    g_meldTile = 0;
+    g_meldMi = 0xFF;
+    g_meldFresh = 0;
+    g_dirty |= DIRTY_MELDS;
+    g_dirty2 |= D2_MELD_HDR;
+}
+
+static uint8_t current_table_target(void)
+{
+    uint8_t tc;
+    if (g_zone != ZONE_TABLE) return 0xFF;
+    tc = (uint8_t)(2 + (game.hasBottom ? 1 : 0) + game.meldCount);
+    if (g_tableFocus >= tc) return (uint8_t)(tc - 1);
+    return g_tableFocus;
+}
+
+static void draw_top0(void)
+{
+    gfx_bar(0, 0, 40, 1, COL_BLUE, COL_BLUE);
+    gfx_text_c6(1, 0, logo_text, COL_YELLOW, COL_BLUE);
+    gfx_text_c6(16, 0, "CPU", COL_WHITE, COL_BLUE);
+    gfx_text_c6(23, 0, "(", COL_CYAN, COL_BLUE);
+    gfx_text_c6(24, 0, diff_names[cfg.difficulty], COL_CYAN, COL_BLUE);
+    gfx_text_c6((uint8_t)(24 + gfx_strlen(diff_names[cfg.difficulty])), 0, ")", COL_CYAN, COL_BLUE);
+    text_reset(&sbuf);
+    text_app(&sbuf, "ROUND ");
+    text_appu(&sbuf, game.round);
+    gfx_text_c6((uint8_t)(39 - sbuf.len), 0, sbuf.data, COL_YELLOW, COL_BLUE);
+}
+
+static void draw_cpuinfo(void)
+{
+    uint8_t k;
+    gfx_bar(0, 1, 40, 1, COL_BLUE, COL_BLUE);
+    text_reset(&sbuf);
+    text_app(&sbuf, "CARDS ");
+    text_appu(&sbuf, game.cCount);
+    gfx_text(1, 1, sbuf.data, COL_WHITE, COL_BLUE);
+    for (k = 0; k < game.cCount && k < 12; k++) {
+        uint8_t col = (uint8_t)(9 + k);
+        if (col < 20) gfx_cell(col, 1, back_pip, COL_LTBLUE, COL_BLUE);
+    }
+    if (game.hasOpenedCpu) {
+        gfx_text(24, 1, "OPENED", COL_LTGREEN, COL_BLUE);
+    } else if (game.round < 3) {
+        gfx_text(24, 1, "NO MELDS YET", COL_GREY, COL_BLUE);
+    } else {
+        gfx_text_right(39, 1, "NOT OPENED", COL_LTRED, COL_BLUE);
+    }
+}
+
+static void draw_banner(void)
+{
+    if (game.turn == TURN_HUMAN && game.lastWinner == WIN_NONE) {
+        gfx_bar(0, 2, 40, 1, COL_BLACK, COL_YELLOW);
+        gfx_text_center_c6(2, banner_text(), COL_BLACK, COL_YELLOW);
+    } else {
+        gfx_bar(0, 2, 40, 1, COL_CYAN, COL_DKGREY);
+        gfx_text_center_c6(2, banner_text(), COL_CYAN, COL_DKGREY);
+    }
+}
+
+/* returns the table target kind: 0 stock, 1 discard, 2 jolly, 3+ meld index = kind-3 */
+uint8_t table_target_count(void)
+{
+    return (uint8_t)(2 + (game.hasBottom ? 1 : 0) + game.meldCount);
+}
+
+static uint8_t table_target_kind(uint8_t f)
+{
+    uint8_t tc = table_target_count();
+    if (f >= tc) f = (uint8_t)(tc - 1);
+    if (f == 0) return 0;
+    if (f == 1) return 1;
+    if (game.hasBottom) {
+        if (f == 2) return 2;
+        return (uint8_t)(3 + (f - 3));
+    }
+    return (uint8_t)(3 + (f - 2));
+}
+
+uint8_t table_focus_kind(void)
+{
+    return table_target_kind(g_tableFocus);
+}
+
+uint8_t meld_base_target(void)
+{
+    return (uint8_t)(2 + (game.hasBottom ? 1 : 0));
+}
+
+static void draw_headers(void)
+{
+    gfx_bar(0, 3, 4, 1, COL_LTGREEN, COL_BLACK);
+    gfx_bar(PILE_DISC_COL, 3, 4, 1, COL_LTGREEN, COL_BLACK);
+    gfx_bar(MELD_X, 3, 13, 1, COL_YELLOW, COL_BLACK);
+    gfx_bar(26, 3, 14, 1, COL_YELLOW, COL_BLACK);
+    gfx_text_c6_r1(PILE_STOCK_COL, 3, "STOCK", COL_LTGREEN, COL_BLACK);
+    gfx_text_c6_r1(PILE_DISC_COL, 3, "PILE", COL_LTGREEN, COL_BLACK);
+    gfx_text_c6_r1(MELD_X, 3, "MELDS", COL_LTGREEN, COL_BLACK);
+}
+
+static void draw_stock(void)
+{
+    uint8_t foc = (g_zone == ZONE_TABLE && table_focus_kind() == 0);
+    card_draw_back(PILE_STOCK_COL, PILE_CARD_ROW, foc ? COL_YELLOW : COL_LTBLUE);
+    text_reset(&sbuf);
+    text_appu(&sbuf, game.deckLen);
+    gfx_text(2, 9, sbuf.data, COL_YELLOW, COL_BLACK);
+}
+
+static void draw_discard(void)
+{
+    if (game.discardLen > 0) {
+        uint8_t outline = (g_zone == ZONE_TABLE && table_focus_kind() == 1) ? COL_CYAN : COL_BLACK;
+        card_draw_full(PILE_DISC_COL, PILE_CARD_ROW, &game.discard[game.discardLen - 1], outline, 4);
+    } else {
+        gfx_bar(PILE_DISC_COL, PILE_CARD_ROW, 4, 5, COL_DKGREY, COL_DKGREY);
+    }
+}
+
+static void draw_jolly(void)
+{
+    gfx_text_r1(0, 10, txt_jolly, (game.round >= 3) ? COL_YELLOW : COL_GREY, COL_BLACK);
+    if (game.hasBottom) {
+        uint8_t outline = (g_zone == ZONE_TABLE && table_focus_kind() == 2) ? COL_CYAN : COL_BLACK;
+        card_draw_full(0, 11, &game.bottom, outline, 4);
+    } else {
+        gfx_felt(0, 11, 4, 5, table_color);
+    }
+}
+
+/* pack melds into bands; returns total bands used */
+static uint8_t layout_melds(uint8_t *posX, uint8_t *bandOf)
+{
+    uint8_t i, x = 0, band = 0;
+    for (i = 0; i < game.meldCount; i++) {
+        uint8_t w = (uint8_t)(2 * (game.meldLen[i] + 1));
+        uint8_t rem;
+        if (w > MELD_AREA_W) w = MELD_AREA_W;
+        rem = (uint8_t)(MELD_AREA_W - x);
+        if (x > 0) {
+            if (w < rem) x++;
+            else if (w > rem) { band++; x = 0; }
+        }
+        posX[i] = x;
+        bandOf[i] = band;
+        x = (uint8_t)(x + w);
+    }
+    return (uint8_t)(game.meldCount ? band + 1 : 0);
+}
+
+static uint8_t focus_meld_index(void)
+{
+    uint8_t base = meld_base_target();
+    uint8_t tc = table_target_count();
+    if (g_zone != ZONE_TABLE) return 0xFF;
+    if (g_tableFocus >= tc) return 0xFF;
+    if (g_tableFocus < base) return 0xFF;
+    return (uint8_t)(g_tableFocus - base);
+}
+
+static uint8_t meld_top_band(uint8_t bands)
+{
+    uint8_t fi = focus_meld_index();
+    if (fi != 0xFF && bands > MELD_BANDS && meld_bandOf[fi] >= MELD_BANDS)
+        return (uint8_t)(meld_bandOf[fi] - (MELD_BANDS - 1));
+    return 0;
+}
+
+static uint8_t meld_outline(uint8_t i, uint8_t fi)
+{
+    if (g_zone == ZONE_TABLE && fi == i) return COL_CYAN;
+    if (g_cpuFlashTimer > 0 && i >= g_cpuFlashBase) return COL_LTGREEN;
+    return COL_BLACK;
+}
+
+static void draw_meld_card(uint8_t mi, uint8_t ci)
+{
+    uint8_t bands, topBand, fi, vis, y, outline;
+    if (mi >= game.meldCount || ci >= game.meldLen[mi]) return;
+    bands = layout_melds(meld_posX, meld_bandOf);
+    topBand = meld_top_band(bands);
+    fi = focus_meld_index();
+    if (meld_bandOf[mi] < topBand) return;
+    vis = (uint8_t)(meld_bandOf[mi] - topBand);
+    if (vis >= MELD_BANDS) return;
+    outline = meld_outline(mi, fi);
+    y = (uint8_t)(MELD_Y + vis * CARD_MINI_H);
+    card_draw_mini((uint8_t)(MELD_X + meld_posX[mi] + ci * 2), y, &game.melds[mi][ci], outline);
+}
+
+static void draw_table_target(uint8_t target)
+{
+    uint8_t kind;
+    if (target >= table_target_count()) return;
+    kind = table_target_kind(target);
+    if (kind == 0) draw_stock();
+    else if (kind == 1) draw_discard();
+    else if (kind == 2) draw_jolly();
+}
+
+/* redraw the stale and new table focus targets over two frames (meld focus
+ * changes schedule the incremental meld redraw instead of painting a whole
+ * meld at once) */
+static bool sync_table_highlight(void)
+{
+    uint8_t old = g_tableHlShown;
+    uint8_t neu = current_table_target();
+    if (g_splitPhase == 2) { g_splitPhase = 0; return true; }
+    if (g_splitPhase == 1) {
+        g_splitPhase = 0;
+        if (neu != 0xFF) draw_table_target(neu);
+        return true;
+    }
+    if (old == neu) return true;
+    {
+        bool oldMeld = (old != 0xFF && table_target_kind(old) >= 3);
+        bool neuMeld = (neu != 0xFF && table_target_kind(neu) >= 3);
+        if (old != 0xFF && !oldMeld) draw_table_target(old);
+        if (oldMeld || neuMeld) mark_melds_full();
+        g_tableHlShown = neu;
+        if (neuMeld) { g_splitPhase = 2; return false; }
+        if (neu != 0xFF) { g_splitPhase = 1; return false; }
+        return true;
+    }
+}
+
+static void draw_meld_hdr(void)
+{
+    uint8_t bands, topBand, i;
+    gfx_bar(26, 3, 14, 1, COL_YELLOW, COL_BLACK);
+    if (game.meldCount == 0) return;
+    bands = layout_melds(meld_posX, meld_bandOf);
+    topBand = meld_top_band(bands);
+    text_reset(&sbuf);
+    text_appu(&sbuf, game.meldCount);
+    text_app(&sbuf, (game.meldCount == 1) ? " MELD" : " MELDS");
+    for (i = 0; i < game.meldCount; i++) {
+        if (game.meldLen[i] > 13) { text_app(&sbuf, "+"); break; }
+    }
+    if (bands > MELD_BANDS) {
+        text_app(&sbuf, txt_space);
+        text_appu(&sbuf, (uint8_t)(topBand + 1));
+        text_app(&sbuf, txt_slash);
+        text_appu(&sbuf, (uint8_t)((bands + MELD_BANDS - 1) / MELD_BANDS));
+    }
+    gfx_text_c6_r1((uint8_t)(40 - sbuf.len), 3, sbuf.data, COL_YELLOW, COL_BLACK);
+}
+
+static void draw_meld_msgs(void)
+{
+    if (game.meldCount != 0) return;
+    if (game.round < 3) {
+        gfx_text(MELD_X + 1, 8, "NO MELDS IN ROUNDS 1-2", COL_GREY, COL_BLACK);
+    } else {
+        gfx_text(MELD_X + 4, 8, "EMPTY TABLE", COL_GREY, COL_BLACK);
+        gfx_text(MELD_X + 1, 9, "ROUND 3+ MELDS OPEN", COL_GREY, COL_BLACK);
+    }
+}
+
+static void draw_meld_tile(void)
+{
+    uint8_t bands, topBand, fi, i;
+    if (g_meldTile >= MELD_BANDS) { g_dirty &= (uint8_t)~DIRTY_MELDS; return; }
+    if (g_meldMi == 0xFF) {
+        uint8_t y = (uint8_t)(MELD_Y + g_meldTile * CARD_MINI_H);
+        if (g_meldFresh == 2) {
+            gfx_felt(MELD_X + 15, y, 14, CARD_MINI_H, table_color);
+        } else if (g_meldFresh == 0) {
+            gfx_felt(MELD_X, y, 15, CARD_MINI_H, table_color);
+            g_meldFresh = 2;
+            return;
+        }
+        g_meldFresh = 0;
+        g_meldMi = 0;
+        g_meldCi = 0;
+        return;
+    }
+    bands = layout_melds(meld_posX, meld_bandOf);
+    topBand = meld_top_band(bands);
+    fi = focus_meld_index();
+    while (g_meldMi < game.meldCount) {
+        i = g_meldMi;
+        if (meld_bandOf[i] >= topBand && (uint8_t)(meld_bandOf[i] - topBand) == g_meldTile) {
+            uint8_t y = (uint8_t)(MELD_Y + g_meldTile * CARD_MINI_H);
+            uint8_t outline = meld_outline(i, fi);
+            card_draw_mini((uint8_t)(MELD_X + meld_posX[i] + g_meldCi * 2), y, &game.melds[i][g_meldCi], outline);
+            g_meldCi++;
+            if (g_meldCi >= game.meldLen[i]) { g_meldCi = 0; g_meldMi++; }
+            return;
+        }
+        g_meldMi++;
+    }
+    g_meldTile++;
+    g_meldMi = 0xFF;
+    if (g_meldTile >= MELD_BANDS) {
+        g_dirty &= (uint8_t)~DIRTY_MELDS;
+        g_dirty2 |= D2_MELD_HDR;
+        if (game.meldCount == 0) g_dirty2 |= D2_MELD_MSG;
+    }
+}
+
+static const char *act_label(uint8_t id)
+{
+    switch (id) {
+    case ACT_DRAW: return "DRAW";
+    case ACT_TAKE: return "TAKE PILE";
+    case ACT_JOLLY: return txt_jolly;
+    case ACT_MELD: return "MELD";
+    case ACT_DISCARD: return "DISCARD";
+    case ACT_UNDO: return "UNDO";
+    case ACT_SORT: return "SORT";
+    default: return txt_menu;
+    }
+}
+
+void build_actions(void)
+{
+    uint8_t n = 0;
+    if (game.turn == TURN_HUMAN && game.phase == PHASE_DRAW) {
+        g_actList[n] = ACT_DRAW; g_actEn[n++] = 1;
+        g_actList[n] = ACT_TAKE; g_actEn[n++] = (game.round >= 3 && game.discardLen > 0) ? 1 : 0;
+        if (game.round >= 3 && !game.hasOpenedHuman && game.hasBottom) {
+            g_actList[n] = ACT_JOLLY; g_actEn[n++] = (game.pCount == 12) ? 1 : 0;
+        }
+        g_actList[n] = ACT_MENU; g_actEn[n++] = 1;
+    } else if (game.turn == TURN_HUMAN) {
+        uint8_t sc = count_selected();
+        g_actList[n] = ACT_MELD; g_actEn[n++] = (sc >= 1) ? 1 : 0;
+        g_actList[n] = ACT_DISCARD; g_actEn[n++] = (sc == 1) ? 1 : 0;
+        g_actList[n] = ACT_UNDO; g_actEn[n++] = (game_undo_kind(&game) != GAME_UNDO_NONE) ? 1 : 0;
+        g_actList[n] = ACT_SORT; g_actEn[n++] = (game.pCount > 1 && !game.isJollyTurn) ? 1 : 0;
+        g_actList[n] = ACT_MENU; g_actEn[n++] = 1;
+    } else {
+        g_actList[n] = ACT_MENU; g_actEn[n++] = 1;
+    }
+    g_actCount = n;
+    if (g_actionFocus >= n) g_actionFocus = (uint8_t)(n - 1);
+}
+
+static bool draw_action_bar(void)
+{
+    uint8_t i, col = 1, phase = g_splitPhase;
+    g_splitPhase = (uint8_t)(phase ? 0 : 1);
+    build_actions();
+    if (!phase) gfx_bar(0, ACT_ROW, 1, 1, COL_BLACK, COL_BLACK);
+    for (i = 0; i < g_actCount; i++) {
+        const char *lab = act_label(g_actList[i]);
+        uint8_t len = (uint8_t)(gfx_strlen(lab) + 2);
+        uint8_t bg = g_actEn[i] ? COL_BLUE : COL_DKGREY;
+        uint8_t fg = g_actEn[i] ? COL_WHITE : COL_GREY;
+        if (g_zone == ZONE_ACTIONS && i == g_actionFocus) {
+            bg = COL_YELLOW;
+            fg = COL_BLACK;
+        }
+        if (phase) {
+            gfx_text_c6((uint8_t)(col + 1), ACT_ROW, lab, fg, bg);
+        } else {
+            gfx_bar(col, ACT_ROW, len, 1, fg, bg);
+        }
+        col = (uint8_t)(col + len);
+        if (col < 40) {
+            if (!phase) gfx_bar(col, ACT_ROW, 1, 1, COL_BLACK, COL_BLACK);
+            col++;
+        }
+    }
+    if (!phase && col < 40) gfx_bar(col, ACT_ROW, (uint8_t)(40 - col), 1, COL_BLACK, COL_BLACK);
+    return phase != 0;
+}
+
+static uint8_t status_default(void)
+{
+    uint8_t kc = COL_LTGREEN;
+
+    if (game.turn != TURN_HUMAN) {
+        text_reset(&sbuf);
+        text_app(&sbuf, "WATCH THE TABLE - CPU IS PLAYING");
+        kc = COL_CYAN;
+    } else if (g_zone == ZONE_TABLE) {
+        uint8_t kind = table_focus_kind();
+        if (kind == 0) {
+            text_reset(&sbuf);
+            text_app(&sbuf, "STOCK: ");
+            text_appu(&sbuf, game.deckLen);
+            if (game.phase == PHASE_DRAW) text_app(&sbuf, " - FIRE OR D: DRAW");
+            else text_app(&sbuf, " CARDS");
+        } else if (kind == 1) {
+            if (game.discardLen > 0) {
+                text_reset(&sbuf);
+                text_app(&sbuf, "PILE: ");
+                text_app_card(&sbuf, &game.discard[game.discardLen - 1]);
+                if (game.phase == PHASE_DRAW && game.round >= 3) text_app(&sbuf, " - FIRE OR P: TAKE IT");
+                else text_app(&sbuf, " - TOP CARD");
+            } else {
+                text_reset(&sbuf);
+                text_app(&sbuf, "DISCARD PILE IS EMPTY");
+            }
+        } else if (kind == 2) {
+            text_reset(&sbuf);
+            text_app(&sbuf, "JOLLY CARD: ");
+            text_app_card(&sbuf, &game.bottom);
+            if (game_can_take_jolly(&game)) text_app(&sbuf, " - FIRE OR J: TAKE IT!");
+            else text_app(&sbuf, " - JOLLY HAND CARD");
+        } else {
+            uint8_t mi = (uint8_t)(kind - 3);
+            MeldInfo r = rules_validate(game.melds[mi], game.meldLen[mi]);
+            text_reset(&sbuf);
+            text_app(&sbuf, "MELD ");
+            text_appu(&sbuf, (uint8_t)(mi + 1));
+            text_app(&sbuf, (r.type == MELD_RUN) ? " RUN " : " SET ");
+            text_appu(&sbuf, r.points);
+            text_app(&sbuf, "P - FIRE: ADD OR SWAP");
+        }
+        kc = COL_CYAN;
+    } else if (game.phase == PHASE_DRAW) {
+        if (game.round < 3) {
+            text_reset(&sbuf);
+            text_app(&sbuf, "ROUNDS 1-2: DRAW AND DISCARD ONLY");
+        } else if (game_can_take_jolly(&game)) {
+            text_reset(&sbuf);
+            text_app(&sbuf, "JOLLY HAND READY! PRESS J OR FIRE");
+            kc = COL_YELLOW;
+        } else {
+            text_reset(&sbuf);
+            text_app(&sbuf, "DRAW: D=STOCK  P=TAKE PILE  UP=TABLE");
+        }
+    } else {
+        uint8_t sc = count_selected();
+        if (game.isJollyTurn) {
+            text_reset(&sbuf);
+            text_app(&sbuf, "JOLLY: MELD ALL BUT ONE, THEN DISCARD");
+            kc = COL_YELLOW;
+        } else if (!game.hasOpenedHuman && (game.turnMeldCount > 0 || game.turnPoints > 0)) {
+            text_reset(&sbuf);
+            text_app(&sbuf, "OPENING: ");
+            text_appu(&sbuf, game.turnPoints);
+            text_app(&sbuf, "/36 PTS  PURE RUN: ");
+            text_app(&sbuf, game_has_pure_run_this_turn(&game) ? "YES" : "NO");
+            kc = COL_YELLOW;
+        } else if (game.drawnFromDiscardId != NO_CARD && !game.discardCardUsed) {
+            text_reset(&sbuf);
+            text_app(&sbuf, "YOU TOOK ");
+            text_app_card(&sbuf, &game.discard[game.discardLen - 1]);
+            text_app(&sbuf, " - MELD IT THIS TURN!");
+            kc = COL_YELLOW;
+        } else if (game.swappedJokerCount > 0) {
+            text_reset(&sbuf);
+            text_app(&sbuf, "MELD THE SWAPPED JOKER BEFORE DISCARDING");
+            kc = COL_YELLOW;
+        } else if (sc == 0) {
+            text_reset(&sbuf);
+            text_app(&sbuf, "SELECT CARDS, THEN MELD OR ADD THEM");
+        } else if (sc == 1) {
+            text_reset(&sbuf);
+            text_app(&sbuf, "1 CARD: X=DISCARD  FIRE ON MELD=ADD/SWAP");
+        } else {
+            text_reset(&sbuf);
+            text_appu(&sbuf, sc);
+            text_app(&sbuf, " SELECTED - M=MELD  UP=ADD TO MELD");
+        }
+    }
+    return kc;
+}
+
+static bool draw_status(void)
+{
+    uint8_t color;
+    if (g_splitPhase == 0) {
+        gfx_bar(0, STATUS_ROW, 40, 1, COL_LTGREEN, COL_BLACK);
+        g_splitPhase = 1;
+        return false;
+    }
+    g_splitPhase = 0;
+    if (g_msgTimer > 0 && g_msg[0]) {
+        gfx_text_center_c6(STATUS_ROW, g_msg, g_msgColor, COL_BLACK);
+    } else {
+        color = status_default();
+        text_trunc(&sbuf, 40);
+        gfx_text_center_c6(STATUS_ROW, sbuf.data, color, COL_BLACK);
+    }
+    return true;
+}
+
+void clamp_hand_focus(void)
+{
+    if (game.pCount == 0) { g_handFocus = 0; return; }
+    if (g_handFocus < 0) g_handFocus = 0;
+    if (g_handFocus >= (int8_t)game.pCount) g_handFocus = (int8_t)(game.pCount - 1);
+}
+
+static void draw_hand_band(uint8_t bx0, uint8_t bx1)
+{
+    uint8_t n = game.pCount;
+    uint8_t pitch = (n <= 13) ? 3 : 2;
+    uint8_t total, x0, i;
+    int8_t focus = -1;
+
+    if (bx0 > bx1) return;
+    gfx_bar(bx0, HAND_TOP, (uint8_t)(bx1 - bx0 + 1), 25 - HAND_TOP, COL_BLACK, COL_BLACK);
+    if (g_zone == ZONE_HAND && game.turn == TURN_HUMAN) {
+        clamp_hand_focus();
+        focus = g_handFocus;
+    }
+    total = (n > 0) ? (uint8_t)(CARD_FULL_W + (n - 1) * pitch) : 0;
+    x0 = (n > 0) ? (uint8_t)((40 - total) >> 1) : 0;
+    g_handX0 = x0;
+
+    for (i = 0; i < n; i++) {
+        uint8_t c;
+        if ((int8_t)i == focus) continue;
+        if (sel_get(game.pHand[i].id)) continue;
+        c = (uint8_t)(x0 + i * pitch);
+        if (c > bx1 || (uint8_t)(c + 3) < bx0) continue;
+        card_draw_full_band(c, HAND_ROW, &game.pHand[i], COL_BLACK,
+                            (i == n - 1) ? CARD_FULL_W : pitch, bx0, bx1);
+    }
+    for (i = 0; i <= n; i++) {
+        int8_t idx;
+        uint8_t c, outline;
+        bool selected;
+        if (i == n) {
+            if (focus < 0 || focus >= (int8_t)n) continue;
+            idx = focus;
+        } else {
+            idx = (int8_t)i;
+            if (idx == focus) continue;
+            if (!sel_get(game.pHand[idx].id)) continue;
+        }
+        selected = sel_get(game.pHand[idx].id);
+        c = (uint8_t)(x0 + (uint8_t)idx * pitch);
+        if (c > bx1 || (uint8_t)(c + 3) < bx0) continue;
+        outline = selected ? COL_YELLOW : COL_CYAN;
+        if (selected) {
+            if (c >= bx0 && c <= bx1) gfx_cell_zero(c, (uint8_t)(HAND_ROW - 2), COL_YELLOW, COL_YELLOW);
+            if ((uint8_t)(c + 1) >= bx0 && (uint8_t)(c + 1) <= bx1)
+                gfx_cell_zero((uint8_t)(c + 1), (uint8_t)(HAND_ROW - 2), COL_YELLOW, COL_YELLOW);
+        }
+        card_draw_full_band(c, (uint8_t)(HAND_ROW - 1), &game.pHand[idx], outline, CARD_FULL_W, bx0, bx1);
+    }
+}
+
+static void draw_hand_band_step(void)
+{
+    uint8_t l = g_handBand;
+    uint8_t r = (uint8_t)(l + HAND_BAND_W - 1);
+    if (l < g_handL) l = g_handL;
+    if (r > g_handR) r = g_handR;
+    if (l > g_handR) {
+        g_dirty &= (uint8_t)~DIRTY_HAND;
+        return;
+    }
+    draw_hand_band(l, r);
+    if (r >= g_handR) g_dirty &= (uint8_t)~DIRTY_HAND;
+    else g_handBand = (uint8_t)(r + 1);
+}
+
+void ui_update_sprites(void)
+{
+    if (screen == SCR_GAME && g_zone == ZONE_HAND && game.turn == TURN_HUMAN && game.pCount > 0) {
+        uint8_t c;
+        clamp_hand_focus();
+        c = (uint8_t)(g_handX0 + (uint8_t)g_handFocus * ((game.pCount <= 13) ? 3 : 2));
+        gfx_sprite_show(0, (int16_t)(24 + c * 8 + 4), (uint8_t)(50 + HAND_TOP * 8));
+    } else {
+        gfx_sprite_hide(0);
+    }
+    gfx_sprite_hide(1);
+    gfx_sprite_hide(2);
+}
+
+void game_render_next(void)
+{
+    if (g_dirty2 & D2_TABLE) {
+        uint8_t y = g_feltRow ? g_feltRow : 3;
+        uint8_t h = (y == 15) ? 1 : 2;
+        gfx_felt(0, y, 40, h, table_color);
+        g_feltRow = (uint8_t)(y + h);
+        if (g_feltRow > 15) {
+            g_feltRow = 0;
+            g_dirty2 &= (uint8_t)~D2_TABLE;
+            g_dirty &= (uint8_t)~DIRTY_MELDS;
+            g_dirty2 |= D2_HEADERS | D2_STOCK | D2_DISC | D2_JOLLY | D2_MELD_HDR;
+            if (game.meldCount > 0) {
+                g_meldTile = 0; g_meldMi = 0xFF; g_meldFresh = 1; g_dirty |= DIRTY_MELDS;
+            } else {
+                g_dirty2 |= D2_MELD_MSG;
+            }
+            g_tableHlShown = current_table_target();
+        }
+
+        return;
+    }
+    if (g_dirty2 & D2_HEADERS) {
+        draw_headers(); g_dirty2 &= (uint8_t)~D2_HEADERS; return;
+    }
+    if (g_dirty & DIRTY_TOP0) {
+        draw_top0(); g_dirty &= (uint8_t)~DIRTY_TOP0; return;
+    }
+    if (g_dirty & DIRTY_CPUINFO) {
+        draw_cpuinfo(); g_dirty &= (uint8_t)~DIRTY_CPUINFO; return;
+    }
+    if (g_dirty & DIRTY_BANNER) {
+        draw_banner(); g_dirty &= (uint8_t)~DIRTY_BANNER; return;
+    }
+    if (g_dirty2 & D2_STOCK) {
+        draw_stock(); g_dirty2 &= (uint8_t)~D2_STOCK; return;
+    }
+    if (g_dirty2 & D2_DISC) {
+        draw_discard(); g_dirty2 &= (uint8_t)~D2_DISC; return;
+    }
+    if (g_dirty2 & D2_JOLLY) {
+        draw_jolly(); g_dirty2 &= (uint8_t)~D2_JOLLY; return;
+    }
+    if (g_dirty & DIRTY_MELDS) {
+        draw_meld_tile(); return;
+    }
+    if (g_dirty & DIRTY_TABLE_HL) {
+        if (sync_table_highlight()) g_dirty &= (uint8_t)~DIRTY_TABLE_HL;
+        return;
+    }
+    if (g_dirty & DIRTY_ACTION) {
+        if (draw_action_bar()) g_dirty &= (uint8_t)~DIRTY_ACTION;
+        return;
+    }
+    if (g_dirty & DIRTY_HAND) {
+        draw_hand_band_step(); return;
+    }
+    if (g_dirty & DIRTY_STATUS) {
+        if (draw_status()) g_dirty &= (uint8_t)~DIRTY_STATUS;
+        return;
+    }
+    if (g_dirty2 & D2_FLASH) {
+        if (g_flashIndex < game.meldCount) {
+            draw_meld_card(g_flashIndex, g_flashCi);
+            g_flashCi++;
+            if (g_flashCi >= game.meldLen[g_flashIndex]) { g_flashCi = 0; g_flashIndex++; }
+        }
+        if (g_flashIndex >= game.meldCount) g_dirty2 &= (uint8_t)~D2_FLASH;
+        return;
+    }
+    if (g_dirty2 & D2_MELD_HDR) {
+        draw_meld_hdr(); g_dirty2 &= (uint8_t)~D2_MELD_HDR; return;
+    }
+    if (g_dirty2 & D2_MELD_MSG) {
+        draw_meld_msgs(); g_dirty2 &= (uint8_t)~D2_MELD_MSG; return;
+    }
+
+}
+
+bool ui_busy(void)
+{
+    return (screen == SCR_GAME) && ((g_dirty | g_dirty2) != 0);
+}
+
+void game_schedule_full(void)
+{
+    g_dirty = DIRTY_ALL;
+    g_dirty2 = D2_ALL;
+    g_feltRow = 0;
+    g_handL = 0; g_handR = 39; g_handBand = 0;
+    g_meldTile = 0; g_meldMi = 0xFF; g_meldFresh = 0;
+    g_tableHlShown = 0xFF;
+    g_flashIndex = 0;
+    g_flashCi = 0;
+    g_splitPhase = 0;
+    g_meldCi = 0;
+}
+
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 25 || SCRIPT_STEP == 26 || SCRIPT_STEP == 27)
+/* worst-case render state for the frame-budget and key-edge scenarios:
+ * 13 overlapping hand cards plus a 13-card table run */
+static void ui_hook_heavy_setup(void)
+{
+    uint8_t i;
+    memset(&game, 0, sizeof(game));
+    game.turn = TURN_HUMAN;
+    game.phase = PHASE_ACTION;
+    game.round = 3;
+    game.difficulty = DIFF_HARD;
+    game.pCount = 13;
+    for (i = 0; i < 13; i++) game.pHand[i].id = (uint8_t)(26 + i);
+    game.meldCount = 1;
+    game.meldLen[0] = 13;
+    for (i = 0; i < 13; i++) game.melds[0][i].id = i;
+    game.discardLen = 1;
+    game.discard[0].id = 40;
+    game.deckLen = 20;
+    g_zone = ZONE_HAND;
+    g_handFocus = 0;
+    g_actionFocus = 0;
+    sel_clear();
+    screen = SCR_GAME;
+    game_schedule_full();
+}
+#if SCRIPT_STEP == 25
+void ui_hook_frame_budget(void)
+{
+    volatile uint8_t *m0 = (volatile uint8_t *)0xCFF0;
+    volatile uint8_t *m1 = (volatile uint8_t *)0xCFF1;
+    uint8_t step = 0;
+    ui_hook_heavy_setup();
+    while ((g_dirty | g_dirty2) && step < 100) {
+        *m0 = step;
+        game_render_next();
+        *m1 = step;
+        step++;
+    }
+}
+#endif
+#if SCRIPT_STEP == 26
+void ui_hook_keyedge_setup(void)
+{
+    ui_hook_heavy_setup();
+    *((volatile uint8_t *)0xCFF0) = 0x55;
+}
+#endif
+#if SCRIPT_STEP == 27
+/* 14-card run (13 natural hearts + joker) must stay inside the 29-column
+ * meld area: sentinel the stock column cells a column-40 wrap would hit,
+ * isolate the meld redraw, then schedule the full screen for the scenario */
+void ui_hook_wide_meld(void)
+{
+    ui_hook_heavy_setup();
+    game.hasOpenedHuman = 1;
+    game.melds[0][13].id = 52;
+    game.melds[0][13].rep = NO_REP;
+    game.meldLen[0] = 14;
+    rules_organize(game.melds[0], 14);
+
+    *((volatile uint8_t *)0xCCC8u) = 0xA5;
+    *((volatile uint8_t *)0xCCF0u) = 0xA5;
+    *((volatile uint8_t *)0xCD18u) = 0xA5;
+    *((volatile uint8_t *)0xCD40u) = 0xA5;
+    *((volatile uint8_t *)0xE640u) = 0xA5;
+    *((volatile uint8_t *)0xE780u) = 0xA5;
+    *((volatile uint8_t *)0xE8C0u) = 0xA5;
+    *((volatile uint8_t *)0xEA00u) = 0xA5;
+    g_dirty = DIRTY_MELDS;
+    g_dirty2 = 0;
+    g_meldTile = 0; g_meldMi = 0xFF; g_meldFresh = 0; g_meldCi = 0;
+    while (g_dirty & DIRTY_MELDS) draw_meld_tile();
+    if (*((volatile uint8_t *)0xCCC8u) != 0xA5 ||
+        *((volatile uint8_t *)0xCCF0u) != 0xA5 ||
+        *((volatile uint8_t *)0xCD18u) != 0xA5 ||
+        *((volatile uint8_t *)0xCD40u) != 0xA5 ||
+        *((volatile uint8_t *)0xE640u) != 0xA5 ||
+        *((volatile uint8_t *)0xE780u) != 0xA5 ||
+        *((volatile uint8_t *)0xE8C0u) != 0xA5 ||
+        *((volatile uint8_t *)0xEA00u) != 0xA5) {
+        gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+        for (;;) gfx_wait_frame();
+    }
+    game_schedule_full();
+}
+#endif
+#endif

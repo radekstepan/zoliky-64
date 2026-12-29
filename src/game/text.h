@@ -31,6 +31,11 @@ void text_appu(TextBuf *b, uint16_t v);
 void text_appi(TextBuf *b, int8_t v);
 void text_apphex(TextBuf *b, uint8_t v);
 void text_app_card(TextBuf *b, const Card *c);
+void text_trunc(TextBuf *b, uint8_t max);
+
+/* Bounded copy into a fixed buffer: always NUL-terminates when cap > 0 and
+ * silently truncates to cap-1 characters. */
+void text_copy(char *dst, uint8_t cap, const char *src);
 
 /* Format a card label into out, truncating to at most cap-1 characters and
  * always NUL-terminating when cap > 0. Returns the written length. */

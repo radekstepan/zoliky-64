@@ -145,7 +145,7 @@ static bool iec_writeb(uint8_t b)
     uint8_t i;
     clock_true();
     if (!wait_line(DATAIN, 1)) return false;
-    delay(10);
+    delay(15);                 /* listener-release settle (covers disk writes) */
     irq_window();
     for (i = 0; i < 8; i++) {
         clock_false();

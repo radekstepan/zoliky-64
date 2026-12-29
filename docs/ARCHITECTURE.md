@@ -113,8 +113,11 @@ cell.** Reasons:
   silently truncate). `card_name()` takes an output capacity with an
   8-byte-minimum contract for `"JK(10♥)"`+NUL; `text_app_card()` appends card
   labels directly to the builder, so the UI no longer keeps fixed `cn[6]`
-  locals. Static assertions in `ui.c` pin the builder and 42-byte message
-  buffer sizes.
+  locals. `text_copy()`/`text_trunc()` provide the bounded fixed-buffer copy
+  and status-line truncation used by the screen modules, so all string
+  handling lives in that one module. Static assertions in `ui.c` and
+  `ui_game.c` pin the builder (48-byte buffer, one-byte length) and the two
+  42-byte message buffers (`g_msg`/`tm_msg`).
 
 ### 1.3 Memory budget
 
@@ -127,8 +130,8 @@ AI/UI/sound/input working region (`bss_ai` 5 189 B including the 5 016 B
 `ai_ram`) plus 152 B `ro_gap_ai` occupy `$A51B–$B9F8` (8 B free before
 `mus_r1` at `$BA00`); the 15 B `ro_gap_low` table sits at `$A50C–$A51B`.
 The relocated BAL8TRO music runtime is at `$0400–$07FF`, `$BA00–$BFFF` and
-`$C622–$CBFF`. The program itself is in `$0880–$A170` (code 37 164 B, data
-1 988 B, empty `bss`, 683 B soft stack, 241 B free before the stack at
+`$C622–$CBFF`. The program itself is in `$0880–$A144` (code 37 120 B, data
+1 988 B, empty `bss`, 683 B soft stack, 285 B free before the stack at
 `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
@@ -212,7 +215,7 @@ masks) cheap on a 1 MHz 6502.
 * Drawing is byte-per-cell and only dirty regions are repainted one bounded
   component per frame. VICE scenario `28_frame_budget` runs all 75 scheduler
   jobs for a worst-case state (13 overlapping hand cards plus a 13-card
-  table run) between monitor markers: the worst single job measured 17,947
+  table run) between monitor markers: the worst single job measured 17,976
   cycles including a raster-IRQ window, under the 19,656-cycle PAL frame
   budget. `29_key_edge_redraw` injects a hardware joystick fire edge with
   VICE `jpdb` during that same multi-frame redraw and verifies the latched
@@ -281,9 +284,20 @@ src/
     music_blob.h/.c      generated relocated BAL8TRO player/data regions
     iec.h/.c             interrupt-friendly CBM IEC serial I/O for drive 8
     storage.h/.c         ZOLIKY.CFG / ZOLIKY.SAV sequential files via IEC
-    ui.h/.c              screen state machine, game HUD, overlays, CPU pacing
+    ui.h, ui_internal.h  public UI API + shared screen state/module interfaces
+    ui.c                 screen dispatcher, shared UI state/strings, overlay exit
+    ui_art.c             shared screen art primitives (rules, highlights, sprites)
+    ui_title.c           title screen and menu
+    ui_game.c            game flow, human actions, undo UI, CPU pacing
+    ui_game_render.c     game HUD layout, dirty scheduler and bounded redraws
+    ui_help.c            help screen
+    ui_menu.c            pause menu overlay
+    ui_settings.c        settings overlay
+    ui_hof.c             Hall of Fame screen
+    ui_diag.c            input diagnostic screen
+    ui_over.c            round-over screen
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests (49)
+  host/test_engine.c     unit + integration + random-simulation tests (50)
   host/test_ui_text.c    ASan/UBSan bounded UI string + card name tests (4)
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         differential AI test vs exported zoliky-95 results
@@ -305,12 +319,17 @@ docs/                    this document and the other deliverables
 ```
 
 Compared with the suggested structure in `prompt.md`, files are grouped by
-responsibility rather than split further: `cards.c` covers deck and
-combinations helpers, `engine.c` covers game state, actions and scoring,
-`rules.c` covers validation/organisation, `ai.c` is the AI, and the C64 layer
-splits graphics (`gfx.c`, `cards_render.c`, `assets_data.c`), input, sound,
-storage and UI. The rules engine has no dependency on C64 headers; the C64
-layer has no game-rule logic beyond presentation and input mapping.
+responsibility: `cards.c` covers deck and combinations helpers, `engine.c`
+covers game state, actions, undo eligibility/dispatch and scoring, `rules.c`
+covers validation/organisation, `ai.c` is the AI, and the C64 layer splits
+graphics (`gfx.c`, `cards_render.c`, `assets_data.c`), input, sound, storage
+and UI. The UI is split into a small dispatcher/shared module (`ui.c`,
+`ui_internal.h`), shared art (`ui_art.c`) and one module per screen
+(`ui_title.c`, `ui_game.c` + `ui_game_render.c`, `ui_help.c`, `ui_menu.c`,
+`ui_settings.c`, `ui_hof.c`, `ui_diag.c`, `ui_over.c`), with all bounded
+string handling in `src/game/text.c`. The rules engine has no dependency on
+C64 headers; the C64 layer has no game-rule logic beyond presentation and
+input mapping.
 
 ## 3. Runtime architecture
 
@@ -342,12 +361,26 @@ layer has no game-rule logic beyond presentation and input mapping.
     `storage_tick()` flushes a pending settings change after 30 idle frames;
     screen exits and title/over actions call `storage_flush_settings()` too.
 
-### 3.2 UI state machine (`ui.c`)
+### 3.2 UI state machine (`ui.c` + per-screen modules)
 
 Screens: `SCR_TITLE`, `SCR_GAME`, `SCR_HELP`, `SCR_MENU` (pause),
-`SCR_SETTINGS`, `SCR_HOF`, `SCR_DIAG`, `SCR_OVER`. `ui_frame()` dispatches to
-`*_frame()`. Each `ui_enter_*()` switches screen, hides sprites where
-irrelevant, draws the static screen and calls `input_flush()`. Overlays
+`SCR_SETTINGS`, `SCR_HOF`, `SCR_DIAG`, `SCR_OVER`. `ui.c` is a small
+dispatcher and owns only the shared UI state (`game`, `sbuf`, screen/return,
+shared strings/messages, the temporary overlay message, disk status row and
+`ui_leave_overlay()`); the screens live in their own modules:
+`ui_title.c`, `ui_game.c` + `ui_game_render.c`, `ui_help.c`, `ui_menu.c`,
+`ui_settings.c`, `ui_hof.c`, `ui_diag.c`, `ui_over.c`, with shared art in
+`ui_art.c` and cross-module interfaces in `ui_internal.h`.
+`ui_frame()` dispatches to each module's `ui_*_frame()`. Each module's
+explicit `ui_enter_*()` entry init switches screen, resets its selection,
+hides sprites where irrelevant, draws the static screen and calls
+`input_flush()`. `ui_over.c` owns the round-over result fields (`over_won`,
+`over_score`, `over_rounds`, `over_rank`); `handle_game_over()` fills them
+before `ui_enter_over()` initializes the round-over screen (selection, music
+stop, sprites, static draw and input flush). The game module's
+`ui_game_frame()` wraps the existing busy check
+(`if (!(g_dirty|g_dirty2)) game_frame();` then one render step if still on
+the game screen), preserving the bounded per-frame scheduler. Overlays
 (help, pause, settings) remember a return screen and redraw what they covered
 when left (`ui_leave_overlay()`). Entering the pause menu always records
 `SCR_GAME` as its return target, and returning from the help/settings
@@ -369,7 +402,7 @@ bars get 1px top/bottom text padding.
 
 ### 3.4 Game screen
 
-Layout constants at the top of `ui.c` mirror the reference mock-up:
+Layout constants at the top of `ui_game_render.c` mirror the reference mock-up:
 
 * rows 0–2: top bar (title, difficulty, round; CPU card count + pips +
   `OPENED`/`NO MELDS YET`/`NOT OPENED`; banner: `YOUR TURN…` highlighted
@@ -419,10 +452,17 @@ hotkeys (`D`, `P`, `M`, `X`, `J`, `U`, `S`, `H`, `Q`, `DEL`, fire) or zones
 navigated with the joystick/cursor keys. Actions call `do_draw`,
 `do_meld`, `do_add_to_meld`, `do_discard`, `do_jolly`, `do_undo`, `do_sort`,
 play the matching SFX and set a status message; invalid actions call
-`res_text(r)` for a human-readable reason. Undo is engine-enforced: the Jolly
-take keeps its card id in `bottom` and `game_undo_jolly()` removes it by id
-(sorting is disabled during the Jolly turn); failed draws at `MAX_HAND` return
-before popping or reshuffling; joker swaps are bounded by `MAX_SWAPS` (4);
+`res_text(r)` for a human-readable reason. Undo eligibility and dispatch are
+engine-owned via `game_undo_kind()`/`game_undo()`: the UI no longer has a
+`can_undo()` rule copy. `game_undo_kind()` classifies the turn
+(`GAME_UNDO_DRAW`, `GAME_UNDO_JOLLY`, `GAME_UNDO_MELDS` or `GAME_UNDO_NONE`),
+and `game_undo()` invokes the explicit inverse operation (`game_undo_draw()`,
+`game_undo_jolly()` or `game_cancel_turn_melds()`) and returns 0 for nothing
+to undo, the positive kind on success, or the negated `RES_ERR_*` code on
+failure. The Jolly take keeps its card id in `bottom` and
+`game_undo_jolly()` removes it by id (sorting is disabled during the Jolly
+turn); failed draws at `MAX_HAND` return before popping or reshuffling; joker
+swaps are bounded by `MAX_SWAPS` (4) and block draw/Jolly undo while pending;
 and `game_cancel_turn_melds()` preflights hand capacity and returns
 `RES_ERR_TABLE_FULL` instead of dropping cards (it does not undo swaps, so a
 discard-take card swapped onto the table stays fulfilled).
@@ -485,9 +525,9 @@ tick can interrupt disk I/O). `sound_init()` resets SID and the player;
 `snd_music_on`; `music_stop()` silences music voices, filter and volume
 (`resfilt=0`, `ffreq=0`, `fmodevol=0x0F`) while preserving an active SFX.
 The IEC byte sender (`iec_writeb()`) waits for the listener's DATA release and
-then holds the bus for `delay(10)` before clocking the eight data bits; this
+then holds the bus for `delay(15)` before clocking the eight data bits; this
 settle gap keeps the cycle-exact 1541 handshake deterministic after code
-timing shifts. `ui_enter_title()` calls `music_start()`, so returning to the title after the
+timing shifts (including large `ZOLIKY.SAV` writes). `ui_enter_title()` calls `music_start()`, so returning to the title after the
 round-over screen (which calls `music_stop()`) or from the pause menu
 restarts the theme when MUSIC is ON and stays silent when it is OFF. MUSIC
 OFF/ON in Settings therefore yields clean silence and a clean restart; the
@@ -556,7 +596,9 @@ rotating 16-bit checksum over the `GameState` bytes. Loads of the save are
 staged in the AI scratch area; only after the header, checksum and full
 `game_state_valid()` semantic validation pass is the staged state copied over
 `game` by `game_state_restore()`. A corrupted or semantically invalid save
-never touches the live game.
+never touches the live game. Card-presence fields accept `NO_CARD` (0xFF) or
+card ids 0–107 via wrap-safe range tests (out-of-range 108–254 is rejected),
+matching the host tests on the C64 build.
 Settings (33 bytes) are coalesced behind a dirty flag: `storage_settings_touch()`
 raises it and sets `STOR_SAVING`, `storage_tick()` flushes after 30 idle
 frames, and `storage_flush_settings()` also runs on screen exit/game start;

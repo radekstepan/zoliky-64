@@ -285,9 +285,10 @@ bool game_state_valid(const GameState *sv)
         if (raw[v_limits[i].off] > v_limits[i].max) return false;
     }
     if ((uint16_t)(sv->round - 1) > 3999) return false;
-    if ((uint8_t)(sv->drawnFromDiscardId + 1) > NUM_CARDS) return false;
+    if ((uint8_t)(sv->drawnFromDiscardId - NUM_CARDS) < (uint8_t)(NO_CARD - NUM_CARDS)) return false;
     for (i = 0; i < 4; i++) {
-        if ((uint8_t)(raw[offsetof(GameState, drawnCardId) + i] + 1) > NUM_CARDS) return false;
+        if ((uint8_t)(raw[offsetof(GameState, drawnCardId) + i] - NUM_CARDS) <
+            (uint8_t)(NO_CARD - NUM_CARDS)) return false;
     }
     if (sv->observed[(NUM_CARDS + 7) / 8 - 1] & 0xF0u) return false;
     if (sv->turnPoints > 160) return false;
@@ -794,6 +795,31 @@ uint8_t game_undo_jolly(GameState *g)
     g->isJollyTurn = false;
     g->phase = PHASE_DRAW;
     return RES_OK;
+}
+
+uint8_t game_undo_kind(const GameState *g)
+{
+    if (g->turn != TURN_HUMAN || g->phase != PHASE_ACTION) return GAME_UNDO_NONE;
+    if ((uint8_t)(g->turnMeldCount | g->turnAddCount | g->swappedJokerCount) == 0) {
+        if (g->drawnFromDiscardId != NO_CARD) return GAME_UNDO_DRAW;
+        if (g->isJollyTurn) return GAME_UNDO_JOLLY;
+    }
+    if ((g->turnMeldCount | g->turnAddCount) != 0 && !g->hasOpenedHuman)
+        return GAME_UNDO_MELDS;
+    return GAME_UNDO_NONE;
+}
+
+int8_t game_undo(GameState *g)
+{
+    uint8_t k = game_undo_kind(g);
+    uint8_t r;
+    switch (k) {
+    case GAME_UNDO_DRAW: r = game_undo_draw(g); break;
+    case GAME_UNDO_JOLLY: r = game_undo_jolly(g); break;
+    case GAME_UNDO_MELDS: r = game_cancel_turn_melds(g); break;
+    default: return 0;
+    }
+    return (r == RES_OK) ? (int8_t)k : (int8_t)(-(int)r);
 }
 
 /* ---------- CPU turn ---------- */

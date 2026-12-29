@@ -136,7 +136,7 @@ Makefile uses it automatically when present, otherwise it falls back to
 make            # build build/zoliky64.prg; runs tools/check_map.py on the map/asm
 make check-map  # re-check production regions, music bounds and stack margin
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # map check + 49 engine + 4 ASan UI text + rules (1,500) + AI (401) tests
+make test       # map check + 50 engine + 4 ASan UI text + rules (1,500) + AI (401) tests
 make vice-test  # 40 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
@@ -184,7 +184,7 @@ zoliky64.sh             launcher: build if needed + start VICE (macOS/Linux)
 src/main.c              memory regions, banking, main loop
 src/game/               portable rules engine + AI + text helpers (also compiled on the host)
   cards.[ch]            card model, deck, shuffle, sort
-  text.[ch]             bounded 48-byte UI string builder + card name formatting
+  text.[ch]             bounded 48-byte UI string builder, copy/truncate helpers + card name formatting
   rules.[ch]            set/run validation and organisation
   engine.[ch]           GameState, turn actions, scoring, CPU glue
   ai.[ch]               exact-DP CPU (zoliky-95 ai.ts port)
@@ -197,7 +197,17 @@ src/c64/                C64 platform layer
   music_blob.[ch]       generated relocated BAL8TRO player/data regions
   iec.[ch]              interrupt-friendly CBM IEC serial I/O for drive 8
   storage.[ch]          ZOLIKY.CFG / ZOLIKY.SAV via standard CBM DOS files
-  ui.[ch]               all screens, HUD, overlays, CPU pacing
+  ui.[ch], ui_internal.h  screen dispatcher, shared UI state/strings/helpers
+  ui_art.c              shared screen art primitives (rules, highlights, sprites)
+  ui_title.c            title screen and menu
+  ui_game.c             game flow, human actions, engine undo wiring, CPU pacing
+  ui_game_render.c      game screen layout, dirty scheduler and bounded redraws
+  ui_help.c             help screen
+  ui_menu.c             pause menu overlay
+  ui_settings.c         settings overlay
+  ui_hof.c              Hall of Fame screen
+  ui_diag.c             input diagnostic screen
+  ui_over.c             round-over screen
   random.[ch]           platform RNG
 tests/host/             test_engine.c, test_ui_text.c, diff_rules.c, diff_ai.c, data/*.txt
 tests/vice/             scripted VICE test binary and runner scripts

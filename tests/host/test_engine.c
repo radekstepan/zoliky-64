@@ -997,6 +997,75 @@ TEST(jolly_sort_and_turn_edge_guards)
     CHECK(game_attempt_discard(&g, 37) == RES_ERR_MUST_MELD_JOKER);
 }
 
+TEST(undo_dispatch_engine_rules)
+{
+    GameState g, before;
+    Card run[] = { C(0, 2, 0), C(0, 3, 0), JKR(0, 0) };       /* 4H 5H JK(6H) */
+    uint8_t ids[3], i;
+
+    /* no undo outside the human action phase or with nothing to undo */
+    blank_state(&g);
+    before = g;
+    CHECK(game_undo_kind(&g) == GAME_UNDO_NONE);
+    CHECK(game_undo(&g) == 0);
+    CHECK(same_game_state(&g, &before));
+
+    /* discard-take undo is classified and dispatched by the engine */
+    blank_state(&g);
+    g.round = 3; g.phase = PHASE_DRAW;
+    add_hand_id(&g, 2); add_hand_id(&g, 3); add_hand_id(&g, 4);
+    g.discard[0] = CI(5); g.discardLen = 1;
+    CHECK(game_draw_card(&g, true) == RES_OK);
+    CHECK(game_undo_kind(&g) == GAME_UNDO_DRAW);
+    CHECK(game_undo(&g) == GAME_UNDO_DRAW);
+    CHECK(g.phase == PHASE_DRAW && g.drawnFromDiscardId == NO_CARD &&
+          g.discardLen == 1 && g.discard[0].id == 5 && g.pCount == 3);
+
+    /* Jolly take undo */
+    blank_state(&g);
+    g.round = 3; g.phase = PHASE_DRAW;
+    g.hasBottom = true; g.bottom = CI(0);
+    for (i = 0; i < 12; i++) add_hand_id(&g, (uint8_t)(i + 1));
+    CHECK(game_attempt_jolly(&g) == RES_OK);
+    CHECK(game_undo_kind(&g) == GAME_UNDO_JOLLY);
+    CHECK(game_undo(&g) == GAME_UNDO_JOLLY);
+    CHECK(g.phase == PHASE_DRAW && !g.isJollyTurn && g.hasBottom &&
+          g.bottom.id == 0 && g.pCount == 12);
+
+    /* action failures return the negated RES_ERR_* code unchanged */
+    blank_state(&g);
+    g.isJollyTurn = true;
+    before = g;
+    CHECK(game_undo_kind(&g) == GAME_UNDO_JOLLY);
+    CHECK(game_undo(&g) == -(int8_t)RES_ERR_JOLLY_UNDO);
+    CHECK(same_game_state(&g, &before));
+
+    /* new melds placed while unopened are cancelled through the same dispatch */
+    blank_state(&g);
+    add_hand_id(&g, 2); add_hand_id(&g, 3); add_hand_id(&g, 4);
+    add_hand_id(&g, 45);                                      /* 8C keeps hand non-empty */
+    ids[0] = 2; ids[1] = 3; ids[2] = 4;
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(game_undo_kind(&g) == GAME_UNDO_MELDS);
+    CHECK(game_undo(&g) == GAME_UNDO_MELDS);
+    CHECK(g.meldCount == 0 && g.turnMeldCount == 0 && g.pCount == 4 &&
+          g.turnPoints == 0 && !g.hasOpenedHuman);
+
+    /* swaps block draw undo and are not undone by the unified operation */
+    blank_state(&g);
+    g.round = 3; g.phase = PHASE_DRAW; g.hasOpenedHuman = true;
+    add_table_meld(&g, run, 3, true);
+    add_hand_id(&g, 45);                                      /* 8C */
+    g.discard[0] = CI(4); g.discardLen = 1;                   /* 6H */
+    CHECK(game_draw_card(&g, true) == RES_OK);
+    CHECK(game_attempt_joker_swap(&g, 0, 4) == RES_OK);
+    CHECK(g.swappedJokerCount == 1 && g.discardCardUsed);
+    before = g;
+    CHECK(game_undo_kind(&g) == GAME_UNDO_NONE);
+    CHECK(game_undo(&g) == 0);
+    CHECK(same_game_state(&g, &before));
+}
+
 TEST(draw_and_discard_pile)
 {
     GameState g;
@@ -2650,6 +2719,7 @@ int main(void)
     ok &= run_test(failed_discard_is_transactional, "failed_discard_is_transactional");
     ok &= run_test(jolly_rules_and_win, "jolly_rules_and_win");
     ok &= run_test(jolly_sort_and_turn_edge_guards, "jolly_sort_and_turn_edge_guards");
+    ok &= run_test(undo_dispatch_engine_rules, "undo_dispatch_engine_rules");
     ok &= run_test(win_via_add_and_scores, "win_via_add_and_scores");
     ok &= run_test(meld_all_and_empty_hand_wins, "meld_all_and_empty_hand_wins");
     ok &= run_test(cpu_draw_source_rules, "cpu_draw_source_rules");

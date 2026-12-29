@@ -4,6 +4,46 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.32 — 2026-12-29
+
+### Patch changes
+
+- Split the UI into per-screen modules and centralize turn/undo rules in the
+  engine. `src/c64/ui.c` is now a 165-line dispatcher/shared-state module; the
+  title, game flow, game renderer, help, pause menu, settings, Hall of Fame,
+  input diagnostic and round-over screens live in `ui_title.c`, `ui_game.c`
+  + `ui_game_render.c` (largest module 866 lines), `ui_help.c`, `ui_menu.c`,
+  `ui_settings.c`, `ui_hof.c`, `ui_diag.c` and `ui_over.c`, with shared art in
+  `ui_art.c` and interfaces in `ui_internal.h`. All bounded string handling
+  now lives in `src/game/text.c/.h`: `text_copy()`/`text_trunc()` were added
+  and the UI `s_*` wrappers plus duplicate `t_set_msg`/`m_set_msg` copies were
+  removed. Undo eligibility and dispatch are engine functions
+  (`game_undo_kind()` classifies draw, Jolly, meld-cancel and swap-blocked
+  turns; `game_undo()` invokes the explicit inverse operation and returns the
+  kind or a negated `RES_ERR_*` code), replacing the UI `can_undo()` rule
+  copy. Host test 50 `undo_dispatch_engine_rules` covers the classifications
+  and dispatch, and `builder_bounds_and_truncation` covers the string helpers.
+  No game rules or persistent format changed. Moving the UI code shifted
+  instruction timing relative to the cycle-exact emulated 1541, so the
+  `iec_writeb()` listener-release settle was raised from `delay(10)` to
+  `delay(15)` to keep settings and 1,180-byte save writes deterministic. The
+  C64 save validator's card-id range checks were also rewritten as wrap-safe
+  range tests so `NO_CARD` (0xFF) is accepted as on the host and
+  `CONTINUE`/`LOAD GAME` actually reloads a saved game (out-of-range
+  108..254 still rejected). Production map: code 37,120 B, data 1,988 B, BSS
+  0 B, 683 B stack (318 B STACK `$A261–$A39F` / 316 B usable, 365 B static
+  frames, empty `sstack`), 285 B free before `$A261`; PRG 51,201 B. Tightest
+  scripted build (`30_wide_meld`, step 27) totals 37,395 B code + 1,988 B data
+  ending `$A257` (10 B free); `31_title_music` (step 28) ends `$A254` with
+  13 B free (37,376 B code + 2,004 B data); `27_cpu_ai_budget` (step 22) ends
+  at `$A22B` (54 B free, STACK 216 B / 214 B usable), frame-budget (step 25)
+  at `$A213` (78 B free) and key-edge (step 26) at `$A1E9` (120 B free).
+  Verified `make`, `make test` (50 engine + 4 UI text, rules 1,500/0, AI
+  401/0), `make d64` and full `make vice-test` (40 checks, 0 failures;
+  `28_frame_budget` worst 17,976 cycles <= 19,656, min 491;
+  `27_cpu_ai_budget` 968,188 cycles). Changeset:
+  [`0033-split-ui-turn-undo.md`](.changeset/0033-split-ui-turn-undo.md)
+
 ## 0.1.31 — 2026-12-29
 
 ### Patch changes

@@ -1,0 +1,133 @@
+/*
+ * ui_over.c - round-over screen
+ */
+#include "ui_internal.h"
+#include "gfx.h"
+#include "assets.h"
+#include "input.h"
+#include "sound.h"
+#include "storage.h"
+#include "../game/text.h"
+
+#pragma section( bss_ai, 0, , , bss )
+#pragma bss( bss_ai )
+static uint8_t over_sel;
+uint8_t over_won;
+int8_t  over_score;
+uint16_t over_rounds;
+uint8_t over_rank;
+#pragma bss( bss )
+
+static void big_text(uint8_t col, uint8_t row, const char *s, uint8_t top, uint8_t bot, uint8_t bg)
+{
+    while (*s) {
+        uint8_t ch = (uint8_t)*s++;
+        uint8_t idx = (ch >= 32) ? (uint8_t)(ch - 32) : (uint8_t)(ch + 63);
+        const uint8_t *g = font_glyphs[idx];
+        uint8_t qx, qy, y;
+        for (qy = 0; qy < 2; qy++) {
+            for (qx = 0; qx < 2; qx++) {
+                uint8_t pat[8];
+                for (y = 0; y < 8; y++) {
+                    uint8_t src = g[qy * 4 + (y >> 1)];
+                    pat[y] = expand_nibble[(qx == 0) ? (uint8_t)(src >> 4) : (uint8_t)(src & 0x0F)];
+                }
+                gfx_cell((uint8_t)(col + qx), (uint8_t)(row + qy), pat, (qy == 0) ? top : bot, bg);
+            }
+        }
+        col = (uint8_t)(col + 2);
+    }
+}
+
+void over_draw(void)
+{
+    gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
+    gfx_text_center(2, over_won ? "ROUND COMPLETE" : "ROUND OVER", COL_CYAN, COL_BLUE);
+
+    if (over_won) {
+        big_text(12, 4, "YOU WIN!", COL_WHITE, COL_YELLOW, COL_BLUE);
+    } else {
+        big_text(9, 4, "CPU WINS!", COL_CYAN, COL_LTBLUE, COL_BLUE);
+    }
+
+    if (over_won) {
+        text_reset(&sbuf);
+        text_app(&sbuf, "CPU HAD ");
+        text_appu(&sbuf, (uint8_t)(-over_score));
+        text_app(&sbuf, txt_cards_left);
+        gfx_text_center(8, sbuf.data, COL_LTBLUE, COL_BLUE);
+        text_reset(&sbuf);
+        text_app(&sbuf, "SCORE  +");
+        text_appu(&sbuf, (uint8_t)(-over_score));
+        gfx_text_center(9, sbuf.data, COL_YELLOW, COL_BLUE);
+    } else {
+        text_reset(&sbuf);
+        text_app(&sbuf, "YOU HAD ");
+        text_appu(&sbuf, (uint8_t)(-over_score));
+        text_app(&sbuf, txt_cards_left);
+        gfx_text_center(8, sbuf.data, COL_LTBLUE, COL_BLUE);
+        text_reset(&sbuf);
+        text_app(&sbuf, "SCORE  ");
+        text_appi(&sbuf, over_score);
+        gfx_text_center(9, sbuf.data, COL_LTRED, COL_BLUE);
+    }
+    text_reset(&sbuf);
+    text_app(&sbuf, "ROUNDS PLAYED: ");
+    text_appu(&sbuf, over_rounds);
+    text_app(&sbuf, "   LEVEL: ");
+    text_app(&sbuf, diff_names[cfg.difficulty]);
+    gfx_text_center(11, sbuf.data, COL_LTBLUE, COL_BLUE);
+
+    disk_status_row(18);
+    if (over_rank > 0) {
+        text_reset(&sbuf);
+        text_app(&sbuf, "NEW HIGH SCORE!  RANK #");
+        text_appu(&sbuf, over_rank);
+        gfx_text_center(13, sbuf.data, COL_LTGREEN, COL_BLUE);
+    } else if (over_won) {
+        gfx_text_center(13, "WELL PLAYED!", COL_LTGREEN, COL_BLUE);
+    } else {
+        gfx_text_center(13, "BETTER LUCK NEXT GAME!", COL_LTGREY, COL_BLUE);
+    }
+
+    /* buttons */
+    {
+        uint8_t k;
+        uint8_t bg0 = (over_sel == 0) ? COL_YELLOW : COL_BLUE;
+        uint8_t fg0 = (over_sel == 0) ? COL_BLACK : COL_CYAN;
+        uint8_t bg1 = (over_sel == 1) ? COL_YELLOW : COL_BLUE;
+        uint8_t fg1 = (over_sel == 1) ? COL_BLACK : COL_CYAN;
+        for (k = 0; k < 14; k++) gfx_cell_zero((uint8_t)(6 + k), 16, COL_BLACK, bg0);
+        gfx_text_c6(7, 16, "PLAY AGAIN", fg0, bg0);
+        for (k = 0; k < 14; k++) gfx_cell_zero((uint8_t)(21 + k), 16, COL_BLACK, bg1);
+        gfx_text_c6(22, 16, "MAIN MENU", fg1, bg1);
+    }
+    hline(21, line_top);
+    gfx_text_center(23, "LEFT/RIGHT: CHOOSE   FIRE: CONFIRM", COL_LTGREY, COL_BLUE);
+}
+
+void ui_enter_over(void)
+{
+    screen = SCR_OVER;
+    over_sel = 0;
+    music_stop();
+    sprites_off();
+    over_draw();
+    input_flush();
+}
+
+void ui_over_frame(void)
+{
+    if (input_event(IN_LEFT) || input_event(IN_RIGHT)) {
+        over_sel = (uint8_t)(1 - over_sel);
+        sfx_play(SFX_SELECT);
+        over_draw();
+    } else if (input_event(IN_FIRE)) {
+        storage_flush_settings();
+        if (over_sel == 0) game_start_new();
+        else ui_enter_title();
+    } else if (input_event(IN_CANCEL) || input_event(IN_MENU)) {
+        storage_flush_settings();
+        ui_enter_title();
+    }
+}

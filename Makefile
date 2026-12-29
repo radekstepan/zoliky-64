@@ -32,7 +32,11 @@ SHOTS   := $(BUILD)/shots
 
 GAME_SRCS := src/game/cards.c src/game/text.c src/game/rules.c src/game/engine.c src/game/ai.c
 C64_SRCS  := src/c64/random.c src/c64/gfx.c src/c64/cards_render.c src/c64/input.c \
-             src/c64/sound.c src/c64/music_blob.c src/c64/iec.c src/c64/storage.c src/c64/ui.c src/c64/assets_data.c
+             src/c64/sound.c src/c64/music_blob.c src/c64/iec.c src/c64/storage.c \
+             src/c64/ui.c src/c64/ui_art.c src/c64/ui_title.c src/c64/ui_game.c \
+             src/c64/ui_game_render.c src/c64/ui_help.c src/c64/ui_menu.c \
+             src/c64/ui_settings.c src/c64/ui_hof.c src/c64/ui_diag.c src/c64/ui_over.c \
+             src/c64/assets_data.c
 PROD_SRCS := src/main.c $(GAME_SRCS) $(C64_SRCS)
 HEADERS   := $(wildcard src/game/*.h src/c64/*.h)
 

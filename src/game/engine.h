@@ -57,6 +57,12 @@
 #define RES_ERR_CANNOT_UNDO            27
 #define RES_ERR_JOLLY_UNDO             28
 
+/* turn-undo classification (game_undo_kind/game_undo) */
+#define GAME_UNDO_NONE                  0
+#define GAME_UNDO_DRAW                  1
+#define GAME_UNDO_JOLLY                 2
+#define GAME_UNDO_MELDS                 3
+
 typedef struct {
     uint8_t meldIndex;
     uint8_t start;
@@ -147,6 +153,14 @@ uint8_t game_cancel_turn_melds(GameState *g);
 uint8_t game_attempt_discard(GameState *g, uint8_t cardId);
 uint8_t game_attempt_jolly(GameState *g);
 uint8_t game_undo_jolly(GameState *g);
+
+/* Undo eligibility and dispatch live in the engine: draws, Jolly takes and
+ * meld/addition cancellations are explicit inverse operations; joker swaps
+ * are not undone and are accounted for by the classification. */
+uint8_t game_undo_kind(const GameState *g);
+/* Returns 0 when nothing can be undone, the positive GAME_UNDO_* kind on
+ * success, or the negated RES_ERR_* code on failure. */
+int8_t game_undo(GameState *g);
 
 /* ---------- CPU turn (split so the UI can pace it) ---------- */
 uint8_t game_cpu_draw(GameState *g);            /* 0 = stock, 1 = discard, 0xFF = fail */

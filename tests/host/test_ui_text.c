@@ -192,6 +192,25 @@ TEST(builder_bounds_and_truncation)
     CHECK(memcmp(g->b.data + 44, "-12", 3) == 0);
     CHECK(guarded_ok(g));
 
+    /* bounded fixed-buffer copy and truncation helpers */
+    {
+        char dst[8];
+        memset(dst, 0x5A, sizeof(dst));
+        text_copy(dst, (uint8_t)sizeof(dst), "ABCDEFGHIJ");
+        CHECK(strcmp(dst, "ABCDEFG") == 0);
+        CHECK((uint8_t)dst[7] == 0);
+        memset(dst, 0x5A, sizeof(dst));
+        text_copy(dst, 0, "ABC");
+        CHECK((uint8_t)dst[0] == 0x5A);
+        text_copy(dst, 1, "ABC");
+        CHECK(dst[0] == 0 && (uint8_t)dst[1] == 0x5A);
+    }
+    text_reset(&g->b);
+    for (i = 0; i < 46; i++) text_app(&g->b, "r");
+    text_trunc(&g->b, 40);
+    CHECK(g->b.len == 40 && g->b.data[40] == 0);
+    CHECK(guarded_ok(g));
+
     guarded_free(g);
 }
 

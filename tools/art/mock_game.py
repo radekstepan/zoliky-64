@@ -28,7 +28,7 @@ FELT_DARK = rows_bits([
     "........",
 ])
 
-# layout constants (must match src/c64/ui.c)
+# layout constants (must match src/c64/ui_game_render.c)
 COLS, ROWS = 40, 25
 PILE_X0, PILE_X1 = 0, 5   # stock 0..3, discard 5..8 (4x5 cards)
 MELD_X, MELD_Y = 11, 4

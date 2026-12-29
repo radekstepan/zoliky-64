@@ -105,3 +105,22 @@ void text_app_card(TextBuf *b, const Card *c)
     card_name(c, tmp, CARD_NAME_MAX);
     text_app(b, tmp);
 }
+
+void text_trunc(TextBuf *b, uint8_t max)
+{
+    if (b->len > max) {
+        b->len = max;
+        b->data[max] = 0;
+    }
+}
+
+void text_copy(char *dst, uint8_t cap, const char *src)
+{
+    uint8_t n = 0;
+    if (cap == 0) return;
+    while (src[n] && n < cap - 1) {
+        dst[n] = src[n];
+        n++;
+    }
+    dst[n] = 0;
+}

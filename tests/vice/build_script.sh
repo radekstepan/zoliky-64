@@ -61,7 +61,11 @@ rm -f "$OUT" "$KEYFILE"
     "$ROOT/tests/vice/script_main.c" \
     "$ROOT/src/game/cards.c" "$ROOT/src/game/text.c" "$ROOT/src/game/rules.c" "$ROOT/src/game/engine.c" "$ROOT/src/game/ai.c" \
     "$ROOT/src/c64/random.c" "$ROOT/src/c64/gfx.c" "$ROOT/src/c64/cards_render.c" "$ROOT/src/c64/input.c" \
-    "$ROOT/src/c64/sound.c" "$ROOT/src/c64/music_blob.c" "$ROOT/src/c64/iec.c" "$ROOT/src/c64/storage.c" "$ROOT/src/c64/ui.c" "$ROOT/src/c64/assets_data.c" \
+    "$ROOT/src/c64/sound.c" "$ROOT/src/c64/music_blob.c" "$ROOT/src/c64/iec.c" "$ROOT/src/c64/storage.c" \
+    "$ROOT/src/c64/ui.c" "$ROOT/src/c64/ui_art.c" "$ROOT/src/c64/ui_title.c" "$ROOT/src/c64/ui_game.c" \
+    "$ROOT/src/c64/ui_game_render.c" "$ROOT/src/c64/ui_help.c" "$ROOT/src/c64/ui_menu.c" \
+    "$ROOT/src/c64/ui_settings.c" "$ROOT/src/c64/ui_hof.c" "$ROOT/src/c64/ui_diag.c" "$ROOT/src/c64/ui_over.c" \
+    "$ROOT/src/c64/assets_data.c" \
     2>&1 | grep -v "warning 2007\|info 1001\|warning 2017" || true
 if [ ! -s "$OUT" ]; then
     rm -f "$OUT" "$KEYFILE"

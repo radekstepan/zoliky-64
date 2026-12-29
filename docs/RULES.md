@@ -108,7 +108,9 @@ completes the opening in the same turn.
   completes the opening (36+ points with a pure run this turn); meld/add
   attempts that would empty the hand without satisfying the opening are
   rejected with `RES_ERR_CANNOT_WIN_UNOPENED` and leave the state unchanged.
-* **Undo**: before discarding:
+* **Undo**: before discarding, eligibility and dispatch live in the engine
+  (`game_undo_kind()` / `game_undo()`), which classifies the turn and calls
+  the explicit inverse operation:
   * taking from the discard pile can be undone (`game_undo_draw`) if no meld,
     addition or swap has happened this turn; stock draws are not undoable;
   * the Jolly Hand take can be undone before any meld/addition/swap
@@ -156,8 +158,8 @@ Ported from `zoliky-95/src/core/ai.ts` (`src/game/ai.c`):
   expose this. All 401 checked-in differential cases stay under budget (max
   2,089 units, 0 hits) with 0 mismatches; the concurrent full 2,822-case
   development fixture also stays exact (0 mismatches, 0 hits, max 2,890 units
-  on case 2698). The worst-case Hard hook in VICE finishes in 859,999 cycles
-  (~43.8 PAL frames), under the 50-frame (982,800-cycle) test ceiling;
+  on case 2698). The worst-case Hard hook in VICE finishes in 968,188 cycles
+  (~49.3 PAL frames), under the 50-frame (982,800-cycle) test ceiling;
 * if unopened, only plays when the opening requirement (36+ points and a pure
   run) is met; then discards the least useful remaining card using a
   heuristic over card value, remaining combinations and opponent knowledge;
