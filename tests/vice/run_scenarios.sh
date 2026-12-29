@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -401,6 +401,34 @@ if scenario_selected 26_cfg_coalesce 40000000; then
             pass "$name $writes write for 5 toggles ($hex)"
         else
             fail "$name writes=${writes:-0} cfg=$hex"
+        fi
+    fi
+fi
+
+# 15. worst-case CPU AI turn is capped by the work budget and fits 50 PAL
+#     frames (VICE monitor cycle count around ui_hook_cpu_budget_test's marker
+#     stores; the hook fails with a blank screen if the budget was not hit or
+#     no legal discard was produced)
+if scenario_selected 27_cpu_ai_budget 8000000; then
+    name=27_cpu_ai_budget
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 22 0 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        printf 'trace store cff0\n' > "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 8000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        size=$(wc -c < "$out" | tr -d ' ')
+        c0=$(awk '/STA .CFF0/ && /A:11/ {c=$NF} END{print c}' "$monlog" 2>/dev/null)
+        c1=$(awk '/STA .CFF0/ && /A:22/ {c=$NF} END{print c}' "$monlog" 2>/dev/null)
+        max=$((50 * 19656))
+        if [ "$size" -ge 10000 ] && [ -n "$c0" ] && [ -n "$c1" ] && \
+           [ "$c1" -gt "$c0" ] && [ $((c1 - c0)) -le "$max" ]; then
+            pass "$name worst-case AI $((c1 - c0)) cycles <= $max (50 frames)"
+        else
+            fail "$name worst-case AI cycles=${c0:-?}..${c1:-?} (max $max, size $size)"
         fi
     fi
 fi

@@ -2463,6 +2463,79 @@ static int play_round_random(GameState *g, int max_steps)
     return 98;
 }
 
+TEST(ai_work_budget_and_difficulty_pruning)
+{
+    static const uint8_t rich[13] = {
+        52, 53, 106, 107, 8, 21, 34, 47, 60, 73, 86, 99, 62
+    };
+    static const uint8_t wide[13] = {
+        52, 107, 57, 13, 16, 80, 82, 28, 29, 30, 93, 41, 95
+    };
+    GameState g;
+    AiMove mv;
+    Card set3[] = { C(0, 3, 0), C(2, 3, 0), C(3, 3, 0) };
+    uint8_t i, d;
+
+    /* four-joker rank-heavy Hard hand trips the work budget and falls back to
+     * a legal discard without melds while exposing the diagnostic counters */
+    blank_state(&g);
+    g.round = 3;
+    g.hasOpenedCpu = true;
+    g.difficulty = DIFF_HARD;
+    for (i = 0; i < 13; i++) g.cHand[i] = CI(rich[i]);
+    g.cCount = 13;
+    g.pCount = 10;
+    ai_cpu_move(&g, &mv);
+    CHECK(ai_budget_hits > 0);
+    CHECK(ai_work_used >= AI_WORK_LIMIT);
+    CHECK(ai_cand_limit == AI_CAND_HARD);
+    CHECK(mv.hasDiscard);
+    CHECK(mv.meldCount == 0);
+    CHECK(game_find_in_hand(g.cHand, g.cCount, mv.discard.id) != NO_CARD);
+
+    /* the highest-work exact position from the external 2,822-case
+     * development fixture (case 2698) stays under budget and keeps its 4
+     * melds and TS discard */
+    blank_state(&g);
+    g.round = 3;
+    g.hasOpenedCpu = false;
+    g.difficulty = DIFF_HARD;
+    for (i = 0; i < 13; i++) g.cHand[i] = CI(wide[i]);
+    g.cCount = 13;
+    g.pCount = 12;
+    ai_cpu_move(&g, &mv);
+    CHECK(ai_budget_hits == 0);
+    CHECK(ai_work_used < AI_WORK_LIMIT);
+    CHECK(ai_cand_limit == AI_CAND_HARD);
+    CHECK(mv.meldCount == 4);
+    CHECK(mv.hasDiscard);
+    CHECK(game_find_in_hand(g.cHand, g.cCount, mv.discard.id) != NO_CARD);
+
+    /* a normal Hard hand stays under budget and resets the per-turn counters */
+    setup_ai_state(&g, set3, 3, true, DIFF_HARD);
+    ai_cpu_move(&g, &mv);
+    CHECK(ai_budget_hits == 0);
+    CHECK(ai_work_used > 0 && ai_work_used < AI_WORK_LIMIT);
+    CHECK(ai_cand_limit == AI_CAND_HARD);
+    CHECK(mv.meldCount == 1 && mv.meldLen[0] == 3);
+
+    /* Easy/Medium use lower candidate caps (difficulty-aware pruning) */
+    for (d = DIFF_EASY; d <= DIFF_MEDIUM; d++) {
+        blank_state(&g);
+        g.round = 3;
+        g.hasOpenedCpu = true;
+        g.difficulty = d;
+        for (i = 0; i < 13; i++) g.cHand[i] = CI(rich[i]);
+        g.cCount = 13;
+        g.pCount = 10;
+        rng_seed(0x55 + d);
+        ai_cpu_move(&g, &mv);
+        CHECK(ai_cand_limit == ((d == DIFF_EASY) ? AI_CAND_EASY : AI_CAND_MEDIUM));
+        CHECK(mv.hasDiscard);
+        CHECK(game_find_in_hand(g.cHand, g.cCount, mv.discard.id) != NO_CARD);
+    }
+}
+
 TEST(full_random_games)
 {
     int gi, wins_h = 0, wins_c = 0, stalls = 0, errors = 0;
@@ -2546,6 +2619,7 @@ int main(void)
     ok &= run_test(error_paths_leave_state_unchanged, "error_paths_leave_state_unchanged");
     ok &= run_test(save_validation_accepts_valid_states, "save_validation_accepts_valid_states");
     ok &= run_test(save_validation_corrupt_corpus_rejected, "save_validation_corrupt_corpus_rejected");
+    ok &= run_test(ai_work_budget_and_difficulty_pruning, "ai_work_budget_and_difficulty_pruning");
     ok &= run_test(full_random_games, "full_random_games");
     printf("\n%d tests, %d failures\n", tests_run, tests_failed);
     return ok && tests_failed == 0 ? 0 : 1;

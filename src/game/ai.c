@@ -25,9 +25,11 @@ static struct {
     uint8_t  disc_dead[52];
 } ai_ram;
 
+uint16_t ai_work_used;
+uint8_t  ai_budget_hits;
+uint16_t ai_cand_limit;
 static uint16_t ai_head[MAX_AI_HAND];
 static uint16_t ai_gen_count;
-static uint16_t ai_memo_used;
 static bool     ai_has_opened;
 static uint8_t  ai_hand_n;
 #pragma bss(bss)
@@ -55,105 +57,164 @@ static uint8_t ctz16(uint16_t m)
     return c;
 }
 
-static uint8_t popcount16(uint16_t m)
+#ifdef __C64__
+#define AI_INLINE __forceinline static
+#else
+#define AI_INLINE static inline
+#endif
+AI_INLINE bool ai_spend(uint8_t units)
 {
-    uint8_t c = 0;
-    while (m) { m &= (uint16_t)(m - 1); c++; }
-    return c;
+    ai_work_used = (uint16_t)(ai_work_used + units);
+    if (ai_work_used <= AI_WORK_LIMIT) return false;
+    ai_budget_hits++;
+    return true;
 }
 
-static void gen_add(uint16_t mask, uint8_t points, uint8_t pureRun)
+static void gen_add(uint16_t mask, uint8_t points, uint8_t cards, uint8_t pureRun)
 {
     uint8_t b;
     uint16_t idx;
-    if (points == 0) return;
-    if (ai_gen_count >= MAX_CAND) return;
+    if (ai_gen_count >= ai_cand_limit) return;
+    if (ai_spend(4)) return;
     b = ctz16(mask);
     idx = ai_gen_count++;
     ai_chunk_mask[idx] = mask;
     ai_chunk_pts[idx] = points;
-    ai_chunk_info[idx] = ((uint8_t)(popcount16(mask) << 1)) | (uint8_t)((ai_has_opened ? 0 : pureRun) ? 1 : 0);
+    ai_chunk_info[idx] = (uint8_t)((cards << 1) | ((!ai_has_opened && pureRun) ? 1 : 0));
     ai_chunk_next[idx] = ai_head[b];
     ai_head[b] = idx;
 }
 
-static void gen_candidate(const Card *hand, const uint8_t *idx, uint8_t n)
+static void gen_set(uint8_t i0, uint8_t i1, uint8_t i2, uint8_t i3, uint8_t pts)
 {
-    Card tmp[5];
-    uint16_t mask = 0;
+    uint16_t mask = (uint16_t)((1u << i0) + (1u << i1) + (1u << i2));
+    if (i3 != 0xFF) {
+        gen_add((uint16_t)(mask + (1u << i3)), pts, 4, 0);
+    } else {
+        gen_add(mask, pts, 3, 0);
+    }
+}
+
+static uint8_t rank_pts(uint8_t rank)
+{
+    return (rank >= 8) ? 10 : (uint8_t)(rank + 2);
+}
+
+static void hand_attrs(const Card *hand, uint8_t n, uint8_t *r, uint8_t *s)
+{
     uint8_t i;
     for (i = 0; i < n; i++) {
-        tmp[i] = hand[idx[i]];
-        tmp[i].rep = NO_REP;
-        mask |= (uint16_t)(1u << idx[i]);
+        uint8_t code = hand[i].id;
+        if (code >= 54) code = (uint8_t)(code - 54);
+        if (code < 13) { s[i] = 0; r[i] = code; }
+        else if (code < 26) { s[i] = 1; r[i] = (uint8_t)(code - 13); }
+        else if (code < 39) { s[i] = 2; r[i] = (uint8_t)(code - 26); }
+        else if (code < 52) { s[i] = 3; r[i] = (uint8_t)(code - 39); }
+        else { s[i] = 0; r[i] = 0xFF; }
     }
-    MeldInfo info = rules_validate(tmp, n);
-    if (info.valid && info.points > 0) gen_add(mask, info.points, (info.type == MELD_RUN && info.pure) ? 1 : 0);
+}
+
+static void gen_run_nat(uint16_t mask, uint8_t len, const uint8_t *sc,
+                        uint8_t start, const uint8_t *r)
+{
+    uint8_t q, rs[5];
+    for (q = 0; q < len; q++) rs[q] = r[sc[start + q]];
+    for (q = 1; q < len; q++) {
+        if (rs[q] != (uint8_t)(rs[q - 1] + 1)) break;
+    }
+    if (q == len) {
+        uint8_t pts = 0;
+        for (q = 0; q < len; q++) pts = (uint8_t)(pts + rank_pts(rs[q]));
+        gen_add(mask, pts, len, 1);
+        return;
+    }
+    if (rs[len - 1] != RANK_ACE) return;
+    for (q = 0; q + 1 < len; q++) {
+        if (rs[q] != q) return;
+    }
+    {
+        uint8_t pts = 1;
+        for (q = 0; q + 1 < len; q++) pts = (uint8_t)(pts + q + 2);
+        gen_add(mask, pts, len, 1);
+    }
 }
 
 /* find all possible melds, mirroring zoliky-95 AiSolver.findAllPossibleMelds */
 static void generate_melds(const Card *hand, uint8_t n)
 {
+    uint8_t r[MAX_AI_HAND], s[MAX_AI_HAND];
     uint8_t jokers[MAX_AI_HAND];
     uint8_t nj = 0;
-    uint8_t i, r, s, k, a, b, c;
+    uint8_t i, rk, su, k, a, b, c;
     uint16_t len;
 
+    hand_attrs(hand, n, r, s);
     for (i = 0; i < n; i++) {
-        if (card_is_joker(&hand[i])) jokers[nj++] = i;
+        if (r[i] == 0xFF) jokers[nj++] = i;
     }
 
     /* 1. sets (same rank, different suits, 3-4 cards) */
-    for (r = 0; r < NUM_RANKS; r++) {
+    for (rk = 0; rk < NUM_RANKS; rk++) {
         uint8_t grp[MAX_AI_HAND];
         uint8_t g = 0;
         for (i = 0; i < n; i++) {
-            if (!card_is_joker(&hand[i]) && card_rank(&hand[i]) == r) grp[g++] = i;
+            if (r[i] == rk) grp[g++] = i;
         }
         if (g >= 3) {
+            uint8_t rv = rank_pts(rk);
+            uint8_t p3 = (uint8_t)(rv + rv + rv);
+            uint8_t p4 = (uint8_t)(rv << 2);
             for (a = 0; a < g; a++) {
+                uint8_t sa = s[grp[a]];
                 for (b = (uint8_t)(a + 1); b < g; b++) {
+                    uint8_t sb = s[grp[b]];
+                    if (sa == sb) continue;
                     for (c = (uint8_t)(b + 1); c < g; c++) {
-                        uint8_t idx3[3];
-                        idx3[0] = grp[a]; idx3[1] = grp[b]; idx3[2] = grp[c];
-                        gen_candidate(hand, idx3, 3);
+                        uint8_t scs = s[grp[c]];
+                        if (scs == sa || scs == sb) continue;
+                        gen_set(grp[a], grp[b], grp[c], 0xFF, p3);
                         for (k = (uint8_t)(c + 1); k < g; k++) {
-                            uint8_t idx4[4];
-                            idx4[0] = grp[a]; idx4[1] = grp[b]; idx4[2] = grp[c]; idx4[3] = grp[k];
-                            gen_candidate(hand, idx4, 4);
+                            uint8_t sk = s[grp[k]];
+                            if (sk == sa || sk == sb || sk == scs) continue;
+                            gen_set(grp[a], grp[b], grp[c], grp[k], p4);
                         }
                     }
                 }
             }
         }
-        if (nj >= 1) {
+        if (g >= 2 && nj >= 1) {
+            uint8_t rv = rank_pts(rk);
+            uint8_t p3 = (uint8_t)(rv + rv + rv);
+            uint8_t p4 = (uint8_t)(rv << 2);
             for (i = 0; i < nj; i++) {
                 uint8_t jk = jokers[i];
                 for (a = 0; a < g; a++) {
+                    uint8_t sa = s[grp[a]];
                     for (b = (uint8_t)(a + 1); b < g; b++) {
-                        uint8_t idx3[3];
-                        idx3[0] = grp[a]; idx3[1] = grp[b]; idx3[2] = jk;
-                        gen_candidate(hand, idx3, 3);
+                        uint8_t sb = s[grp[b]];
+                        if (sa == sb) continue;
+                        gen_set(grp[a], grp[b], jk, 0xFF, p3);
                         for (c = (uint8_t)(b + 1); c < g; c++) {
-                            uint8_t idx4[4];
-                            idx4[0] = grp[a]; idx4[1] = grp[b]; idx4[2] = grp[c]; idx4[3] = jk;
-                            gen_candidate(hand, idx4, 4);
+                            uint8_t scs = s[grp[c]];
+                            if (scs == sa || scs == sb) continue;
+                            gen_set(grp[a], grp[b], grp[c], jk, p4);
                         }
                     }
                 }
             }
         }
+
     }
 
     /* 2. runs (same suit, consecutive, 3-5 cards, or one joker + two cards) */
-    for (s = 0; s < NUM_SUITS; s++) {
+    for (su = 0; su < NUM_SUITS; su++) {
         uint8_t sc[MAX_AI_HAND];
         uint8_t m = 0;
         for (i = 0; i < n; i++) {
-            if (!card_is_joker(&hand[i]) && card_suit(&hand[i]) == s) {
-                uint8_t ord = card_rank(&hand[i]);
+            if (r[i] != 0xFF && s[i] == su) {
+                uint8_t ord = r[i];
                 uint8_t j = m;
-                while (j > 0 && card_rank(&hand[sc[j - 1]]) > ord) {
+                while (j > 0 && r[sc[j - 1]] > ord) {
                     sc[j] = sc[j - 1];
                     j--;
                 }
@@ -163,25 +224,29 @@ static void generate_melds(const Card *hand, uint8_t n)
         }
         for (len = 3; len <= 5; len++) {
             for (i = 0; i + len <= m; i++) {
-                gen_candidate(hand, &sc[i], (uint8_t)len);
+                uint8_t q;
+                uint16_t mask = 0;
+                for (q = 0; q < len; q++) mask = (uint16_t)(mask + (uint16_t)(1u << sc[i + q]));
+                gen_run_nat(mask, (uint8_t)len, sc, i, r);
             }
         }
         if (nj > 0) {
             for (i = 0; i < nj; i++) {
                 uint8_t jk = jokers[i];
                 for (k = 0; k + 1 < m; k++) {
-                    uint8_t d = (uint8_t)(card_rank(&hand[sc[k + 1]]) - card_rank(&hand[sc[k]]));
+                    uint8_t r0 = r[sc[k]];
+                    uint8_t r1 = r[sc[k + 1]];
+                    uint8_t d = (uint8_t)(r1 - r0);
                     if (d == 2) {
-                        uint8_t idx[3];
-                        idx[0] = sc[k]; idx[1] = jk; idx[2] = sc[k + 1];
-                        gen_candidate(hand, idx, 3);
+                        uint16_t mask = (uint16_t)((1u << sc[k]) + (1u << sc[k + 1]) + (1u << jk));
+                        uint8_t pts = (uint8_t)(rank_pts(r0) + rank_pts(r0 + 1) + rank_pts(r1));
+                        gen_add(mask, pts, 3, 0);
                     }
                     if (d == 1) {
-                        uint8_t i1[3], i2[3];
-                        i1[0] = sc[k]; i1[1] = sc[k + 1]; i1[2] = jk;
-                        gen_candidate(hand, i1, 3);
-                        i2[0] = jk; i2[1] = sc[k]; i2[2] = sc[k + 1];
-                        gen_candidate(hand, i2, 3);
+                        uint16_t mask = (uint16_t)((1u << sc[k]) + (1u << sc[k + 1]) + (1u << jk));
+                        uint8_t pts = (uint8_t)(rank_pts(r0) + rank_pts(r1) +
+                                                rank_pts(r1 < RANK_ACE ? (uint8_t)(r1 + 1) : (uint8_t)(r0 - 1)));
+                        gen_add(mask, pts, 3, 0);
                     }
                 }
             }
@@ -218,9 +283,10 @@ typedef struct {
     uint16_t best0;
     uint16_t best1;
     uint8_t  state;     /* 0 entry, 1 skip pending, 2 scan, 3 candidate pending */
+    uint8_t  pad[5];
 } DpFrame;
 
-AI_STATIC_ASSERT(dp_frame_size, sizeof(DpFrame) <= 12);
+AI_STATIC_ASSERT(dp_frame_size, sizeof(DpFrame) == 16);
 AI_STATIC_ASSERT(dp_depth, DP_MAX_DEPTH >= MAX_AI_HAND + 1);
 
 static uint16_t dp_solve(uint16_t mask, uint16_t *out1)
@@ -235,8 +301,12 @@ static uint16_t dp_solve(uint16_t mask, uint16_t *out1)
     for (;;) {
         DpFrame *f = &frames[depth - 1];
 
+        if (ai_spend(1)) {
+            *out1 = 0;
+            return 0;
+        }
         if (f->state == 0) {
-            uint16_t probe, steps, bit;
+            uint16_t probe, bit;
             uint8_t hi;
 
             if (f->mask == 0) {
@@ -246,17 +316,11 @@ static uint16_t dp_solve(uint16_t mask, uint16_t *out1)
             }
 
             probe = (uint16_t)((f->mask ^ (f->mask >> 5)) & (MEMO_SIZE - 1));
-            steps = 0;
-            while (ai_memo_key[probe] != 0xFFFF) {
-                if (ai_memo_key[probe] == f->mask) {
-                    hi = ai_memo_hi[probe];
-                    r1 = (uint16_t)(((uint16_t)(hi >> 4) << 8) | ai_memo_p1[probe]);
-                    r0 = (uint16_t)(((uint16_t)(hi & 0x0F) << 8) | ai_memo_p0[probe]);
-                    goto dp_pop;
-                }
-                if (steps >= ai_memo_used) break;
-                probe = (uint16_t)((probe + 1) & (MEMO_SIZE - 1));
-                steps++;
+            if (ai_memo_key[probe] == f->mask) {
+                hi = ai_memo_hi[probe];
+                r1 = (uint16_t)(((uint16_t)(hi >> 4) << 8) | ai_memo_p1[probe]);
+                r0 = (uint16_t)(((uint16_t)(hi & 0x0F) << 8) | ai_memo_p0[probe]);
+                goto dp_pop;
             }
             f->probe = probe;
             bit = (uint16_t)(f->mask & (uint16_t)(-(int16_t)f->mask));
@@ -271,7 +335,12 @@ static uint16_t dp_solve(uint16_t mask, uint16_t *out1)
         {
             uint16_t i = f->i;
             while (i != 0xFFFF) {
-                uint16_t cm = ai_chunk_mask[i];
+                uint16_t cm;
+                if (ai_spend(1)) {
+                    *out1 = 0;
+                    return 0;
+                }
+                cm = ai_chunk_mask[i];
                 if ((cm & f->mask) == cm) {
                     f->i = i;
                     f->state = 3;
@@ -282,12 +351,11 @@ static uint16_t dp_solve(uint16_t mask, uint16_t *out1)
                 }
                 i = ai_chunk_next[i];
             }
-            if (ai_memo_used < (MEMO_SIZE - 1)) {
+            {
                 ai_memo_key[f->probe] = f->mask;
                 ai_memo_p0[f->probe] = (uint8_t)f->best0;
                 ai_memo_p1[f->probe] = (uint8_t)f->best1;
                 ai_memo_hi[f->probe] = (uint8_t)((uint8_t)(f->best0 >> 8) | (uint8_t)((f->best1 >> 8) << 4));
-                ai_memo_used++;
             }
             r0 = f->best0;
             r1 = f->best1;
@@ -357,7 +425,9 @@ static void reconstruct(const Card *hand, uint16_t full_mask, bool wantPure, AiM
     }
 
     while (mask && count < MAX_AI_MELDS) {
-        uint8_t b = ctz16(mask);
+        uint8_t b;
+        if (ai_work_used > AI_WORK_LIMIT) { out->meldCount = 0; return; }
+        b = ctz16(mask);
         uint16_t bit = (uint16_t)(1u << b);
         uint16_t skip0, skip1, skip;
         uint16_t i;
@@ -478,11 +548,11 @@ static bool fits_on_table(const GameState *g, const Card *card)
     for (mi = 0; mi < g->meldCount; mi++) {
         uint8_t len = g->meldLen[mi];
         Card tmp[MAX_MELD_CARDS];
+        if (ai_spend(24)) return false;
         if (len + 1 > MAX_MELD_CARDS) continue;
         memcpy(tmp, g->melds[mi], (unsigned int)len * sizeof(Card));
         tmp[len] = *card;
         tmp[len].rep = NO_REP;
-        rules_organize(tmp, (uint8_t)(len + 1));
         if (rules_validate(tmp, (uint8_t)(len + 1)).valid) return true;
     }
     return false;
@@ -490,7 +560,8 @@ static bool fits_on_table(const GameState *g, const Card *card)
 
 static void pick_best_discard(const GameState *g, const Card *hand, uint8_t n, Card *outCard, bool *has)
 {
-    uint8_t njIdx[MAX_AI_HAND];
+    uint8_t cr[MAX_AI_HAND], cs[MAX_AI_HAND], njIdx[MAX_AI_HAND];
+    uint8_t fit_cache[52];
     uint8_t nj = 0;
     uint8_t i, k, q, s;
     uint8_t *cnt = ai_ram.disc_cnt;
@@ -502,8 +573,9 @@ static void pick_best_discard(const GameState *g, const Card *hand, uint8_t n, C
     *has = false;
     if (n == 0) return;
 
+    hand_attrs(hand, n, cr, cs);
     for (i = 0; i < n; i++) {
-        if (!card_is_joker(&hand[i])) njIdx[nj++] = i;
+        if (cr[i] != 0xFF) njIdx[nj++] = i;
     }
     if (nj == 0) {
         *outCard = hand[0];
@@ -521,27 +593,28 @@ static void pick_best_discard(const GameState *g, const Card *hand, uint8_t n, C
     memset(cnt, 0, 52);
     for (i = 0; i < g->meldCount; i++) {
         for (k = 0; k < g->meldLen[i]; k++) {
-            const Card *c = &g->melds[i][k];
-            if (!card_is_joker(c)) cnt[card_code_of_id(c->id)]++;
+            uint8_t code = g->melds[i][k].id;
+            if (code >= 54) code = (uint8_t)(code - 54);
+            if (code < 52) cnt[code]++;
         }
     }
     for (i = 0; i < 52; i++) dead[i] = (cnt[i] >= 2) ? 1 : 0;
+    if (g->difficulty == DIFF_HARD) memset(fit_cache, 0, sizeof(fit_cache));
 
     for (k = 0; k < nj; k++) {
-        const Card *c = &hand[njIdx[k]];
-        uint8_t suit = card_suit(c);
-        int8_t rank = (int8_t)card_rank(c);
+        uint8_t ci = njIdx[k];
+        uint8_t rank = cr[ci];
+        uint8_t suit = cs[ci];
         int16_t synergy = 0;
         int8_t dir;
 
-        /* pairs: same rank in hand */
         uint8_t sameRank = 0, suitMask = (uint8_t)(1 << suit);
         for (q = 0; q < nj; q++) {
             if (q == k) continue;
-            const Card *o = &hand[njIdx[q]];
-            if (card_rank(o) == (uint8_t)rank) {
+            uint8_t oi = njIdx[q];
+            if (cr[oi] == rank) {
                 sameRank++;
-                suitMask |= (uint8_t)(1 << card_suit(o));
+                suitMask |= (uint8_t)(1 << cs[oi]);
             }
         }
         if (sameRank > 0) {
@@ -549,37 +622,35 @@ static void pick_best_discard(const GameState *g, const Card *hand, uint8_t n, C
             for (s = 0; s < NUM_SUITS; s++) {
                 if (!(suitMask & (uint8_t)(1 << s))) {
                     missing++;
-                    if (dead[s * 13 + (uint8_t)rank]) deadMissing++;
+                    if (dead[s * 13 + rank]) deadMissing++;
                 }
             }
             if (missing > 0 && deadMissing == missing) synergy += 1;
             else synergy += (int16_t)(sameRank * 5);
         }
 
-        /* same-suit neighbours and two-away gap shots, in order (-1, +1) */
         for (dir = -1; dir <= 1; dir += 2) {
             int8_t target = (int8_t)(rank + dir);
             bool hasNeighbor = false;
             for (q = 0; q < nj; q++) {
                 if (q == k) continue;
-                const Card *o = &hand[njIdx[q]];
-                if (card_suit(o) == suit && (int8_t)card_rank(o) == target) { hasNeighbor = true; break; }
+                uint8_t oi = njIdx[q];
+                if (cs[oi] == suit && (int8_t)cr[oi] == target) { hasNeighbor = true; break; }
             }
             if (hasNeighbor) {
                 int8_t prevOrder = (rank < target) ? (int8_t)(rank - 1) : (int8_t)(target - 1);
                 int8_t nextOrder = (rank > target) ? (int8_t)(rank + 1) : (int8_t)(target + 1);
                 bool prevDead = (prevOrder >= 0 && prevOrder < 13) && dead[suit * 13 + (uint8_t)prevOrder];
                 bool nextDead = (nextOrder >= 0 && nextOrder < 13) && dead[suit * 13 + (uint8_t)nextOrder];
-                if (prevDead && nextDead) synergy += 1;
-                else synergy += 3;
+                synergy += (prevDead && nextDead) ? 1 : 3;
             } else {
                 int8_t gapOrder = (int8_t)(target + (target > rank ? 1 : -1));
                 if (gapOrder >= 0 && gapOrder < 13) {
                     bool gapNeighbor = false;
                     for (q = 0; q < nj; q++) {
                         if (q == k) continue;
-                        const Card *o = &hand[njIdx[q]];
-                        if (card_suit(o) == suit && (int8_t)card_rank(o) == gapOrder) { gapNeighbor = true; break; }
+                        uint8_t oi = njIdx[q];
+                        if (cs[oi] == suit && (int8_t)cr[oi] == gapOrder) { gapNeighbor = true; break; }
                     }
                     if (gapNeighbor) {
                         if (target >= 0 && target < 13 && dead[suit * 13 + (uint8_t)target]) synergy -= 5;
@@ -589,17 +660,26 @@ static void pick_best_discard(const GameState *g, const Card *hand, uint8_t n, C
             }
         }
 
-        /* keep-score scaled by 2 */
-        int16_t score = (int16_t)(2 * synergy - (int16_t)card_value(c->id));
+        int16_t score = (int16_t)(2 * synergy - (int16_t)rank_pts(rank));
 
         if (g->difficulty == DIFF_HARD) {
-            if (fits_on_table(g, c)) score += (g->pCount <= 2) ? 2000 : 40;
+            const Card *card = &hand[ci];
+            uint8_t code = card->id;
+            if (code >= 54) code = (uint8_t)(code - 54);
+            if (g->meldCount > 0) {
+                uint8_t fc = fit_cache[code];
+                if (!fc) {
+                    fc = fits_on_table(g, card) ? 2 : 1;
+                    fit_cache[code] = fc;
+                }
+                if (fc == 2) score += (g->pCount <= 2) ? 2000 : 40;
+            }
             for (q = 0; q < g->pCount; q++) {
                 const Card *oc = &g->pHand[q];
                 if (!observed_bit(g, oc->id)) continue;
-                if (card_rank(oc) == (uint8_t)rank) score += 100;
+                if (card_rank(oc) == rank) score += 100;
                 if (!card_is_joker(oc) && card_suit(oc) == suit) {
-                    int8_t d = (int8_t)((int8_t)card_rank(oc) - rank);
+                    int8_t d = (int8_t)((int8_t)card_rank(oc) - (int8_t)rank);
                     if (d >= -1 && d <= 1) score += 100;
                 }
             }
@@ -607,7 +687,7 @@ static void pick_best_discard(const GameState *g, const Card *hand, uint8_t n, C
 
         if (first || score < bestScore) {
             bestScore = score;
-            bestIdx = njIdx[k];
+            bestIdx = ci;
             first = false;
         }
     }
@@ -630,6 +710,10 @@ void ai_cpu_move(const GameState *g, AiMove *out)
     Card rem[MAX_AI_HAND];
     uint8_t remN = 0;
 
+    ai_work_used = 0;
+    ai_budget_hits = 0;
+    ai_cand_limit = (g->difficulty == DIFF_EASY) ? AI_CAND_EASY :
+                    ((g->difficulty == DIFF_MEDIUM) ? AI_CAND_MEDIUM : AI_CAND_HARD);
     memset(out, 0, sizeof(*out));
     out->swapCount = 0;
     out->meldCount = 0;
@@ -650,28 +734,41 @@ void ai_cpu_move(const GameState *g, AiMove *out)
     generate_melds(hand, n);
 
     memset(ai_memo_key, 0xFF, sizeof(ai_memo_key));
-    ai_memo_used = 0;
 
     full_mask = (uint16_t)((1u << n) - 1u);
     {
         uint16_t v0, v1;
         bool usePure;
-        v0 = dp_solve(full_mask, &v1);
-        usePure = (!g->hasOpenedCpu) && v1 != 0 && (v1 >> 8) >= (v0 >> 8);
-        total = usePure ? v1 : v0;
-        hasPure = usePure ? 1 : 0;
-        points = (uint8_t)(total & 255);
-        if (total != 0) reconstruct(hand, full_mask, usePure, out);
-        else out->meldCount = 0;
+        bool canOpen = true;
+        if (!g->hasOpenedCpu) {
+            uint16_t ci;
+            canOpen = false;
+            for (ci = 0; ci < ai_gen_count; ci++) {
+                if (ai_chunk_info[ci] & 1) { canOpen = true; break; }
+            }
+        }
+        if (!canOpen) {
+            out->meldCount = 0;
+        } else {
+            v0 = dp_solve(full_mask, &v1);
+            usePure = (!g->hasOpenedCpu) && v1 != 0 && (v1 >> 8) >= (v0 >> 8);
+            total = usePure ? v1 : v0;
+            hasPure = usePure ? 1 : 0;
+            points = (uint8_t)(total & 255);
+            if (!g->hasOpenedCpu) {
+                play = (points >= 36 && hasPure);
+            } else {
+                play = true;
+            }
+            if (play && total != 0) reconstruct(hand, full_mask, usePure, out);
+            else out->meldCount = 0;
+        }
     }
 
+    if (ai_work_used > AI_WORK_LIMIT) { play = false; out->meldCount = 0; }
+
     /* 3. opening rules and difficulty limits (zoliky-95 solve()) */
-    if (!g->hasOpenedCpu) {
-        if (points >= 36 && hasPure) play = true;
-    } else {
-        play = true;
-        if (g->difficulty == DIFF_EASY && out->meldCount > 1) out->meldCount = 1;
-    }
+    if (g->hasOpenedCpu && g->difficulty == DIFF_EASY && out->meldCount > 1) out->meldCount = 1;
     if (!play) out->meldCount = 0;
 
     /* 4. discard from what is left after the melds that will be played */

@@ -1151,38 +1151,44 @@ static void handle_game_over(uint8_t winner)
     ui_enter_over();
 }
 
+static const char *const res_msgs[27] = {
+    "NOT NOW",
+    "NO MELDING IN ROUNDS 1-2",
+    "INVALID MELD - CHECK CARDS",
+    "TABLE IS FULL",
+    "NEEDS 36+ POINTS TO OPEN",
+    "NEEDS A PURE RUN (NO JOKER)",
+    "DOES NOT FIT THAT MELD",
+    "OPEN FIRST, THEN SWAP JOKERS",
+    "NO JOKER IN THAT MELD",
+    "JOKER POSITION UNKNOWN",
+    "CARD NOT IN HAND",
+    "NEED THE CARD THE JOKER SHOWS",
+    "SET NEEDS 4 CARDS TO SWAP A JOKER",
+    "DECK AND PILE ARE EMPTY",
+    "PILE IS EMPTY",
+    "JOLLY HAND: MELD ALL BUT ONE",
+    "MELD THE CARD YOU TOOK FROM THE PILE",
+    "MELD THE SWAPPED JOKER FIRST",
+    "CANNOT DISCARD A SWAPPED JOKER",
+    "OPEN BEFORE GOING OUT",
+    "JOLLY HAND FROM ROUND 3 ON",
+    "ALREADY OPENED - NO JOLLY HAND",
+    "NEED 12 CARDS FOR JOLLY HAND",
+    "JOLLY CARD ALREADY TAKEN",
+    "TAKE JOLLY CARD AT TURN START",
+    "NO SUCH MELD",
+    "NOTHING TO UNDO"
+};
+/* keep the table in RES_ERR_* numeric order (1..27) */
+UI_STATIC_ASSERT(res_msgs_count, sizeof(res_msgs) / sizeof(res_msgs[0]) == 27);
+UI_STATIC_ASSERT(res_msgs_order, RES_ERR_MELD_INDEX == 26 && RES_ERR_CANNOT_UNDO == 27 &&
+                 RES_ERR_JOLLY_UNDO == 28);
+
 static const char *res_text(uint8_t r)
 {
-    switch (r) {
-    case RES_ERR_PHASE: return "NOT NOW";
-    case RES_ERR_ROUND: return "NO MELDING IN ROUNDS 1-2";
-    case RES_ERR_INVALID_MELD: return "INVALID MELD - CHECK CARDS";
-    case RES_ERR_TABLE_FULL: return "TABLE IS FULL";
-    case RES_ERR_NEED_36: return "NEEDS 36+ POINTS TO OPEN";
-    case RES_ERR_NEED_PURE_RUN: return "NEEDS A PURE RUN (NO JOKER)";
-    case RES_ERR_CANNOT_ADD: return "DOES NOT FIT THAT MELD";
-    case RES_ERR_MUST_OPEN_SWAP: return "OPEN FIRST, THEN SWAP JOKERS";
-    case RES_ERR_NO_JOKER: return "NO JOKER IN THAT MELD";
-    case RES_ERR_JOKER_NO_POS: return "JOKER POSITION UNKNOWN";
-    case RES_ERR_CARD_NOT_IN_HAND: return "CARD NOT IN HAND";
-    case RES_ERR_SWAP_MISMATCH: return "NEED THE CARD THE JOKER SHOWS";
-    case RES_ERR_SET_NOT_FOUR: return "SET NEEDS 4 CARDS TO SWAP A JOKER";
-    case RES_ERR_DECK_EMPTY: return "DECK AND PILE ARE EMPTY";
-    case RES_ERR_NO_DISCARD: return "PILE IS EMPTY";
-    case RES_ERR_JOLLY_MUST_MELD: return "JOLLY HAND: MELD ALL BUT ONE";
-    case RES_ERR_MUST_MELD_DISCARD: return "MELD THE CARD YOU TOOK FROM THE PILE";
-    case RES_ERR_MUST_MELD_JOKER: return "MELD THE SWAPPED JOKER FIRST";
-    case RES_ERR_CANNOT_DISCARD_JOKER: return "CANNOT DISCARD A SWAPPED JOKER";
-    case RES_ERR_CANNOT_WIN_UNOPENED: return "OPEN BEFORE GOING OUT";
-    case RES_ERR_JOLLY_ROUND: return "JOLLY HAND FROM ROUND 3 ON";
-    case RES_ERR_JOLLY_OPENED: return "ALREADY OPENED - NO JOLLY HAND";
-    case RES_ERR_JOLLY_12CARDS: return "NEED 12 CARDS FOR JOLLY HAND";
-    case RES_ERR_JOLLY_NO_BOTTOM: return "JOLLY CARD ALREADY TAKEN";
-    case RES_ERR_JOLLY_DRAW_ONLY: return "TAKE JOLLY CARD AT TURN START";
-    case RES_ERR_CANNOT_UNDO: return "NOTHING TO UNDO";
-    case RES_ERR_MELD_INDEX: return "NO SUCH MELD";
-    default: return "NOT POSSIBLE";
-    }
+    if (r == 0 || r > 27) return "NOT POSSIBLE";
+    return res_msgs[r - 1];
 }
 
 /* ---------------- human actions ---------------- */
@@ -2136,19 +2142,21 @@ static void diag_draw_static(void)
 
 static void diag_draw_dynamic(void)
 {
+    static const char *const joy_labels[5] = { "UP", "DOWN", "LEFT", "RIGHT", "FIRE" };
+    static const uint8_t joy_pos[10] = { 3, 5, 13, 5, 25, 5, 3, 6, 13, 6 };
+    static const char *const diag_info[5] = {
+        "MOVE THE STICK AND PRESS BUTTONS.",
+        "KEYBOARD KEYS ARE TESTED TOO.",
+        "XBOX PAD NEEDS A USB-TO-DB9 BRIDGE",
+        "(MOUSTER CLASS) ON PORT 2.",
+        "ANY DB9 PAD OR THE KEYBOARD WORKS."
+    };
     uint8_t j = input_joy_raw;
-    uint8_t up = (j & 0x01) == 0;
-    uint8_t dn = (j & 0x02) == 0;
-    uint8_t lf = (j & 0x04) == 0;
-    uint8_t rt = (j & 0x08) == 0;
-    uint8_t fr = (j & 0x10) == 0;
     uint8_t i;
 
-    diag_indicator(3, 5, "UP", up);
-    diag_indicator(13, 5, "DOWN", dn);
-    diag_indicator(25, 5, "LEFT", lf);
-    diag_indicator(3, 6, "RIGHT", rt);
-    diag_indicator(13, 6, "FIRE", fr);
+    for (i = 0; i < 5; i++) {
+        diag_indicator(joy_pos[i * 2], joy_pos[i * 2 + 1], joy_labels[i], (j & (1u << i)) == 0);
+    }
 
     s_reset();
     s_app("RAW JOY $DC00/01: ");
@@ -2161,31 +2169,22 @@ static void diag_draw_dynamic(void)
 
     gfx_text(4, 10, "KEYBOARD / JOYSTICK ACTIONS:", COL_CYAN, COL_BLUE);
     /* show logical held states as compact indicator letters */
-    s_reset();
-    if (input_held[IN_UP]) s_app("UP ");
-    if (input_held[IN_DOWN]) s_app("DOWN ");
-    if (input_held[IN_LEFT]) s_app("LEFT ");
-    if (input_held[IN_RIGHT]) s_app("RIGHT ");
-    if (input_held[IN_FIRE]) s_app("FIRE ");
-    if (input_held[IN_DRAW]) s_app("D ");
-    if (input_held[IN_TAKE]) s_app("P ");
-    if (input_held[IN_MELD]) s_app("M ");
-    if (input_held[IN_DISCARD]) s_app("X ");
-    if (input_held[IN_JOLLY]) s_app("J ");
-    if (input_held[IN_UNDO]) s_app("U ");
-    if (input_held[IN_SORT]) s_app("S ");
-    if (input_held[IN_HELP]) s_app("HELP ");
-    if (input_held[IN_MENU]) s_app("MENU ");
-    if (input_held[IN_CANCEL]) s_app("DEL ");
-    if (s_len() == 0) s_app("(NONE)");
+    {
+        static const char *const held_names[IN_COUNT] = {
+            "UP", "DOWN", "LEFT", "RIGHT", "FIRE", "D", "P", "M",
+            "X", "J", "U", "S", "HELP", "MENU", "DEL"
+        };
+        s_reset();
+        for (i = 0; i < IN_COUNT; i++) {
+            if (input_held[i]) { s_app(held_names[i]); s_app(" "); }
+        }
+        if (s_len() == 0) s_app("(NONE)");
+    }
     gfx_bar(4, 11, 32, 1, COL_BLACK, COL_BLACK);
     gfx_text(4, 11, sbuf.data, COL_YELLOW, COL_BLACK);
 
-    gfx_text(4, 14, "MOVE THE STICK AND PRESS BUTTONS.", COL_LTBLUE, COL_BLUE);
-    gfx_text(4, 15, "KEYBOARD KEYS ARE TESTED TOO.", COL_LTBLUE, COL_BLUE);
-    gfx_text(3, 17, "XBOX PAD NEEDS A USB-TO-DB9 BRIDGE", COL_LTGREY, COL_BLUE);
-    gfx_text(3, 18, "(MOUSTER CLASS) ON PORT 2.", COL_LTGREY, COL_BLUE);
-    gfx_text(3, 19, "ANY DB9 PAD OR THE KEYBOARD WORKS.", COL_LTGREY, COL_BLUE);
+    for (i = 0; i < 2; i++) gfx_text(4, (uint8_t)(14 + i), diag_info[i], COL_LTBLUE, COL_BLUE);
+    for (i = 0; i < 3; i++) gfx_text(3, (uint8_t)(17 + i), diag_info[2 + i], COL_LTGREY, COL_BLUE);
 
     /* keyboard columns hex dump (8 bytes) */
     s_reset();
@@ -2420,6 +2419,37 @@ void ui_hook_meld_demo(uint8_t opened)
     game.melds[1][1].rep = 4;          /* joker stands in for 6 of hearts (code 4) */
 
     ui_enter_game_loaded();
+}
+#endif
+
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 22)
+/* worst-case CPU AI budget regression: a Hard hand with four jokers must
+ * trip the per-turn work budget, still keep a legal discard and record the
+ * diagnostic budget counter */
+void ui_hook_cpu_budget_test(void)
+{
+    static const uint8_t hand[13] = {
+        52, 53, 106, 107, 8, 21, 34, 47, 60, 73, 86, 99, 62
+    };
+    AiMove mv;
+    uint8_t i;
+
+    memset(&game, 0, sizeof(game));
+    game.round = 3;
+    game.difficulty = DIFF_HARD;
+    game.hasOpenedCpu = 1;
+    for (i = 0; i < 13; i++) {
+        game.cHand[i].id = hand[i];
+        game.cHand[i].rep = NO_REP;
+    }
+    game.cCount = 13;
+    *((volatile uint8_t *)0xCFF0) = 0x11;
+    ai_cpu_move(&game, &mv);
+    *((volatile uint8_t *)0xCFF0) = 0x22;
+    if (!mv.hasDiscard || ai_budget_hits == 0) {
+        gfx_clear(COL_BLACK);
+        for (;;) gfx_wait_frame();
+    }
 }
 #endif
 

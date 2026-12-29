@@ -61,6 +61,7 @@ extern uint8_t ui_hook_screen(void);
 extern uint16_t sound_hook_get_ticks(void);
 extern void ui_hook_cpu_ai_setup(void);
 extern uint8_t ui_hook_cpu_ai_ok(void);
+extern void ui_hook_cpu_budget_test(void);
 #endif
 
 static uint8_t rti_opcode = 0x40;
@@ -263,6 +264,11 @@ static void script(uint16_t f)
         break;
     default: break;
     }
+    return;
+#elif SCRIPT_STEP == 22
+    /* worst-case AI work budget (requires -DVICE_HOOKS); the scenario uses
+     * VICE monitor cycle counts between the two marker stores */
+    if (f == 40) ui_hook_cpu_budget_test();
     return;
 #elif SCRIPT_STEP == 24
     /* verify the DOS error channel check rejects a non-00 status: OPEN a

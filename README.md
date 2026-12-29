@@ -18,11 +18,14 @@ Ultimate-specific hardware or APIs.
   1–2 without melding, opening with 36+ points **and** a pure run, runs and
   sets, adding to melds, joker swaps, the Jolly Hand, undo, going out, ±cards
   scoring and a 5-entry Hall of Fame.
-* **Exact-DP CPU opponent** with Easy / Normal / Hard personalities, verified
-  against the original TypeScript AI on 2 822 exported development positions
-  and a 401-case checked-in fixture (0 objective/discard/swap mismatches).
-  Rules validation and meld organisation are checked against the TypeScript
-  engine on 1,500 exported cases (0 mismatches).
+* **Exact-DP CPU opponent** with Easy / Normal / Hard personalities,
+  difficulty-aware candidate caps and a bounded per-turn work budget
+  (worst-case ceiling 50 PAL frames, with a legal-discard fallback if the
+  budget trips), verified against the original TypeScript AI on 2 822
+  exported development positions and a 401-case checked-in fixture (0
+  objective/discard/swap mismatches, 0 budget trips). Rules validation and
+  meld organisation are checked against the TypeScript engine on 1,500
+  exported cases (0 mismatches).
 * **Hires bitmap card table** (320×200, 2 colours per cell): custom 80-glyph
   font, card backs, narrow 4×5-cell full cards with tall suit pips, 4×4-cell
   meld cards, rounded title cards, pips and suit symbols, framed
@@ -133,8 +136,8 @@ Makefile uses it automatically when present, otherwise it falls back to
 make            # build build/zoliky64.prg; runs tools/check_map.py on the map/asm
 make check-map  # re-check production regions, music bounds and stack margin
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # map check + 47 engine + 4 ASan UI text + rules (1,500) + AI (401) tests
-make vice-test  # 35 scripted VICE integration checks (x64sc + c1541)
+make test       # map check + 48 engine + 4 ASan UI text + rules (1,500) + AI (401) tests
+make vice-test  # 36 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots

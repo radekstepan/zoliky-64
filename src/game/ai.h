@@ -6,6 +6,15 @@
 
 #include "engine.h"
 
+#define AI_WORK_LIMIT 3200u /* per-turn AI work budget (DP/search units) */
+#define AI_CAND_EASY  64u   /* difficulty-aware candidate caps */
+#define AI_CAND_MEDIUM 160u
+#define AI_CAND_HARD  392u
+
+extern uint16_t ai_work_used;   /* work units spent by the last CPU move */
+extern uint8_t  ai_budget_hits; /* budget trips during the last CPU move */
+extern uint16_t ai_cand_limit;  /* candidate cap used by the last CPU move */
+
 #define MAX_AI_MELDS 5      /* a 13-card hand holds at most 4 melds */
 #define MAX_AI_MELD_LEN 5
 #define MAX_AI_SWAPS 8

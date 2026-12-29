@@ -138,9 +138,22 @@ drawing (`game_attempt_jolly`, `game_can_take_jolly`):
 Ported from `zoliky-95/src/core/ai.ts` (`src/game/ai.c`):
 
 * generates all possible set and run melds from the 13-card hand (including
-  joker substitutions), then solves the best partition of the hand with an
-  exact DP over 13-bit card masks (memoised, `dp_solve`), tracking both the
-  best value with and without a pure run for opening;
+  joker substitutions, with duplicate joker-run masks removed), then solves
+  the best partition of the hand with an exact DP over 13-bit card masks
+  (direct-mapped packed 512-entry memo, iterative `dp_solve`), tracking both
+  the best value with and without a pure run for opening; generation uses
+  precomputed rank/suit attributes and disjoint bitmasks assembled with `+`
+  rather than chained `|` (an Oscar64 C64 codegen workaround);
+* the synchronous turn has a deterministic work budget (`AI_WORK_LIMIT` in
+  `src/game/ai.h`, 3,200 units: 4 per generated candidate, 1 per DP state or
+  scan step, 24 per `fits_on_table()` meld check). If it trips, the DP stops,
+  no melds are played and the CPU still returns a legal discard; the reset
+  per-turn diagnostics `ai_work_used`, `ai_budget_hits` and `ai_cand_limit`
+  expose this. All 401 checked-in differential cases stay under budget (max
+  2,089 units, 0 hits) with 0 mismatches; the concurrent full 2,822-case
+  development fixture also stays exact (0 mismatches, 0 hits, max 2,890 units
+  on case 2698). The worst-case Hard hook in VICE finishes in 859,999 cycles
+  (~43.8 PAL frames), under the 50-frame (982,800-cycle) test ceiling;
 * if unopened, only plays when the opening requirement (36+ points and a pure
   run) is met; then discards the least useful remaining card using a
   heuristic over card value, remaining combinations and opponent knowledge;
@@ -148,10 +161,13 @@ Ported from `zoliky-95/src/core/ai.ts` (`src/game/ai.c`):
   sets, and discards the best remaining card;
 * **Difficulties** (`DIFF_EASY`, `DIFF_MEDIUM`, `DIFF_HARD`, chosen on the
   title screen and stored in `ZOLIKY.CFG`):
-  * Easy – plays at most one meld per turn, never swaps jokers;
+  * Easy – plays at most one meld per turn, never swaps jokers, candidate cap
+    64 (`AI_CAND_EASY`);
   * Normal – normal play, skips joker swaps with probability 1/2
-    (`rng_next() & 0x80`);
-  * Hard – full melds and all available joker swaps.
+    (`rng_next() & 0x80`), candidate cap 160 (`AI_CAND_MEDIUM`);
+  * Hard – full melds and all available joker swaps, candidate cap 392
+    (`AI_CAND_HARD`), and a per-turn 52-byte `fits_on_table()` cache in
+    discard scoring.
 * The CPU draws from the discard pile only if its top card is a joker, then
   follows the normal draw/meld/discard turn. The UI paces the CPU turn over
   several steps (`cpu_tick` in `src/c64/ui.c`) so the player can follow it.
@@ -210,7 +226,8 @@ The table below lists every parameter that a different variant would touch.
 | Card values | 2–10 face, J/Q/K 10, A 10 (1 low) | `rank_value()` / `card_value()` in `cards.c` |
 | Win/loss score | ± cards left in the losing hand | `game_attempt_discard()`, `game_cpu_discard()` in `engine.c` |
 | Hand / meld table limits | 16 cards, 16 melds, 16 meld cards, 16 additions, 4 swapped-joker slots | `MAX_HAND`, `MAX_MELDS`, `MAX_MELD_CARDS`, `MAX_ADDS`, `MAX_SWAPS` in `engine.h` |
-| AI candidate / memo limits | 392 candidates, 512 packed memo entries, 13-card hand | `MAX_CAND`, `MEMO_SIZE`, `MAX_AI_HAND` in `ai.c` |
+| AI candidate / memo limits | difficulty caps 64/160/392, 512 direct-mapped packed memo entries, 13-card hand | `AI_CAND_*`, `MAX_CAND`, `MEMO_SIZE`, `MAX_AI_HAND` in `ai.h` / `ai.c` |
+| AI per-turn work budget | 3,200 units; overflow drops melds and keeps a legal discard | `AI_WORK_LIMIT` in `ai.h`, `ai_spend()` in `ai.c` |
 | CPU pacing in the UI | 14/42/10 frame delays | `cpu_tick()` in `src/c64/ui.c` |
 | CPU label | `CPU` | `banner_text()` and strings in `src/c64/ui.c` |
 | Hall of Fame size | 5 | `HOF_MAX` in `src/c64/storage.h` |
@@ -223,7 +240,7 @@ compiles unchanged on a host with any C99 compiler.
 
 ## Fidelity verification
 
-* `tests/host/test_engine.c` – **47** unit/integration tests covering the card
+* `tests/host/test_engine.c` – **48** unit/integration tests covering the card
   model and hand sorting, deck creation, deterministic Joker hunt, set/run
   validation and joker organisation, opening checks (including additions to
   old and newly created melds), drawing from stock/discard and undo, the card
@@ -232,8 +249,9 @@ compiles unchanged on a host with any C99 compiler.
   identity, max-hand draw/swap/cancel edge guards,
   going out via discard and via adding to a meld, scoring, CPU draw sources,
   the split CPU turn, Easy/Normal/Hard AI behaviour, opponent tracking, dead
-  cards, state-preserving error paths and a 120-game random simulation with
-  full card-conservation/limit/meld invariants. All pass with zero failures.
+  cards, work-budget fallback/difficulty candidate caps, state-preserving
+  error paths and a 120-game random simulation with full
+  card-conservation/limit/meld invariants. All pass with zero failures.
 * `tests/host/diff_rules.c` – replays **1,500** meld validation and
   organisation cases exported from zoliky-95 (`tools/export_rules_cases.ts`,
   `tests/host/data/rules_cases.txt`): 0 validation mismatches, 0 organisation

@@ -71,14 +71,14 @@ d64: $(PRG)
 # ---------------------------------------------------------------------------
 # Host tests (same engine/AI sources as the C64 build)
 # ---------------------------------------------------------------------------
-$(BUILD)/host_tests: tests/host/test_engine.c $(GAME_SRCS) | $(BUILD)
-	$(CC) $(HOST_CFLAGS) -o $@ $^
+$(BUILD)/host_tests: tests/host/test_engine.c $(GAME_SRCS) $(HEADERS) | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
 
-$(BUILD)/diff_ai: tests/host/diff_ai.c $(GAME_SRCS) | $(BUILD)
-	$(CC) $(HOST_CFLAGS) -o $@ $^
+$(BUILD)/diff_ai: tests/host/diff_ai.c $(GAME_SRCS) $(HEADERS) | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
 
-$(BUILD)/diff_rules: tests/host/diff_rules.c $(GAME_SRCS) | $(BUILD)
-	$(CC) $(HOST_CFLAGS) -o $@ $^
+$(BUILD)/diff_rules: tests/host/diff_rules.c $(GAME_SRCS) $(HEADERS) | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
 
 # Bounded UI string builder + card name formatting tests under ASan/UBSan
 $(BUILD)/ui_text_tests: tests/host/test_ui_text.c src/game/text.c src/game/text.h \

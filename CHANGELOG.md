@@ -4,6 +4,53 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.28 — 2026-12-29
+
+### Patch changes
+
+- Bound the CPU AI's single-frame cost and keep a legal fallback.
+  `src/game/ai.c` generates set/run candidates directly from precomputed
+  rank/suit attributes (dropping duplicate joker-run masks, no per-candidate
+  `rules_validate` calls), uses a direct-mapped packed 512-entry DP memo with
+  16-byte padded iterative frames, adds difficulty-aware candidate caps
+  (Easy 64, Normal 160, Hard 392), skips DP when unopened with no pure-run
+  candidate, and caches `fits_on_table()` per card code during Hard discard
+  scoring (removing its unnecessary `rules_organize()` call). A per-turn work
+  budget (`AI_WORK_LIMIT = 3200` units: 4 per generated candidate, 1 per DP
+  state/scan step, 24 per table-fit validation) is exposed through reset
+  per-turn diagnostics `ai_work_used`, `ai_budget_hits` and `ai_cand_limit`;
+  if it trips, DP aborts, pending melds/play are cleared and the CPU still
+  returns a legal discard. The 401-case differential fixture remains exact
+  (maximum 2,089 units on case 285, 0 budget hits, 0 objective/discard/swap
+  mismatches), and so does the full 2,822-case development fixture (0
+  mismatches, 0 budget hits, maximum 2,890 units on case 2698).
+  `rules_organize()` and the UI result/diagnostic string tables are compacted
+  for headroom, and disjoint AI masks use `+` rather than chained `|` because
+  Oscar64 v1.32.273 miscompiles three or more chained `uint16_t` OR operands
+  on C64.
+- Add host test `ai_work_budget_and_difficulty_pruning` covering Hard budget
+  fallback, legal discard, the highest-work exact 2,822-case position (case
+  2698), reset counters, normal Hard turns and Easy/Medium candidate caps,
+  plus VICE scenario `27_cpu_ai_budget` (step 22, no drive):
+  a Hard four-joker hand must trip the budget and discard legally, and the
+  monitor marker-store delta must not exceed 50 PAL frames (982,800 cycles);
+  measured 859,999 cycles (~43.8 frames). Host test targets in `Makefile` now
+  track game headers as prerequisites (compiling only `%.c` inputs).
+  Production map: code 37,084 B
+  (−137), data 2,028 B (+114), BSS 2 B, 704 B stack (331 B `STACK`
+  `$A24C–$A397` with 329 B usable, 365 B static frames including 224 B
+  14 × 16 B iterative `dp_solve` frames, 8 B `sstack`), 258 B free before the
+  stack; `ai_ram` `$A642–$B9DA`, `bss_ai` 5,347 B ending `$B9FE` (2 B free
+  before `mus_r1`), `bss_high` 1,538 B ending `$C61F`; PRG 51,201 B. Tightest
+  scripted build (`27_cpu_ai_budget`) 37,319 B code, 2,041 B data, 2 B BSS
+  ending `$A242` with 10 B free before the stack (STACK 233 B / 231 B
+  usable); `11_meld_open`/`12_meld_add` 37,255 B code, 2,087 B data, 2 B BSS
+  ending `$A230`, 28 B free; `19_cpu_ai_hard` 37,413 B code, 1,926 B data,
+  2 B BSS, 31 B free. Verified `make`, `make test` (48 engine tests + 4 UI
+  text tests, rules 1,500/0, AI 401/0), `make d64` and full `make vice-test`
+  (36 checks, 0 failures). Changeset:
+  [`0029-bounded-cpu-ai-work.md`](.changeset/0029-bounded-cpu-ai-work.md)
+
 ## 0.1.27 — 2026-12-28
 
 ### Patch changes
