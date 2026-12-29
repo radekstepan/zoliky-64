@@ -106,12 +106,12 @@ Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
 at `$CC00`, game state and engine/rules scratch at `$C000–$C603` (1 B free,
 then 29 B of packed read-only tables at `$C604–$C621`, 1 B before `mus_r2`
-at `$C622`), the AI/UI/sound/input working region (6 044 B, including the
-5 720 B `ai_ram`) in the RAM under the BASIC ROM (`$A250–$B9EC`, then 15 B
+at `$C622`), the AI/UI/sound/input working region (5 344 B, including the
+5 016 B `ai_ram`) in the RAM under the BASIC ROM (`$A50C–$B9EC`, then 15 B
 of packed table at `$B9EC–$B9FB` and 5 B free before `mus_r1` at `$BA00`),
 the relocated BAL8TRO music runtime at `$0400–$07FF`, `$BA00–$BFFF` and
-`$C622–$CBFF`, and the program itself in `$0880–$A24F` (code 36 655 B,
-data 1 776 B, BSS 3 B, 704 B soft stack, 238 B free before the stack). The PRG also carries a
+`$C622–$CBFF`, and the program itself in `$0880–$A50B` (code 37 307 B,
+data 1 776 B, BSS 2 B, 704 B soft stack, 287 B free before the stack). The PRG also carries a
 boot-only `mus_boot` image at `$CC00–$CFFF` (over the colour-matrix range),
 copied to `$0400` before `gfx_init()` clears the matrix, which is why the PRG
 is 51 201 B. An earlier layout (bitmap at `$A000`, matrix at `$8400`)
@@ -175,9 +175,10 @@ masks) cheap on a 1 MHz 6502.
 ### 1.7 Performance constraints
 
 * One PAL frame is 19 656 cycles. `gfx_wait_frame()` synchronises to raster
-  line 0; the main loop runs `input_poll → script/test hook → ui_frame` once
-  per frame, while a VIC raster IRQ at line 250 calls `sound_frame()` once
-  per PAL frame independently of how long `ui_frame` takes.
+  line 0; the main loop runs `input_poll → script/test hook → ui_frame →
+  storage_tick` once per frame, while a VIC raster IRQ at line 250 calls
+  `sound_frame()` once per PAL frame independently of how long `ui_frame`
+  takes.
 * Drawing is byte-per-cell and only dirty regions are repainted; transitions
   (title, full table redraw) take at most a frame or two. There is no
   measurable flicker in captured VICE frames.
@@ -194,15 +195,15 @@ masks) cheap on a 1 MHz 6502.
   `voices[2]`, SID registers 14–20) after every music tick, with priority over
   the snapshot. Because the raster IRQ drives both, the music tempo stays
   locked to 50 Hz even while a full-screen menu redraw is in progress or the
-  main loop is busy writing settings/high scores to disk (~137 frames for
-  `ZOLIKY.CFG` on an emulated 1541). The IEC layer masks the raster IRQ around
-  pulse-sensitive bit-banging and polling, lets it run at the static
-  byte-ready boundary of sent bytes (`irq_window()`), and settings/high-score
-  writes enable `iec_fast_enabled` so line waits are interruptible after a
-  short masked probe window (tight handshakes resolve before it), keeping a
-  ~19 656-cycle (50 Hz) cadence with no missed frames across the
-  `ZOLIKY.CFG` write. Game save/load transfers keep fast mode off for
-  byte-exact correctness and still use the same byte-boundary IRQ windows.
+  main loop is busy writing settings/high scores to disk. The IEC layer masks
+  the raster IRQ around pulse-sensitive bit-banging and polling, lets it run
+  at the static byte-ready boundary of sent bytes and at the end of every
+  received byte (`irq_window()`), and makes long line polls interruptible
+  after the first 256 polls so a drive-busy wait keeps a 50 Hz music cadence
+  on both read and write paths. Settings edits are coalesced behind a dirty
+  flag and flushed once after 30 idle frames or on screen exit, so a burst of
+  menu changes costs one write (~137 frames on an emulated 1541, still
+  ticking music).
 
 ### 1.8 Development and testing workflow
 
@@ -291,7 +292,9 @@ layer has no game-rule logic beyond presentation and input mapping.
    mode, returns to `$35`); apply sound flags.
 7. `sound_init()` (critical section), `input_init()`, `storage_probe_save()`.
 8. `ui_init()`: apply settings, start music, draw title.
-9. Main loop: `gfx_wait_frame(); input_poll(); ui_frame();`.
+9. Main loop: `gfx_wait_frame(); input_poll(); ui_frame(); storage_tick();`.
+   `storage_tick()` flushes a pending settings change after 30 idle frames;
+   screen exits and title/over actions call `storage_flush_settings()` too.
 
 ### 3.2 UI state machine (`ui.c`)
 
@@ -459,15 +462,21 @@ Why not the stock KERNAL `krnio_*` file calls? KERNAL IEC routines hold
 ~2.7 M cycles ≈ 137 frames on an emulated 1541, with most of that spent in
 masked drive wait loops), freezing the raster music IRQ. `iec.c` instead
 masks interrupts around the pulse-sensitive bit-bang, ACK checks and data-line
-polling, and yields a pending raster IRQ at the static byte-ready point of a
-sent byte (`irq_window()`). `storage_save_settings` sets `iec_fast_enabled`
-for settings/high-score writes so line polling is interruptible after the
-first 255 poll iterations (short handshake waits stay masked, long drive-busy
-waits keep the 50 Hz music tick continuous during the `ZOLIKY.CFG` write);
-game save/load transfers keep those waits masked so bytes cannot be lost,
-while still ticking music at byte-ready windows. The protocol remains
-compatible with any device 8 (1541, SD2IEC, Ultimate virtual drives, VICE) and writes the same
-files; the stock KERNAL is still used for the initial PRG/D64 LOAD at boot.
+polling, yields a pending raster IRQ at the static byte-ready boundary of a
+sent byte and at the end of each received byte (`irq_window()`), and makes
+long line polls interruptible after the first 256 polls (short handshakes
+stay masked). Every IEC wait is bounded: the initial OPEN ATN acknowledge
+uses a short `ATN_ACK_TRIES` timeout (~25 ms) so an absent drive fails fast
+at boot (other ATN frames allow a busy drive the full line wait), line waits
+use a bounded poll count, and `iec_read()`'s per-bit clock loops
+time out after `IEC_BIT_TRIES` (250) iterations. Any timeout or protocol
+error calls `iec_init()` to reset the ATN/CLK/DATA lines to idle before
+returning. `iec_disk_close()` returns a bool; successful writes additionally
+call `iec_disk_status_ok()`, which TALKs channel 15, reads the first two DOS
+status bytes and requires `00` (then UNTALKs; any error resets the bus).
+The protocol remains compatible with any device 8 (1541, SD2IEC, Ultimate
+virtual drives, VICE) and writes the same files; the stock KERNAL is still
+used for the initial PRG/D64 LOAD at boot.
 
 Both files begin with a magic/version header; the save adds length and a
 rotating 16-bit checksum over the `GameState` bytes. Loads of the save are
@@ -475,10 +484,18 @@ staged in the AI scratch area; only after the header, checksum and full
 `game_state_valid()` semantic validation pass is the staged state copied over
 `game` by `game_state_restore()`. A corrupted or semantically invalid save
 never touches the live game.
-Settings (33 bytes) are saved immediately whenever changed; the save file is
-written from the pause menu (`SAVE GAME`) and offered through `CONTINUE` on
-the title and `LOAD GAME` in the pause menu when present. The files live on
-the D64 mounted as drive 8; the launcher and `make run` attach
+Settings (33 bytes) are coalesced behind a dirty flag: `storage_settings_touch()`
+raises it and sets `STOR_SAVING`, `storage_tick()` flushes after 30 idle
+frames, and `storage_flush_settings()` also runs on screen exit/game start;
+`handle_game_over()` marks the high-score dirty flag only after deciding the
+rank, so the round-over screen is drawn before the write. The write is still
+synchronous (~137 frames) but coalesces rapid edits into one transfer at an
+idle/screen boundary. Status `STOR_FAILED` is surfaced as `SAVE FAILED -
+CHECK DRIVE 8!` on the settings screen and as a message/status row on
+title/menu/game/round-over, so a failed write never looks accepted. The save
+file is written from the pause menu (`SAVE GAME`) and offered through
+`CONTINUE` on the title and `LOAD GAME` in the pause menu when present. The
+files live on the D64 mounted as drive 8; the launcher and `make run` attach
 `build/zoliky64.d64` (and `make d64` preserves existing CFG/SAV files when
 rebuilding it), so high scores and settings survive emulator restarts.
 
@@ -487,11 +504,13 @@ rebuilding it), so high scores and settings survive emulator restarts.
 * Candidate generation enumerates every valid set and run subset of the
   13-card hand (≤ 5-card melds, jokers included via representation search).
 * `dp_solve(mask)` computes the best `(card count, points)` partition of a
-  hand mask with an open-addressing memo table of 512 entries; it also tracks
+  hand mask with an open-addressing memo table of 512 entries (packed to 5 B
+  per entry: 16-bit mask key, two 8-bit points bytes and one high-nibble byte
+  for both card counts); it also tracks
   the best partition containing a pure run so an unopened CPU knows whether it
   can satisfy the opening requirement. The recursive solver reaches up to 14
   frames on a 13-card hand (14×22 B + main's 6 B = 314 B of soft stack); the
-  704 B stack budget leaves 337 B of dynamic area below the initial SP (23 B
+  704 B stack budget leaves 333 B of dynamic area below the initial SP (19 B
   spare over the worst path), so a full round-3 hard CPU turn no longer
   overflows into `bss`/game state (the earlier 432 B budget had only 59 B of
   dynamic area and froze mid-turn).
@@ -499,12 +518,13 @@ rebuilding it), so high scores and settings survive emulator restarts.
   each remaining card by meld potential, static value and opponent
   observation; `find_joker_swaps()` finds swap opportunities on table sets.
 * Difficulty tuning (easy/normal/hard) as listed in [RULES.md](RULES.md).
-* All AI working arrays (`ai_ram`, 5 720 bytes, 424 candidate entries; max
-  observed 387) live in the `bss_ai` region (`$A250–$B9EC`), together with
-  the relocated UI/sound/cfg/input state and meld layout scratch; the rest of
-  the code never touches that memory during normal play. The old 1 024 B `ai_seen` bitmap was removed
-  to make room for the relocated `mus_r1` music region at `$BA00–$BFFF`; the
-  exact DP results and search behaviour are unchanged.
+* All AI working arrays (`ai_ram`, 5 016 bytes, 392 candidate entries; max
+  observed 387) live in the `bss_ai` region (`$A50C–$B9EC`), together with
+  the relocated UI/sound/cfg/input/storage state and meld layout scratch
+  (328 B); the rest of the code never touches that memory during normal play.
+  The old 1 024 B `ai_seen` bitmap was removed to make room for the relocated
+  `mus_r1` music region at `$BA00–$BFFF`; the exact DP results and search
+  behaviour are unchanged.
 
 ## 4. Deliberate limitations and possible extensions
 
@@ -515,11 +535,12 @@ rebuilding it), so high scores and settings survive emulator restarts.
 * No animations beyond card lift/highlight, meld flash and the sprite arrow;
   no bitmap double buffer.
 * No floppy fast-loader: runtime disk I/O uses the standard CBM IEC bit-bang
-  protocol in `iec.c` (slower or comparable to stock KERNAL; keeps the 50 Hz
-  music IRQ alive at byte-ready boundaries and continuously through
-  `ZOLIKY.CFG` writes, while long game save/load transfers stay masked for
-  byte-exact reliability). It works with any device 8 (1541, SD2IEC, Ultimate
-  virtual drives, VICE); the stock KERNAL is only used for the initial
-  PRG/D64 LOAD at boot.
+  protocol in `iec.c` (slower or comparable to stock KERNAL; bounded line/bit
+  timeouts, interruptible long line waits and byte-boundary `irq_window()`
+  keep the 50 Hz music IRQ alive through reads and writes). Settings writes
+  are coalesced and flushed at idle/screen exits, so a burst of menu changes
+  causes one ~137-frame synchronous write rather than one per key press.
+  It works with any device 8 (1541, SD2IEC, Ultimate virtual drives, VICE);
+  the stock KERNAL is only used for the initial PRG/D64 LOAD at boot.
 * Ultimate hardware features (REU, turbo, stereo SID) are intentionally not
   used so the same PRG runs on an unmodified C64.

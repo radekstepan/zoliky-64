@@ -4,6 +4,57 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.25 — 2026-12-28
+
+### Patch changes
+
+- Bound every IEC wait and reset the bus on timeout. `wait_line_t()` in
+  `src/c64/iec.c` uses a short `ATN_ACK_TRIES` timeout (~25 ms) for the
+  initial OPEN command's ATN acknowledge so an absent drive (`-drive8type 0`)
+  fails `storage_load_settings()` and `storage_probe_save()` in ~50 K cycles
+  instead of multi-second waits; other ATN frames tolerate a busy drive, and
+  normal line waits stay bounded and become interruptible after the first 256
+  polls. `iec_read()` replaces its unbounded per-bit `while` loops with a
+  250-iteration timeout that releases DATA and returns `IEC_TIMEOUT`; every
+  error path calls `iec_init()` to reset ATN/CLK/DATA. The read path yields
+  the music IRQ at the end of every received byte via `irq_window()`.
+- Verify DOS status before reporting write success. `iec_disk_close()` now
+  returns whether the close command was accepted, and `iec_disk_status_ok()`
+  TALKs channel 15, reads the first two status bytes and requires `00`
+  (UNTALKs, then resets the bus on failure). Settings and game saves check it
+  after closing.
+- Coalesce `ZOLIKY.CFG` writes behind a dirty flag. `storage_settings_touch()`
+  marks the config dirty and sets `STOR_SAVING`; `storage_tick()` flushes once
+  after 30 idle frames and `storage_flush_settings()` flushes on settings,
+  title and round-over screen exit/game start. `handle_game_over()` marks the
+  high score dirty after choosing the rank, so the round-over screen is drawn
+  before the write; the settings/round-over status row shows `SAVING TO DISK...`
+  and failures show `SAVE FAILED - CHECK DRIVE 8!` on settings/title/menu/game/
+  round-over instead of being ignored.
+- Compact AI memory so the bounded-IEC code fits: the 512-entry DP memo is
+  packed to 5 bytes per entry (16-bit key, two 8-bit point bytes, high-nibble
+  card-count byte) and `MAX_CAND` is 392. The `main`/`bss_ai` boundary moves
+  from `$A250` to `$A50C` (and the stack region to `$A24C–$A50B`) so
+  `bss_ai` still ends at `$B9EC`; production map: PRG 51,201 B, code 37,307 B,
+  data 1,776 B, BSS 2 B, 704 B stack (335 B STACK section `$A24C–$A39B` with
+  333 B usable, 361 B static frames `$A39B–$A504`, 8 B `sstack` `$A504–$A50C`;
+  worst-case `dp_solve` 314 B dynamic leaves 19 B spare), 287 B free before
+  the stack; `ai_ram` 5,016 B, `bss_ai` 5,344 B. Scripted builds use the same
+  regions; largest hook build `19_cpu_ai_hard` totals 37,543 B code, 1,788 B
+  data and 2 B BSS with 39 B free before the stack.
+- Add VICE scenarios: `21_no_drive` (production PRG with `-drive8type 0`
+  reaches the full title by 6.5 M cycles), `22_read_wedge` (a monitor
+  `reset 8` triggered by a marker inside `iec_read()`'s bit loop must recover
+  and boot to the title), `23_disk_fail` (no-drive settings toggle shows
+  `SAVE FAILED - CHECK DRIVE 8!`), `24_disk_full` (0 free blocks rejected and
+  no CFG written), `25_dos_status` (missing-file status `62` rejected by
+  `iec_disk_status_ok()`), and `26_cfg_coalesce` (five quick toggles produce
+  exactly one `iec_disk_write` with the final CFG bytes). Update settings
+  idle-flush freezes (`06_settings` and `26_cfg_coalesce` 170, `07_round_over`
+  180). Verified `make test` (46 engine tests + 4 UI text tests, rules
+  1,500/0, AI 401/0), `make d64` and `make vice-test` (35 checks, 0 failures). Changeset:
+  [`0026-bounded-iec-disk-writes.md`](.changeset/0026-bounded-iec-disk-writes.md)
+
 ## 0.1.24 — 2026-12-28
 
 ### Patch changes

@@ -2,7 +2,7 @@
 #include <string.h>
 
 #define MAX_AI_HAND   13                         /* CPU starts with 12 cards and draws one */
-#define MAX_CAND      424
+#define MAX_CAND      392
 #define MEMO_SIZE     512
 
 /* ---------- working memory (BSS, reused every CPU turn) ----------
@@ -18,8 +18,9 @@ static struct {
     uint8_t  pts[MAX_CAND];
     uint8_t  info[MAX_CAND];
     uint16_t memo_key[MEMO_SIZE];
-    uint16_t memo_v0[MEMO_SIZE];
-    uint16_t memo_v1[MEMO_SIZE];
+    uint8_t  memo_p0[MEMO_SIZE];
+    uint8_t  memo_p1[MEMO_SIZE];
+    uint8_t  memo_hi[MEMO_SIZE];   /* low nibble: v0 cards, high nibble: v1 cards */
     uint8_t  disc_cnt[52];
     uint8_t  disc_dead[52];
 } ai_ram;
@@ -36,8 +37,9 @@ static uint8_t  ai_hand_n;
 #define ai_chunk_pts  ai_ram.pts
 #define ai_chunk_info ai_ram.info
 #define ai_memo_key   ai_ram.memo_key
-#define ai_memo_v0    ai_ram.memo_v0
-#define ai_memo_v1    ai_ram.memo_v1
+#define ai_memo_p0    ai_ram.memo_p0
+#define ai_memo_p1    ai_ram.memo_p1
+#define ai_memo_hi    ai_ram.memo_hi
 
 /* ---------- helpers ---------- */
 
@@ -206,7 +208,11 @@ static uint16_t dp_solve(uint16_t mask, uint16_t *out1)
     probe = (uint16_t)((mask ^ (mask >> 5)) & (MEMO_SIZE - 1));
     steps = 0;
     while (ai_memo_key[probe] != 0xFFFF) {
-        if (ai_memo_key[probe] == mask) { *out1 = ai_memo_v1[probe]; return ai_memo_v0[probe]; }
+        if (ai_memo_key[probe] == mask) {
+            uint8_t hi = ai_memo_hi[probe];
+            *out1 = (uint16_t)(((uint16_t)(hi >> 4) << 8) | ai_memo_p1[probe]);
+            return (uint16_t)(((uint16_t)(hi & 0x0F) << 8) | ai_memo_p0[probe]);
+        }
         if (steps >= ai_memo_used) break;
         probe = (uint16_t)((probe + 1) & (MEMO_SIZE - 1));
         steps++;
@@ -240,8 +246,9 @@ static uint16_t dp_solve(uint16_t mask, uint16_t *out1)
 
     if (ai_memo_used < (MEMO_SIZE - 1)) {
         ai_memo_key[probe] = mask;
-        ai_memo_v0[probe] = best0;
-        ai_memo_v1[probe] = best1;
+        ai_memo_p0[probe] = (uint8_t)best0;
+        ai_memo_p1[probe] = (uint8_t)best1;
+        ai_memo_hi[probe] = (uint8_t)((uint8_t)(best0 >> 8) | (uint8_t)((best1 >> 8) << 4));
         ai_memo_used++;
     }
     *out1 = best1;

@@ -7,10 +7,10 @@
  *
  * Memory map (see docs/MEMORY.md):
  *   $0801-$087F  BASIC stub + Oscar64 startup
- *   $0880-$9E9D  program: code, data, 3 B IEC bss
- *   $9E9D-$9F8F  free padding before the soft stack (243 B)
- *   $9F90-$A24F  soft stack (704 B: 339 B STACK + 361 B static + 4 B sstack)
- *   $A250-$B9EC  AI/UI/sound/cfg/input working region (bss_ai) - RAM under
+ *   $0880-$A11D  program: code, data, 2 B IEC bss
+ *   $A11E-$A24B  free padding before the soft stack (302 B)
+ *   $A24C-$A50B  soft stack (704 B: 335 B STACK + 361 B static + 8 B sstack)
+ *   $A50C-$B9EC  AI/UI/sound/cfg/input working region (bss_ai) - RAM under
  *                BASIC ROM, visible in gameplay ($01=$35) and KERNAL I/O ($36)
  *   $B9EC-$B9FB  ro_gap_low packed read-only table (v_cont)
  *   $B9FB-$B9FF  free (5 B before mus_r1)
@@ -28,7 +28,7 @@
  * visible). KERNAL/disk I/O windows use $01=$36 (KERNAL + I/O visible, BASIC
  * RAM); the CPU AI runs in $35 where $A000-$BFFF is already RAM.
  *
- * The $A250 boundary matches the scripted test builds: moving bss_ai up leaves
+ * The $A50C boundary matches the scripted test builds: moving bss_ai up leaves
  * room in main for code/stack growth while keeping the gap regions disjoint
  * from mus_r1/mus_r2.
  */
@@ -47,11 +47,11 @@
 #pragma heapsize(0)
 #pragma stacksize(704)
 
-#pragma region( main, 0x0880, 0xA250, , , {code, data, bss, stack} )
+#pragma region( main, 0x0880, 0xA50C, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
 #pragma region( bss_high, 0xC000, 0xCC00, , , {bss_high} )
 #pragma section( bss_ai, 0, , , bss )
-#pragma region( bss_ai, 0xA250, 0xC000, , , {bss_ai} )
+#pragma region( bss_ai, 0xA50C, 0xC000, , , {bss_ai} )
 /* relocated BAL8TRO music blob (see tools/music/gen_music.py) */
 #pragma section( mus_boot, 0 )
 #pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )
@@ -115,6 +115,7 @@ int main(void)
         gfx_wait_frame();
         input_poll();
         ui_frame();
+        storage_tick();
     }
     return 0;
 }

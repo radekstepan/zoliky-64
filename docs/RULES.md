@@ -192,7 +192,7 @@ The table below lists every parameter that a different variant would touch.
 | Card values | 2–10 face, J/Q/K 10, A 10 (1 low) | `rank_value()` / `card_value()` in `cards.c` |
 | Win/loss score | ± cards left in the losing hand | `game_attempt_discard()`, `game_cpu_discard()` in `engine.c` |
 | Hand / meld table limits | 16 cards, 16 melds, 16 meld cards, 16 additions | `MAX_HAND`, `MAX_MELDS`, `MAX_MELD_CARDS`, `MAX_ADDS` in `engine.h` |
-| AI candidate / memo limits | 424 candidates, 512 memo entries, 13-card hand | `MAX_CAND`, `MEMO_SIZE`, `MAX_AI_HAND` in `ai.c` |
+| AI candidate / memo limits | 392 candidates, 512 packed memo entries, 13-card hand | `MAX_CAND`, `MEMO_SIZE`, `MAX_AI_HAND` in `ai.c` |
 | CPU pacing in the UI | 14/42/10 frame delays | `cpu_tick()` in `src/c64/ui.c` |
 | CPU label | `CPU` | `banner_text()` and strings in `src/c64/ui.c` |
 | Hall of Fame size | 5 | `HOF_MAX` in `src/c64/storage.h` |

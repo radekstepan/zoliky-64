@@ -9,12 +9,15 @@
 #define CFG_VERSION 1
 #define ST_CHUNK 64
 
-/* cfg/save_exists live in the AI region; storage_defaults() initializes both
- * before any read (bss_ai is not cleared by startup) */
+/* cfg/save_exists/job state live in the AI region; storage_defaults()
+ * initializes all fields before any read (bss_ai is not cleared by startup) */
 #pragma section( bss_ai, 0, , , bss )
 #pragma bss(bss_ai)
 Settings cfg;
 bool save_exists;
+static uint8_t cfg_dirty;
+static uint8_t cfg_status;
+static uint8_t cfg_idle;
 #pragma bss(bss)
 
 static const char *cfg_w_name = "@0:ZOLIKY.CFG,P,W";
@@ -33,20 +36,18 @@ static void kernal_leave(void)
     *((volatile __memmap uint8_t *)0x01) = 0x35;   /* RAM under BASIC + KERNAL, I/O visible */
 }
 
-/* small direct reads/writes for data that lives in always-visible main RAM */
 static bool stor_write(const char *name, const void *data, uint16_t len)
 {
     int w;
+    bool ok;
     kernal_enter();
-    /* align the timing-sensitive settings write to a fixed raster phase */
-    while (vic.raster != 0) ;
-    iec_fast_enabled = true;
-    if (!iec_disk_open(name)) { iec_fast_enabled = false; kernal_leave(); return false; }
+    if (!iec_disk_open(name)) { kernal_leave(); return false; }
     w = iec_disk_write(data, len);
-    iec_disk_close();
-    iec_fast_enabled = false;
+    ok = iec_disk_close();
+    if (ok && w == (int)len) ok = iec_disk_status_ok();
+    else ok = false;
     kernal_leave();
-    return w == (int)len;
+    return ok;
 }
 
 static int stor_read(const char *name, void *data, uint16_t len)
@@ -70,6 +71,9 @@ void storage_defaults(void)
     cfg.sfx_on = 1;
     cfg.music_on = 1;
     save_exists = false;
+    cfg_dirty = 0;
+    cfg_status = STOR_IDLE;
+    cfg_idle = 0;
 }
 
 bool storage_load_settings(void)
@@ -90,12 +94,51 @@ bool storage_load_settings(void)
     return true;
 }
 
+void storage_settings_touch(void)
+{
+    cfg_dirty = 1;
+    cfg_idle = 0;
+    cfg_status = STOR_SAVING;
+}
+
+/* Coalesce settings edits behind a dirty flag; flush after a short idle
+ * period or explicitly when leaving a screen. */
+#define SAVE_IDLE_FRAMES 30
+
+void storage_tick(void)
+{
+    if (!cfg_dirty) {
+        cfg_idle = 0;
+        return;
+    }
+    if (++cfg_idle >= SAVE_IDLE_FRAMES) {
+        cfg_idle = 0;
+        storage_flush_settings();
+    }
+}
+
+bool storage_flush_settings(void)
+{
+    if (!cfg_dirty) return cfg_status != STOR_FAILED;
+    cfg_dirty = 0;
+    cfg_idle = 0;
+    if (stor_write(cfg_w_name, &cfg, (uint16_t)sizeof(cfg))) {
+        cfg_status = STOR_SAVED;
+        return true;
+    }
+    cfg_status = STOR_FAILED;
+    return false;
+}
+
+uint8_t storage_status(void)
+{
+    return cfg_status;
+}
+
 bool storage_save_settings(void)
 {
-    cfg.magic0 = CFG_MAGIC0;
-    cfg.magic1 = CFG_MAGIC1;
-    cfg.version = CFG_VERSION;
-    return stor_write(cfg_w_name, &cfg, (uint16_t)sizeof(cfg));
+    storage_settings_touch();
+    return storage_flush_settings();
 }
 
 bool storage_probe_save(void)
@@ -150,7 +193,8 @@ bool storage_save_game(const void *state, uint16_t len)
         w = iec_disk_write(state, len);
         ok = (w == (int)len);
     }
-    iec_disk_close();
+    if (!iec_disk_close()) ok = false;
+    if (ok && !iec_disk_status_ok()) ok = false;
     kernal_leave();
 
     if (ok) save_exists = true;
@@ -174,8 +218,8 @@ bool storage_load_game(GameState *state)
         return false;
     }
     r = iec_disk_read(tmp, len);
-    iec_disk_close();
-    ok = (r == (int)len) && checksum(tmp, len) == h.sum &&
+    ok = iec_disk_close();
+    ok = ok && (r == (int)len) && checksum(tmp, len) == h.sum &&
          game_state_restore(state, (const GameState *)tmp);
     kernal_leave();
     return ok;

@@ -127,6 +127,7 @@ static uint8_t over_won;
 static int8_t  over_score;
 static uint16_t over_rounds;
 static uint8_t over_rank;
+static uint8_t ui_status_seen;
 #pragma bss(bss)
 
 /* compile-time buffer size checks (guards against the old cn[6] / sbuf
@@ -163,7 +164,7 @@ static const uint8_t line_right[8] = { 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
 static const uint8_t back_pip[8]   = { 0x7E, 0x66, 0x5A, 0x7E, 0x5A, 0x66, 0x7E, 0 };
 
 static const char *const diff_names[3] = { "EASY", "NORMAL", "HARD" };
-static const char *const diff_short = "ENH";
+static const char *const disk_fail_msg = "SAVE FAILED - CHECK DRIVE 8!";
 
 /* horizontal separator line spanning the play area (cols 1-38) */
 static void hline(uint8_t row, const uint8_t *pat)
@@ -293,6 +294,20 @@ static void m_set_msg(const char *s, uint8_t color)
     while (s[n] && n < UI_MSG_CAP - 1) { m_msg[n] = s[n]; n++; }
     m_msg[n] = 0;
     m_msgColor = color;
+}
+
+/* saving/saved/failure status row (also used by the round-over screen) */
+static bool disk_status_row(uint8_t row)
+{
+    uint8_t st = storage_status();
+    if (st == STOR_FAILED) {
+        gfx_text_center(row, disk_fail_msg, COL_LTRED, COL_BLUE);
+    } else if (st == STOR_SAVING) {
+        gfx_text_center(row, "SAVING TO DISK...", COL_YELLOW, COL_BLUE);
+    } else {
+        return false;
+    }
+    return true;
 }
 
 /* ============================================================
@@ -482,6 +497,7 @@ static void title_activate(void)
     uint8_t id;
     if (t_col == 0) id = t_row;
     else id = (uint8_t)(4 + t_row);
+    if (id != T_DIFFICULTY) storage_flush_settings();
 
     switch (id) {
     case T_NEWGAME:
@@ -489,7 +505,7 @@ static void title_activate(void)
         break;
     case T_DIFFICULTY:
         cfg.difficulty = (uint8_t)((cfg.difficulty + 1) % 3);
-        storage_save_settings();
+        storage_settings_touch();
         sfx_play(SFX_SELECT);
         title_draw_menu();
         break;
@@ -537,7 +553,7 @@ static void title_frame(void)
         if (id == T_DIFFICULTY) {
             if (input_event(IN_RIGHT)) cfg.difficulty = (uint8_t)((cfg.difficulty + 1) % 3);
             else cfg.difficulty = (uint8_t)((cfg.difficulty + 2) % 3);
-            storage_save_settings();
+            storage_settings_touch();
             sfx_play(SFX_SELECT);
             if (t_msg[0]) t_msg[0] = 0;
             title_draw_menu();
@@ -1122,7 +1138,7 @@ static void handle_game_over(uint8_t winner)
     hscore = won ? (int8_t)(-game.lastScore) : game.lastScore;
     rank = hof_submit(hscore, game.round, cfg.difficulty, won);
     over_rank = rank;
-    if (rank > 0) storage_save_settings();
+    if (rank > 0) storage_settings_touch();
     if (won) sfx_play(SFX_WIN); else sfx_play(SFX_LOSE);
     ui_enter_over();
 }
@@ -1921,6 +1937,7 @@ static void menu_frame(void)
 
 static void ui_leave_overlay(void)
 {
+    if (screen == SCR_SETTINGS) storage_flush_settings();
     if (return_scr == SCR_MENU) {
         screen = SCR_MENU;
         return_scr = SCR_GAME;
@@ -1951,7 +1968,8 @@ static void settings_draw(void)
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
     gfx_text_center(1, "SETTINGS", COL_YELLOW, COL_BLUE);
     hline(2, line_bot);
-    gfx_text_center(4, "CHANGES SAVE TO DISK AUTOMATICALLY", COL_CYAN, COL_BLUE);
+    if (!disk_status_row(4))
+        gfx_text_center(4, "CHANGES SAVE TO DISK AUTOMATICALLY", COL_CYAN, COL_BLUE);
 
     for (i = 0; i < SET_ITEMS; i++) {
         uint8_t row = (uint8_t)(7 + i * 2);
@@ -1997,7 +2015,7 @@ static void settings_toggle(uint8_t item)
         cfg.table_color = cfg.table_color ? 0 : 1;
         table_color = cfg.table_color;
     }
-    storage_save_settings();
+    storage_settings_touch();
     sfx_play(SFX_SELECT);
     settings_draw();
 }
@@ -2232,6 +2250,7 @@ static void over_draw(void)
     s_app(diff_names[cfg.difficulty]);
     gfx_text_center(11, sbuf.data, COL_LTBLUE, COL_BLUE);
 
+    disk_status_row(18);
     if (over_rank > 0) {
         s_reset();
         s_app("NEW HIGH SCORE!  RANK #");
@@ -2276,9 +2295,11 @@ static void over_frame(void)
         sfx_play(SFX_SELECT);
         over_draw();
     } else if (input_event(IN_FIRE)) {
+        storage_flush_settings();
         if (over_sel == 0) game_start_new();
         else ui_enter_title();
     } else if (input_event(IN_CANCEL) || input_event(IN_MENU)) {
+        storage_flush_settings();
         ui_enter_title();
     }
 }
@@ -2299,12 +2320,30 @@ void ui_init(void)
     g_cpuState = 0;
     g_cpuTimer = 0;
     g_cpuFlashTimer = 0;
+    ui_status_seen = storage_status();
     music_start();
     ui_enter_title();
 }
 
 void ui_frame(void)
 {
+    uint8_t st = storage_status();
+    if (st != ui_status_seen) {
+        ui_status_seen = st;
+        if (screen == SCR_SETTINGS) settings_draw();
+        else if (screen == SCR_OVER) over_draw();
+        else if (st == STOR_FAILED) {
+            if (screen == SCR_TITLE) {
+                t_set_msg(disk_fail_msg, COL_LTRED);
+                title_draw_menu();
+            } else if (screen == SCR_MENU) {
+                m_set_msg(disk_fail_msg, COL_LTRED);
+                menu_draw();
+            } else if (screen == SCR_GAME) {
+                g_set_msg(disk_fail_msg, COL_LTRED, 120);
+            }
+        }
+    }
     switch (screen) {
     case SCR_TITLE: title_frame(); break;
     case SCR_GAME: game_frame(); break;
@@ -2386,9 +2425,10 @@ void ui_hook_cpu_ai_setup(void)
     game.hasOpenedHuman = true;
     game.drawnFromDiscardId = NO_CARD;
     for (i = 0; i < 12; i++) {
-        game.cHand[game.cCount].id = ch[i];
-        game.cHand[game.cCount++].rep = NO_REP;
+        game.cHand[i].id = ch[i];
+        game.cHand[i].rep = NO_REP;
     }
+    game.cCount = 12;
     game.deck[0].id = 2; game.deck[0].rep = NO_REP; game.deckLen = 1;
     game.discard[0].id = 20; game.discard[0].rep = NO_REP; game.discardLen = 1;
     ui_enter_game_loaded();

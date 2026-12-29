@@ -9,7 +9,7 @@ binary:
 | UI string tests (ASan/UBSan) | `make test` (runs `build/ui_text_tests`) | bounded 48-byte `TextBuf` truncation, `card_name()` for all 108 cards × 256 joker rep bytes and capacities 1–8, all six card-name caller shapes, max-length diagnostic strings |
 | Differential rules test | `make test` (runs `build/diff_rules tests/host/data/rules_cases.txt`) | C meld validation and organisation match the original zoliky-95 TypeScript engine on 1,500 exported melds |
 | Differential AI test | `make test` (runs `build/diff_ai tests/host/data/ai_cases.txt`) | C AI decisions match the original zoliky-95 TypeScript AI on 401 exported positions |
-| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O, a MUSIC OFF/ON round-trip and real port-2 joystick line levels through VICE joyport I/O simulation |
+| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O, a MUSIC OFF/ON round-trip, real port-2 joystick line levels through VICE joyport I/O simulation, absent-drive fast boot, mid-read wedge recovery, DOS status-channel and failed-write UI checks, and settings-write coalescing |
 
 `make shots` runs the same VICE scenarios and keeps named 640×400 screenshots
 in `build/shots/`.
@@ -197,18 +197,19 @@ before the tests above were added:
 
 * `tests/vice/script_main.c` is a test-only `main()` around the real UI,
   engine and C64 layers (same sources, same memory layout and build flags as
-  the production build; both place `main` in `$0880–$A250`, `bss_ai` ending
+  the production build; both place `main` in `$0880–$A50C`, `bss_ai` ending
   at `$B9EC`, `ro_gap_low` at `$B9EC–$B9FB` leaving 5 B before `mus_r1` at
   `$BA00`, and `ro_gap_mid` at `$C604–$C621` leaving 1 B before `mus_r2` at
-  `$C622`). Production code is 36 655 B, data 1 776 B and BSS 3 B with 238 B
-  free before the stack; the production build uses a 704 B soft stack (339 B
-  STACK section `$9F90–$A0E3` with 337 B usable below the initial SP, 361 B
-  compiler static frames `$A0E3–$A24C` and 4 B `sstack`); worst-case recursive
-  `dp_solve` uses 314 B dynamic (14 frames × 22 B + 6 B `main`), leaving 23 B
-  spare. Scripted builds use the same 704 B soft stack (`$9F90–$A24F`) and
-  compact test-only hook/script tables; the largest hook/script build
-  (`19_cpu_ai_hard`) totals 36 879 B code, 1 788 B data and 3 B BSS with 2 B
-  free before the stack (its STACK section is 337 B with 335 B usable).
+  `$C622`). Production code is 37 307 B, data 1 776 B and BSS 2 B with 287 B
+  free before the stack; the production build uses a 704 B soft stack (335 B
+  STACK section `$A24C–$A39B` with 333 B usable below the initial SP, 361 B
+  compiler static frames `$A39B–$A504` and 8 B `sstack` `$A504–$A50C`);
+  worst-case recursive `dp_solve` uses 314 B dynamic (14 frames × 22 B + 6 B
+  `main`), leaving 19 B spare. Scripted builds use the same 704 B soft stack
+  (`$A24C–$A50B`) and compact test-only hook/script tables; the largest hook/
+  script build (`19_cpu_ai_hard`) totals 37 543 B code, 1 788 B data and 2 B
+  BSS with 39 B free before the stack (its STACK section is 333 B with 331 B
+  usable).
   The VICE wrapper
   (`tests/vice/x64sc_bg.sh`) disables VICE's random autostart delay and RAM
   init by default so the 50 Hz raster/DOS timing is repeatable like real
@@ -226,13 +227,31 @@ before the tests above were added:
   `trace load c:$dc00 if @io:$dc02 == $e0` must hit all 7 reads, proving the
   sample happens with PA0–PA4 switched to input; failure blanks the screen or
   leaves fewer than 7 monitor hits.
+* `21_no_drive` boots the production PRG with `-drive8type 0` (no drive 8
+  device) at 6.5 M cycles and requires the full title screenshot; the short
+  OPEN ATN-acknowledge timeout fails `storage_load_settings()` and
+  `storage_probe_save()` in ~50 K cycles instead of hitting multi-second bus
+  timeouts. `22_read_wedge` adds `-DVICE_IEC_HOOK`, which writes a one-time
+  marker (`$CFF0`) inside `iec_read()`'s bit loop; a monitor `trace store`
+  executes `reset 8` at that point, stalling the emulated 1541 mid-byte. The
+  bounded 250-iteration per-bit timeout resets the bus with `iec_init()` and
+  the test still boots to the title (the monitor log must record the reset).
+  `23_disk_fail` toggles a setting with no drive and requires status
+  `STOR_FAILED` plus the red `SAVE FAILED - CHECK DRIVE 8!` line.
+  `24_disk_full` fills a D64 to 0 free blocks and requires the write to be
+  rejected via the DOS status/error path (no `ZOLIKY.CFG` on disk).
+  `25_dos_status` explicitly OPENs a missing file and calls
+  `iec_disk_status_ok()`; the resulting `62, FILE NOT FOUND` status must be
+  rejected (failure blanks the screen). `26_cfg_coalesce` toggles five
+  settings quickly and uses a monitor `trace exec` on `iec_disk_write` to
+  require exactly one `ZOLIKY.CFG` write with the final bytes.
 * `tests/vice/build_script.sh <prg> <step> [freeze] [seed]` builds a scenario
   and caches it next to the output: `<prg>.key` stores a hash of the game
   sources/headers, `script_main.c`, step/freeze/seed and `SCRIPT_DEFS`, so
   unchanged re-runs skip the compiler entirely. A failed compile removes the
   output and key so stale bytes are never run in VICE. A cold single-scenario
-  run takes ~21 s (~17.5 s compiler + VICE); cached re-runs skip all 19
-  scripted compiles, and the warm full suite drops from ~7 min to ~130 s.
+  run takes ~21 s (~17.5 s compiler + VICE); cached re-runs skip all 24
+  scripted compiles, and the warm full suite drops from ~8 min to ~160 s.
   `tests/vice/run_shot.sh <prg> <cycles> <out.png>` runs one screenshot.
 * `tests/vice/run_scenarios.sh test [name...]` (also `make vice-test`, with
   optional `VICE_FILTER=name...`) builds and runs the scenarios, crops
@@ -258,13 +277,16 @@ before the tests above were added:
   a minimised VICE window stops rendering and `-exitscreenshot` is blank.)
   `make run` / `./zoliky64.sh` still opens interactive VICE normally.
 
-**Important VICE detail:** a blank D64 is always attached (`-8 boot.d64`).
-Without drive 8 the KERNAL boot probe waits for an IEC device timeout
-(~130 M cycles in emulation) before the title appears; with the virtual drive
-attached the title is up within ~25 M cycles. VICE's `-exitscreenshot`
-occasionally captures a blank frame (`~6 KB` PNG); `run_shot()` retries the
-same run up to three times, and the D64 boot test rebuilds
-`build/zoliky64.d64` from the current PRG first so it never tests stale bytes.
+**Important VICE detail:** most scenarios attach a blank D64 (`-8 boot.d64`)
+so the emulated 1541 is present; `21_no_drive` explicitly uses
+`-drive8type 0` to model a machine with no drive 8. With a drive device but
+no matching file, missing-file reads still wait on bounded IEC timeouts; with
+no drive device the short ATN timeout makes the boot config/save probes fail
+in ~50 K cycles and the title is complete by 6 M cycles. VICE's
+`-exitscreenshot` occasionally captures a blank frame (`~6 KB` PNG);
+`run_shot()` retries the same run up to three times, and the D64 boot test
+rebuilds `build/zoliky64.d64` from the current PRG first so it never tests
+stale bytes.
 
 ### Scenarios in `make vice-test`
 
@@ -285,16 +307,31 @@ same run up to three times, and the D64 boot test rebuilds
 | `15_pause_resume` | step 16, freeze 260 (`-DVICE_HOOKS`), own D64 | pause → SETTINGS → toggle TABLE → BACK → RESUME returns to the game (hook checks `SCR_GAME`) with the blue felt; `ZOLIKY.CFG` exists and its first 7 bytes are `5a 36 01 01 01 01 01` (magic, version, NORMAL, SFX on, music on, table blue) |
 | `16_pause_resume_direct` | step 17, freeze 160 (`-DVICE_HOOKS`) | direct pause → RESUME returns to the game screen (not the title); hook checks `SCR_GAME` |
 | `17_sound_irq_io` | step 18, freeze 60 (`-DVICE_HOOKS`), own D64 | `storage_save_settings()` writes `ZOLIKY.CFG` through the interrupt-friendly IEC layer while the raster sound IRQ increments a tick counter; the check requires at least 64 ticks during the ~137-frame disk write and fails (blank screen) if music stalls during I/O |
-| `06_settings` | step 3, freeze 140, own D64 | settings toggled in the UI; `ZOLIKY.CFG` exists on the D64 and its first 7 bytes are `5a 36 01 01 01 00 01` (magic, version, NORMAL, SFX on, music off, table blue, no HOF yet) |
-| `07_round_over` | step 11, freeze 140 (`-DVICE_HOOKS`), own D64 | round-over win screen drawn, high score inserted, `ZOLIKY.CFG` written to the D64 |
+| `06_settings` | step 3, freeze 170, own D64 | settings toggled in the UI; the dirty flag coalesces five toggles into one idle flush; `ZOLIKY.CFG` exists on the D64 and its first 7 bytes are `5a 36 01 01 01 00 01` (magic, version, NORMAL, SFX on, music off, table blue, no HOF yet) |
+| `07_round_over` | step 11, freeze 180 (`-DVICE_HOOKS`), own D64 | round-over win screen drawn, high score inserted and dirty-flagged after drawing; the idle flush writes `ZOLIKY.CFG` to the D64 |
 | `08_saved_game` | step 4, freeze 600, own D64 | play, SAVE GAME, quit to title, CONTINUE: `ZOLIKY.SAV` exists on the D64 and the reloaded game screen is shown |
 | `18_music_toggle` | step 19, freeze 270, own D64 | Settings MUSIC OFF → wait → ON (two `ZOLIKY.CFG` disk writes), then BACK to the title; `ZOLIKY.CFG` exists with first 7 bytes `5a 36 01 01 01 01 00` (music back on) |
 | `19_cpu_ai_hard` | step 20, freeze 620 (`-DVICE_HOOKS`) | round-3 hard CPU turn with a 13-card hand: the real AI loop must find the 9-10-J-Q-K♣ pure run, meld it, discard and return to the human at round 4 with 7 CPU cards (`hasOpenedCpu`, `meldCount == 1`); failure blanks the screen. Regression for the recursive `dp_solve` overflowing the soft stack into `bss`/game state (the `JAM at $8CC0` freeze) |
 | `20_joystick_port2` | step 21, 25 M cycles, VICE joyport I/O simulation (`-controlport2device 37`) | actual port-2 lines are stepped through `$1E/$1D/$1B/$17/$0F/$00/$1F` (up, down, left, right, fire, all, release); the test program requires exact raw PRA values, correct held/edge actions, no hotkey ghosts and all 8 masked keyboard columns `$FF`; the monitor log must contain 7 conditional `@io:$dc02 == $e0` `$DC00` reads |
+| `21_no_drive` | production PRG, `-drive8type 0`, 6.5 M cycles | absent drive fails the boot config/save probes quickly; the full title screenshot must be present |
+| `22_read_wedge` | step 99, freeze 20, `-DVICE_IEC_HOOK`, own D64, reset monitor command | a marker write inside `iec_read()`'s bit loop triggers monitor `reset 8`, wedging the drive mid-byte; the bounded per-bit timeout must reset the bus and recover to the title (monitor log records the reset) |
+| `23_disk_fail` | step 23, freeze 140, `-drive8type 0` | settings toggle with no drive must end in `STOR_FAILED` (the test blanks the screen otherwise) and show `SAVE FAILED - CHECK DRIVE 8!` |
+| `24_disk_full` | step 23, freeze 140, own full D64 (0 blocks free) | full-disk write must be rejected (non-00 DOS status/error path) and no `ZOLIKY.CFG` appears on disk |
+| `25_dos_status` | step 24, freeze 60, own D64 with CFG/SAV | missing-file OPEN leaves DOS status `62`; `iec_disk_status_ok()` must reject it (failure blanks the screen) |
+| `26_cfg_coalesce` | step 3, freeze 170, own D64, monitor `trace exec iec_disk_write` | five quick settings toggles produce exactly one `ZOLIKY.CFG` write with the final bytes `5a360101010001` |
 
-Latest full run: **29 checks, 0 failures** (0.1.24; the dump/screenshot
+Latest full run: **35 checks, 0 failures** (0.1.25; the dump/screenshot
 outputs are in `build/vice/` and `make shots` copies the curated screenshots
-to `build/shots/`). 0.1.24 fixed `raw_scan()` to read joystick port 2 from
+to `build/shots/`). 0.1.25 bounded every IEC wait with short ATN-acknowledge
+and per-bit timeouts plus `iec_init()` bus resets, added music IRQ windows on
+the read path and DOS error-channel verification (`iec_disk_status_ok()`),
+coalesced settings writes behind a dirty flag flushed on idle/screen exit
+with visible saving/failure status, compacted the AI memo/candidate memory to
+move the `main`/`bss_ai` boundary to `$A50C`, and added the no-drive,
+read-wedge, disk-fail/full, DOS-status and write-coalescing VICE scenarios
+(35 checks). The same run executed 46 engine tests + 4 UI text
+tests + the 1,500-case rules and 401-case AI differentials. 0.1.24 fixed
+`raw_scan()` to read joystick port 2 from
 CIA1 PRA (`$DC00`) with PA0–PA4 in input mode (`DDRA=$E0`), masked active
 `$DC01` row lines out of the keyboard columns to prevent ghost hotkeys, added
 the `20_joystick_port2` real-line-level VICE scenario (29/29 checks) and

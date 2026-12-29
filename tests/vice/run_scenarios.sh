@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -214,7 +214,7 @@ shot 17_sound_irq_io 18 60 "$VICE/tick.d64" "-DVICE_HOOKS"
 # 3. settings are written to ZOLIKY.CFG on the disk image (step 3 toggles:
 #    SFX off/on, MUSIC off, TABLE blue)
 if should_run 06_settings; then mkd64 "$VICE/set.d64"; fi
-if shot 06_settings 3 140 "$VICE/set.d64" "" 40000000; then
+if shot 06_settings 3 170 "$VICE/set.d64" "" 40000000; then
     if d64_has "$VICE/set.d64" "zoliky.cfg"; then pass "settings: ZOLIKY.CFG on disk"; else fail "settings: ZOLIKY.CFG missing"; fi
     "$C1541" "$VICE/set.d64" -read zoliky.cfg "$VICE/set.cfg" >/dev/null 2>&1
     hex=$(od -An -tx1 -N7 "$VICE/set.cfg" 2>/dev/null | tr -d ' \n')
@@ -223,7 +223,7 @@ fi
 
 # 4. round-over screen inserts a high score and saves ZOLIKY.CFG (VICE hook)
 if should_run 07_round_over; then mkd64 "$VICE/over.d64"; fi
-if shot 07_round_over 11 140 "$VICE/over.d64" "-DVICE_HOOKS" 60000000; then
+if shot 07_round_over 11 180 "$VICE/over.d64" "-DVICE_HOOKS" 60000000; then
     if d64_has "$VICE/over.d64" "zoliky.cfg"; then pass "high score: ZOLIKY.CFG on disk"; else fail "high score: ZOLIKY.CFG missing"; fi
 fi
 
@@ -282,6 +282,125 @@ if scenario_selected 20_joystick_port2 25000000; then
             pass "$name joystick port-2 lines ($size bytes, $hits reads)"
         else
             fail "$name joystick port-2 lines ($size bytes, ${hits:-0} DDRA-input reads)"
+        fi
+    fi
+fi
+
+# 9. absent drive (-drive8type 0) must fail the boot config/save probes quickly
+if scenario_selected 21_no_drive 6500000; then
+    raw="$VICE/21_no_drive.png" out="$VICE/21_no_drive_2x.png"
+    run_shot "$raw" "$out" 6500000 -sounddev dummy -drive8type 0 \
+        -autostartprgmode 1 -autostart "$ROOT/build/zoliky64.prg"
+    size=$(wc -c < "$out" | tr -d ' ')
+    if [ "$size" -ge 20000 ]; then pass "21_no_drive absent-drive boot ($size bytes)"; else fail "21_no_drive absent-drive boot ($size bytes)"; fi
+fi
+
+# 10. mid-read wedge: a marker written inside iec_read's bit loop resets the
+#     emulated 1541; the bounded per-bit timeout must recover, reset the bus
+#     and still boot to the title screen
+if scenario_selected 22_read_wedge 20000000; then
+    name=22_read_wedge
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    img="$VICE/wedge.d64" mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    mkd64 "$img"
+    dd if=/dev/zero of="$VICE/wedge.cfg" bs=1 count=33 >/dev/null 2>&1
+    "$C1541" "$img" -write "$VICE/wedge.cfg" zoliky.cfg >/dev/null 2>&1
+    SCRIPT_DEFS="-DVICE_IEC_HOOK" tests/vice/build_script.sh "$prg" 99 20 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        {
+            printf 'trace store cff0\n'
+            printf 'command 1 "reset 8"\n'
+        } > "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 20000000 -sounddev dummy \
+            -autostartprgmode 1 -autostart "$prg" -8 "$img" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        size=$(wc -c < "$out" | tr -d ' ')
+        hits=$(grep -c 'Executing: reset 8' "$monlog" 2>/dev/null || true)
+        if [ "$size" -ge 20000 ] && [ "${hits:-0}" -ge 1 ]; then
+            pass "$name read-wedge recovery ($size bytes, $hits reset)"
+        else
+            fail "$name read-wedge recovery ($size bytes, ${hits:-0} resets)"
+        fi
+    fi
+fi
+
+# 11. failed settings write (no drive) shows SAVE FAILED on the settings screen
+if scenario_selected 23_disk_fail 10000000; then
+    name=23_disk_fail
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 23 140 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        run_shot "$raw" "$out" 10000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg"
+        size=$(wc -c < "$out" | tr -d ' ')
+        if [ "$size" -ge 10000 ]; then pass "$name settings write error shown ($size bytes)"; else fail "$name settings write error ($size bytes)"; fi
+    fi
+fi
+
+# 12. DOS error-channel check: a completely full D64 must report SAVE FAILED
+#     rather than accepting the write
+if scenario_selected 24_disk_full 40000000; then
+    name=24_disk_full
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    img="$VICE/full.d64"
+    mkd64 "$img"
+    dd if=/dev/zero of="$VICE/fill.bin" bs=500 count=337 >/dev/null 2>&1
+    "$C1541" "$img" -write "$VICE/fill.bin" fill.bin >/dev/null 2>&1 || true
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 23 140 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        run_shot "$raw" "$out" 40000000 -sounddev dummy \
+            -autostartprgmode 1 -autostart "$prg" -8 "$img"
+        size=$(wc -c < "$out" | tr -d ' ')
+        if [ "$size" -ge 10000 ] && ! d64_has "$img" "zoliky.cfg"; then
+            pass "$name full-disk status rejected ($size bytes)"
+        else
+            fail "$name full-disk status rejected ($size bytes, cfg=$(d64_has "$img" zoliky.cfg && echo yes || echo no))"
+        fi
+    fi
+fi
+
+# 13. DOS error-channel status: a missing-file OPEN leaves status 62 and
+#     iec_disk_status_ok() must reject it (nonblank title only if rejected)
+if scenario_selected 25_dos_status 30000000; then
+    name=25_dos_status
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    img="$VICE/io.d64"
+    mkd64 "$img"
+    dd if=/dev/zero of="$VICE/io.cfg" bs=1 count=33 >/dev/null 2>&1
+    dd if=/dev/zero of="$VICE/io.sav" bs=1 count=33 >/dev/null 2>&1
+    "$C1541" "$img" -write "$VICE/io.cfg" zoliky.cfg >/dev/null 2>&1
+    "$C1541" "$img" -write "$VICE/io.sav" zoliky.sav >/dev/null 2>&1
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 24 60 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        run_shot "$raw" "$out" 30000000 -sounddev dummy \
+            -autostartprgmode 1 -autostart "$prg" -8 "$img"
+        size=$(wc -c < "$out" | tr -d ' ')
+        if [ "$size" -ge 20000 ]; then pass "$name non-00 DOS status rejected ($size bytes)"; else fail "$name non-00 DOS status rejected ($size bytes)"; fi
+    fi
+fi
+
+# 14. multiple quick settings toggles coalesce into one ZOLIKY.CFG write
+if scenario_selected 26_cfg_coalesce 40000000; then
+    name=26_cfg_coalesce
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    img="$VICE/coalesce.d64" mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    mkd64 "$img"
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 3 170 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        waddr=$(awk '$0 ~ /: iec_disk_write, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        printf 'trace exec %s\n' "$waddr" > "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 40000000 -sounddev dummy \
+            -autostartprgmode 1 -autostart "$prg" -8 "$img" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        writes=$(grep -c 'Trace  exec' "$monlog" 2>/dev/null || true)
+        "$C1541" "$img" -read zoliky.cfg "$VICE/coalesce.cfg" >/dev/null 2>&1
+        hex=$(od -An -tx1 -N7 "$VICE/coalesce.cfg" 2>/dev/null | tr -d ' \n')
+        if [ "${writes:-0}" -eq 1 ] && [ "$hex" = "5a360101010001" ]; then
+            pass "$name $writes write for 5 toggles ($hex)"
+        else
+            fail "$name writes=${writes:-0} cfg=$hex"
         fi
     fi
 fi

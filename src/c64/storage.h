@@ -10,6 +10,14 @@
 
 #define HOF_MAX 5
 
+/* background settings-file job state (visible to the UI) */
+enum {
+    STOR_IDLE = 0,
+    STOR_SAVING,
+    STOR_SAVED,
+    STOR_FAILED
+};
+
 typedef struct {
     int8_t score;           /* + cards left in opponent hand on win, - own cards on loss */
     uint16_t rounds;
@@ -32,6 +40,10 @@ extern bool save_exists;
 
 void storage_defaults(void);
 bool storage_load_settings(void);
+void storage_settings_touch(void);
+void storage_tick(void);
+uint8_t storage_status(void);
+bool storage_flush_settings(void);
 bool storage_save_settings(void);
 bool storage_save_game(const void *state, uint16_t len);
 bool storage_load_game(GameState *state);

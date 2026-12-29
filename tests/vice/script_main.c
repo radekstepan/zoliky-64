@@ -13,17 +13,18 @@
 #include "../../src/c64/input.h"
 #include "../../src/c64/sound.h"
 #include "../../src/c64/storage.h"
+#include "../../src/c64/iec.h"
 #include "../../src/c64/ui.h"
 
 #pragma heapsize(0)
 #pragma stacksize(704)
 /* scripted builds carry test-only code in main; bss_ai ends at $B9EC,
  * followed by the 15 B ro_gap_low table and 5 B free before mus_r1 at $BA00 */
-#pragma region( main, 0x0880, 0xA250, , , {code, data, bss, stack} )
+#pragma region( main, 0x0880, 0xA50C, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
 #pragma region( bss_high, 0xC000, 0xCC00, , , {bss_high} )
 #pragma section( bss_ai, 0, , , bss )
-#pragma region( bss_ai, 0xA250, 0xC000, , , {bss_ai} )
+#pragma region( bss_ai, 0xA50C, 0xC000, , , {bss_ai} )
 /* relocated BAL8TRO music blob (see tools/music/gen_music.py) */
 #pragma section( mus_boot, 0 )
 #pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )
@@ -246,6 +247,35 @@ static void script(uint16_t f)
         for (;;) gfx_wait_frame();
     }
     return;
+#elif SCRIPT_STEP == 23
+    /* failed settings write: title -> SETTINGS -> toggle SFX; the idle flush
+     * must fail and surface SAVE FAILED on the settings screen */
+    switch (f) {
+    case 40: input_inject(EV(IN_DOWN)); break;
+    case 46: input_inject(EV(IN_DOWN)); break;
+    case 52: input_inject(EV(IN_RIGHT)); break;
+    case 58: input_inject(EV(IN_FIRE)); break;
+    case 80: input_inject(EV(IN_FIRE)); break;
+    case 120:
+        if (storage_status() != STOR_FAILED) {
+            gfx_clear(COL_BLACK);
+            for (;;) gfx_wait_frame();
+        }
+        break;
+    default: break;
+    }
+    return;
+#elif SCRIPT_STEP == 24
+    /* verify the DOS error channel check rejects a non-00 status: OPEN a
+     * missing file leaves status 62, which iec_disk_status_ok() must reject */
+    if (f == 40) {
+        if (!iec_disk_open("@0:NOFILE,P,R") || iec_disk_status_ok()) {
+            gfx_clear(COL_BLACK);
+            for (;;) gfx_wait_frame();
+        }
+        iec_disk_close();
+    }
+    return;
 #endif
     switch (f) {
 #if SCRIPT_STEP == 0
@@ -381,6 +411,7 @@ fail:
         input_poll();
         script(f++);
         ui_frame();
+        storage_tick();
 #if SCRIPT_FREEZE > 0
         /* stop the world right after the target frame has been fully drawn, so a
          * late screenshot shows exactly that frame no matter how slow the host is */

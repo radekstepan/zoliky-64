@@ -9,16 +9,14 @@
  *
  * Music / disk-I/O balance:
  *  - irq_window() lets a pending 50 Hz raster IRQ run at the static byte-ready
- *    boundary of a sent byte (after the drive has released the handshake and
- *    before the 8 data bits are clocked out). The drive tolerates pauses there.
- *  - Settings/high-score writes (storage_save_settings) set iec_fast_enabled:
- *    wait_line() polls with interrupts enabled between reads (as the original
- *    Oscar64 driver did), which keeps music ticking at 50 Hz with no missed
- *    frames while the drive is busy opening/closing the small ZOLIKY.CFG file.
- *  - Game save/load transfers keep iec_fast_enabled false: line polling and
- *    bit timing stay interrupt-masked for byte-exact reliability, with music
- *    ticks still let in by irq_window() at write byte boundaries.
- *  - All bus waits are bounded so a missing drive 8 times out instead of hanging.
+ *    boundary of a sent byte, and at the end of every received byte on the
+ *    read path.
+ *  - wait_line() polls with interrupts enabled after the first 256 polls while
+ *    the bus is static; short handshakes stay masked, long drive-busy waits
+ *    keep the raster music tick continuous.
+ *  - Every bus wait is bounded. ATN acknowledge uses a short timeout so an
+ *    absent drive fails quickly; bit clocks in iec_read() are bounded too.
+ *    Any error path calls iec_init() to reset the bus lines to idle.
  */
 #include "iec.h"
 #include <c64/cia.h>
@@ -28,6 +26,11 @@
 #define DATAOUT  0x20
 #define CLKIN    0x40
 #define DATAIN   0x80
+
+/* short timeout for the ATN acknowledge (~25 ms): an absent drive fails fast */
+#define ATN_ACK_TRIES 0x0200u
+#define IEC_LINE_TRIES 0xFFFFu
+#define IEC_BIT_TRIES  250u
 
 enum {
     IEC_OK = 0x00,
@@ -40,7 +43,6 @@ enum {
 
 static uint8_t iec_status;
 static uint8_t iec_queue;
-bool iec_fast_enabled;
 
 #pragma optimize(push)
 #pragma optimize(1)
@@ -86,27 +88,33 @@ static void irq_window(void)
     }
 }
 
-/* Wait for a CIA2 input line state. In fast (settings write) mode interrupts
- * are enabled during the poll delay after the first 255 polls (tight handshake
- * waits resolve well before that), so the 50 Hz music IRQ keeps running while
- * the drive is busy without stretching a short line transition. Success always
- * returns with interrupts masked so the next line change or bit stays atomic.
- * In normal mode polling stays tight and masked. */
-static bool wait_line(uint8_t mask, uint8_t want)
+/* Wait for a CIA2 input line state. Short timeouts stay fully masked; long
+ * waits enable the raster IRQ during the poll delay after the first 256 polls
+ * (tight handshake waits resolve well before that) so music keeps ticking
+ * while the drive is busy. Success always returns with interrupts masked.
+ * All waits are bounded. */
+static bool wait_line_t(uint8_t mask, uint8_t want, uint16_t limit)
 {
-    uint16_t n = 0xFFFF;
+    uint16_t n = limit;
     do {
-        bool fast;
         __asm { sei }
         if (((cia2.pra & mask) != 0) == want) return true;
-        fast = iec_fast_enabled && n < 0xFF00;
-        if (fast) __asm { cli }
-        delay(5);
-        if (fast) __asm { sei }
+        if (n < 0xFF00u) {
+            __asm { cli }
+            delay(5);
+            __asm { sei }
+        } else {
+            delay(5);
+        }
     } while (--n);
     __asm { sei }
     iec_status = IEC_TIMEOUT;
     return false;
+}
+
+static bool wait_line(uint8_t mask, uint8_t want)
+{
+    return wait_line_t(mask, want, IEC_LINE_TRIES);
 }
 
 /* Wait for the listener ACK; caller holds interrupts masked because the drive
@@ -131,8 +139,7 @@ static bool iec_eoib(void)
 }
 
 /* Sender byte transfer. The caller holds interrupts masked through the bit
- * timing and ACK check; only the initial wait_line() poll is interruptible in
- * fast (settings write) mode. */
+ * timing and ACK check; only the initial wait_line() poll is interruptible. */
 static bool iec_writeb(uint8_t b)
 {
     uint8_t i;
@@ -169,8 +176,7 @@ static bool iec_write(uint8_t b)
 static uint8_t iec_read(void)
 {
     uint8_t b = 0;
-    uint8_t i, c;
-    uint8_t cnt;
+    uint8_t i, cnt, c;
 
     if (!wait_line(CLKIN, 1)) return 0;
     data_true();
@@ -189,31 +195,55 @@ static uint8_t iec_read(void)
 
         if (cnt == 0) {
             iec_status = IEC_TIMEOUT;
+            data_false();
             return 0;
         }
     }
 
     for (i = 0; i < 8; i++) {
-        while (!((c = cia2.pra) & CLKIN)) ;
+#ifdef VICE_IEC_HOOK
+        {
+            static bool wedge_marked;
+            if (!wedge_marked) {
+                wedge_marked = true;
+                *((volatile uint8_t *)0xCFF0) = 0x57;
+            }
+        }
+#endif
+        cnt = (uint8_t)IEC_BIT_TRIES;
+        while (!((c = cia2.pra) & CLKIN)) {
+            if (--cnt == 0) goto fail;
+        }
         b >>= 1;
         b |= (uint8_t)(c & 0x80);
-        while (cia2.pra & CLKIN) ;
+        cnt = (uint8_t)IEC_BIT_TRIES;
+        while (cia2.pra & CLKIN) {
+            if (--cnt == 0) goto fail;
+        }
     }
 
     data_false();
+    irq_window();
     return b;
+fail:
+    iec_status = IEC_TIMEOUT;
+    data_false();
+    return 0;
 }
 
-/* send an ATN command byte and optional secondary address */
+/* send an ATN command byte and optional secondary address; the initial OPEN
+ * command uses the short acknowledge timeout so an absent drive fails fast,
+ * while other command/unlisten frames tolerate a busy drive */
 static bool iec_atn(uint8_t cmd, uint8_t sec)
 {
     bool ok;
+    uint16_t tries = (sec == 0xF2) ? ATN_ACK_TRIES : IEC_LINE_TRIES;
     clock_true();
     data_true();
     atn_false();
     clock_false();
     delay(200);
-    if (!wait_line(DATAIN, 0)) return false;
+    if (!wait_line_t(DATAIN, 0, tries)) return false;
     ok = iec_writeb(cmd);
     if (ok && sec != 0xFF) ok = iec_writeb(sec);
     if (ok) atn_true();
@@ -265,16 +295,17 @@ bool iec_disk_open(const char *name)
     return false;
 }
 
-void iec_disk_close(void)
+bool iec_disk_close(void)
 {
     iec_status = IEC_OK;
     __asm { sei }
     if (!iec_atn(0x28, 0xE2) || !iec_unlisten()) {
         __asm { cli }
         iec_init();
-        return;
+        return false;
     }
     __asm { cli }
+    return true;
 }
 
 int iec_disk_write(const void *data, uint16_t len)
@@ -316,6 +347,30 @@ int iec_disk_read(void *data, uint16_t max)
     __asm { cli }
     iec_init();
     return -1;
+}
+
+/* Read the first two bytes of the DOS error/status channel (15) and require
+ * "00", then UNTALK. Any bus/read error resets the bus and returns false. */
+bool iec_disk_status_ok(void)
+{
+    uint8_t a = 0, b = 0;
+    iec_status = IEC_OK;
+    __asm { sei }
+    iec_talk(15);
+    if (iec_status < IEC_ERROR) {
+        a = iec_read();
+        if (iec_status < IEC_ERROR) b = iec_read();
+        if (iec_status < IEC_ERROR) {
+            iec_status = IEC_OK;
+            iec_atn(0x5F, 0xFF);
+        }
+        __asm { cli }
+        if (iec_status < IEC_ERROR && a == '0' && b == '0') return true;
+    } else {
+        __asm { cli };
+    }
+    iec_init();
+    return false;
 }
 
 #pragma optimize(pop)
