@@ -4,6 +4,39 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.30 — 2026-12-29
+
+### Patch changes
+
+- Clamp wide-meld rendering for the legal 14-card run. A 13-card natural run
+  plus a joker is accepted by `rules_validate()` / `rules_organize()` (86
+  points, joker ordered at the end as a duplicate ace) and 15 cards are
+  rejected; the longest meld is 14 cards, whose 2 × 13 + 4 = 30-cell width
+  previously exceeded `MELD_AREA_W` (29). `layout_melds()` in
+  `src/c64/ui.c` now clamps each meld's packed width to 29 cells while
+  keeping compact uint8 remainder comparisons, `card_draw_front()` rejects
+  columns beyond `clipR` (preventing out-of-range clip underflow), and
+  `draw_meld_hdr()` appends `+` for a clipped meld. A 14-card meld clips its
+  last card's right border inside columns 37–39 instead of wrapping column 40
+  into column 0 of the next row. Host test 49 `rules_fourteen_card_run` pins
+  legality, the duplicate-Ace joker representation, 15-card rejection and
+  extension through `game_add_to_meld()`; VICE scenario `30_wide_meld` (step
+  27, `-DVICE_HOOKS`) sets up the 14-card run, sentinels the stock-column
+  screen/bitmap cells a wrap would hit during an isolated meld repaint,
+  blanks the screen on spillover and repaints the full game screen for the
+  non-blank screenshot. The layout rewrite also saves code overall: production
+  map code 37,164 B (+14), data 1,988 B, BSS 0 B, 683 B stack (318 B STACK
+  `$A261–$A39F` / 316 B usable, 365 B static frames, empty `sstack`), 241 B
+  free before the stack at `$A261`; PRG 51,201 B. Tightest scripted build
+  (`27_cpu_ai_budget`, step 22): 37,382 B code + 2,001 B data ending `$A257`,
+  10 B free (STACK 216 B / 214 B usable); frame-budget/key-edge hooks end at
+  `$A1E3`/`$A1B8` (126/169 B free) and the wide-meld step-27 hook at `$A230`
+  (49 B free). Verified `make`, `make test` (49 engine + 4 UI text, rules
+  1,500/0, AI 401/0), `make d64` and full `make vice-test` (39 checks,
+  0 failures; `28_frame_budget` worst 17,947 cycles <= 19,656, min 492;
+  `27_cpu_ai_budget` 960,234 cycles). Changeset:
+  [`0031-clamp-wide-meld.md`](.changeset/0031-clamp-wide-meld.md)
+
 ## 0.1.29 — 2026-12-29
 
 ### Patch changes
@@ -578,7 +611,7 @@ file.
   (was 8x8 squares) with rounded 1px frames and the same pixel-doubled face;
   the fan sits on rows 7–16 with outer cards lowered one row to rows 8–17.
   Memory map updated: PRG 37,525 B, code 35,712 B, data 1,684 B, BSS 490 B,
-  768 B stack, 130 B free in `main`. Scripted VICE test builds now borrow
+  768 B stack, 126 B free in `main`. Scripted VICE test builds now borrow
   0x200 bytes (plain, was 0x100) and 0x380 bytes (hooks, was 0x300) of
   test-only headroom from the AI region.
   Changeset: [`0012-card-frames-cpu-title-cards.md`](.changeset/0012-card-frames-cpu-title-cards.md)

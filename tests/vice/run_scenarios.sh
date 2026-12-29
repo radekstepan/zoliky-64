@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -492,6 +492,26 @@ if scenario_selected 29_key_edge_redraw 12000000; then
             pass "$name key edge survived heavy redraw ($size bytes, $fired injection)"
         else
             fail "$name key edge lost or redraw failed (size $size, injections=${fired:-0})"
+        fi
+    fi
+fi
+
+# 18. a 14-card run (13 natural hearts + joker) must stay inside the 29-column
+#     meld area with no column-40 wrap into the stock column; the hook
+#     sentinels the wrap targets around an isolated meld repaint, then
+#     repaints the full game screen for the non-blank screenshot check.
+if scenario_selected 30_wide_meld 12000000; then
+    name=30_wide_meld
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 27 120 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg"
+        size=$(wc -c < "$out" | tr -d ' ')
+        if [ "$size" -ge 10000 ]; then
+            pass "$name 14-card meld clipped without spillover ($size bytes)"
+        else
+            fail "$name 14-card meld spillover or blank ($size bytes)"
         fi
     fi
 fi

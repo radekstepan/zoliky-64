@@ -127,8 +127,8 @@ AI/UI/sound/input working region (`bss_ai` 5 189 B including the 5 016 B
 `ai_ram`) plus 152 B `ro_gap_ai` occupy `$A51B–$B9F8` (8 B free before
 `mus_r1` at `$BA00`); the 15 B `ro_gap_low` table sits at `$A50C–$A51B`.
 The relocated BAL8TRO music runtime is at `$0400–$07FF`, `$BA00–$BFFF` and
-`$C622–$CBFF`. The program itself is in `$0880–$A162` (code 37 150 B, data
-1 988 B, empty `bss`, 683 B soft stack, 255 B free before the stack at
+`$C622–$CBFF`. The program itself is in `$0880–$A170` (code 37 164 B, data
+1 988 B, empty `bss`, 683 B soft stack, 241 B free before the stack at
 `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
@@ -212,12 +212,16 @@ masks) cheap on a 1 MHz 6502.
 * Drawing is byte-per-cell and only dirty regions are repainted one bounded
   component per frame. VICE scenario `28_frame_budget` runs all 75 scheduler
   jobs for a worst-case state (13 overlapping hand cards plus a 13-card
-  table run) between monitor markers: the worst single job measured 17,869
+  table run) between monitor markers: the worst single job measured 17,947
   cycles including a raster-IRQ window, under the 19,656-cycle PAL frame
   budget. `29_key_edge_redraw` injects a hardware joystick fire edge with
   VICE `jpdb` during that same multi-frame redraw and verifies the latched
-  edge selects the focused card afterwards. There is no measurable flicker
-  in captured VICE frames.
+  edge selects the focused card afterwards. `30_wide_meld` draws the legal
+  14-card run (13 natural hearts + joker) with its last card clipped inside
+  the 29-column meld area and a `+` overflow marker in the header; the hook
+  sentinels the stock-column cells a column-40 wrap would hit around an
+  isolated meld repaint, then repaints the full game screen for the
+  screenshot. There is no measurable flicker in captured VICE frames.
 * The expensive step is the CPU AI (`ai_cpu_move`). The port uses the same
   exact DP as zoliky-95 with a 512-entry memo table; typical turns complete in
   a fraction of a second on a 1 MHz 6502, and the UI deliberately paces the
@@ -276,7 +280,7 @@ src/
     storage.h/.c         ZOLIKY.CFG / ZOLIKY.SAV sequential files via IEC
     ui.h/.c              screen state machine, game HUD, overlays, CPU pacing
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests (48)
+  host/test_engine.c     unit + integration + random-simulation tests (49)
   host/test_ui_text.c    ASan/UBSan bounded UI string + card name tests (4)
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         differential AI test vs exported zoliky-95 results
@@ -400,7 +404,12 @@ top row, CPU info, banner, stock, discard, Jolly, the meld region (two-half
 clear plus per-card incremental draws), table focus, split action bar,
 2-column hand bands, split status line, incremental meld flash, meld header
 and empty-table message. Hand/meld layout (`meld_posX`, `meld_bandOf`) is
-precomputed for hit/selection/band display.
+precomputed for hit/selection/band display; `layout_melds()` clamps every
+meld's packed width to `MELD_AREA_W` (29 cells), `card_draw_front()` rejects
+columns past `clipR`, and `draw_meld_hdr()` appends `+` when any meld is
+clipped, so a 14-card run (13 natural + joker, the longest valid run) keeps
+its last card inside columns 37–39 instead of wrapping column 40 into the
+stock column of the next row.
 
 The human turn is driven by `game_handle_input()` using logical actions:
 hotkeys (`D`, `P`, `M`, `X`, `J`, `U`, `S`, `H`, `Q`, `DEL`, fire) or zones
@@ -593,7 +602,7 @@ rebuilding it), so high scores and settings survive emulator restarts.
   2,822-case development fixture also stays exact with 0 mismatches and 0
   budget hits (max 2,890 units on case 2698). VICE scenario
   `27_cpu_ai_budget` times a worst-case Hard four-joker hand across the hook
-  markers: 959,914 cycles (~48.8 PAL frames), under the enforced 50-frame
+  markers: 960,234 cycles (~48.9 PAL frames), under the enforced 50-frame
   ceiling of 982,800 cycles (50 × 19,656).
 * Difficulty-aware candidate caps (`AI_CAND_EASY=64`, `AI_CAND_MEDIUM=160`,
   `AI_CAND_HARD=392`, with `MAX_CAND == AI_CAND_HARD`) prune candidate

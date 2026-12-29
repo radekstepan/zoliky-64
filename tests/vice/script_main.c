@@ -68,6 +68,7 @@ extern void ui_hook_cpu_budget_test(void);
 extern void ui_hook_frame_budget(void);
 extern void ui_hook_keyedge_setup(void);
 extern uint8_t ui_hook_keyedge_ok(void);
+extern void ui_hook_wide_meld(void);
 #endif
 
 static uint8_t rti_opcode = 0x40;
@@ -288,6 +289,12 @@ static void script(uint16_t f)
         gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
         for (;;) gfx_wait_frame();
     }
+    return;
+#elif SCRIPT_STEP == 27
+    /* 14-card run rendering clamp (requires -DVICE_HOOKS): validates that the
+     * clipped meld writes nothing past the meld area, then repaints the game
+     * screen for the screenshot */
+    if (f == 40) ui_hook_wide_meld();
     return;
 #elif SCRIPT_STEP == 24
     /* verify the DOS error channel check rejects a non-00 status: OPEN a

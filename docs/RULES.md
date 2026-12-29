@@ -44,7 +44,11 @@ Validated by `rules_validate()` in `src/game/rules.c`, arranged by
   extended up to 4 cards. A joker may stand in for a missing card.
 * **Run** (sequence) – 3 or more consecutive ranks of the same suit. The ace
   may be low (A-2-3) or high (Q-K-A); wrapping is not allowed. Jokers fill
-  gaps (never two jokers adjacent).
+  gaps (never two jokers adjacent). The longest accepted run is **14 cards**:
+  all 13 natural ranks plus a joker (zoliky-95 parity organizes the joker as a
+  duplicate ace at the high end when the natural ace is low) or 12 natural
+  cards plus two jokers; 15+ cards fail validation. The UI clips a 14-card
+  meld inside the 29-column meld area and marks the meld header with `+`.
 * **Jokers** take the value of the card they represent. `rep` stores the
   represented card code (0..51) or `NO_REP` (0xFF).
 * **Card points** (`rank_value`, `card_value`): 2–10 = face value, J/Q/K = 10,
@@ -220,7 +224,7 @@ The table below lists every parameter that a different variant would touch.
 | Opening points | 36 | `game_is_opening_met`, `game_add_to_meld`, `game_attempt_discard`, `ai_cpu_move` |
 | Opening pure-run requirement | required | `game_has_pure_run_this_turn`, `game_is_opening_met`, AI `play` condition |
 | Set size | 3–4, unique suits | `rules_validate()` in `rules.c` |
-| Run length | 3+, ace low or high | `rules_validate()` / `try_sequence()` |
+| Run length | 3–14, ace low or high (15+ rejected) | `rules_validate()` / `try_sequence()` |
 | Joker swap rules | opened player, 4-card sets only, matching natural card | `game_attempt_joker_swap()` in `engine.c` |
 | Jolly Hand | round ≥ 3, unopened, 12 cards | `game_can_take_jolly()`, `game_attempt_jolly()` in `engine.c` |
 | Card values | 2–10 face, J/Q/K 10, A 10 (1 low) | `rank_value()` / `card_value()` in `cards.c` |
@@ -240,9 +244,11 @@ compiles unchanged on a host with any C99 compiler.
 
 ## Fidelity verification
 
-* `tests/host/test_engine.c` – **48** unit/integration tests covering the card
+* `tests/host/test_engine.c` – **49** unit/integration tests covering the card
   model and hand sorting, deck creation, deterministic Joker hunt, set/run
-  validation and joker organisation, opening checks (including additions to
+  validation and joker organisation (including the 14-card run legality pin,
+  duplicate-Ace joker rep and 15-card rejection through `rules_validate()`,
+  `rules_organize()` and `game_add_to_meld()`), opening checks (including additions to
   old and newly created melds), drawing from stock/discard and undo, the card
   id 0 fix, joker swaps and their obligations, the discard-take + joker-swap
   regression, Jolly Hand errors and win, Jolly take → sort → undo by

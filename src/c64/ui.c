@@ -821,11 +821,13 @@ static uint8_t layout_melds(uint8_t *posX, uint8_t *bandOf)
 {
     uint8_t i, x = 0, band = 0;
     for (i = 0; i < game.meldCount; i++) {
-        uint8_t n = game.meldLen[i];
-        uint8_t w = (uint8_t)(2 * (n - 1) + CARD_MINI_W);
+        uint8_t w = (uint8_t)(2 * (game.meldLen[i] + 1));
+        uint8_t rem;
+        if (w > MELD_AREA_W) w = MELD_AREA_W;
+        rem = (uint8_t)(MELD_AREA_W - x);
         if (x > 0) {
-            if (x + 1 + w <= MELD_AREA_W) x++;
-            else if (x + w > MELD_AREA_W) { band++; x = 0; }
+            if (w < rem) x++;
+            else if (w > rem) { band++; x = 0; }
         }
         posX[i] = x;
         bandOf[i] = band;
@@ -912,7 +914,7 @@ static bool sync_table_highlight(void)
 
 static void draw_meld_hdr(void)
 {
-    uint8_t bands, topBand;
+    uint8_t bands, topBand, i;
     gfx_bar(26, 3, 14, 1, COL_YELLOW, COL_BLACK);
     if (game.meldCount == 0) return;
     bands = layout_melds(meld_posX, meld_bandOf);
@@ -920,6 +922,9 @@ static void draw_meld_hdr(void)
     s_reset();
     s_appu(game.meldCount);
     s_app((game.meldCount == 1) ? " MELD" : " MELDS");
+    for (i = 0; i < game.meldCount; i++) {
+        if (game.meldLen[i] > 13) { s_app("+"); break; }
+    }
     if (bands > MELD_BANDS) {
         s_app(txt_space);
         s_appu((uint8_t)(topBand + 1));
@@ -2779,7 +2784,7 @@ void ui_hook_cpu_budget_test(void)
 }
 #endif
 
-#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 25 || SCRIPT_STEP == 26)
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 25 || SCRIPT_STEP == 26 || SCRIPT_STEP == 27)
 /* worst-case render state for the frame-budget and key-edge scenarios:
  * 13 overlapping hand cards plus a 13-card table run */
 static void ui_hook_heavy_setup(void)
@@ -2829,6 +2834,37 @@ void ui_hook_keyedge_setup(void)
 uint8_t ui_hook_keyedge_ok(void)
 {
     return count_selected() != 0;
+}
+#endif
+#if SCRIPT_STEP == 27
+/* 14-card run (13 natural hearts + joker) must stay inside the 29-column
+ * meld area: sentinel the stock column cells a column-40 wrap would hit,
+ * isolate the meld redraw, then schedule the full screen for the scenario */
+void ui_hook_wide_meld(void)
+{
+    volatile uint8_t *s = (volatile uint8_t *)0xCC00u;
+    volatile uint8_t *b = (volatile uint8_t *)0xE000u;
+    uint8_t step = 0;
+
+    ui_hook_heavy_setup();
+    game.hasOpenedHuman = 1;
+    game.melds[0][13].id = 52;
+    game.melds[0][13].rep = NO_REP;
+    game.meldLen[0] = 14;
+    rules_organize(game.melds[0], 14);
+
+    s[200] = 0xA5; s[240] = 0xA5; s[280] = 0xA5; s[320] = 0xA5;
+    b[1600] = 0xA5; b[1920] = 0xA5; b[2240] = 0xA5; b[2560] = 0xA5;
+    g_dirty = DIRTY_MELDS;
+    g_dirty2 = 0;
+    g_meldTile = 0; g_meldMi = 0xFF; g_meldFresh = 0; g_meldCi = 0;
+    while ((g_dirty & DIRTY_MELDS) && step < 40) { draw_meld_tile(); step++; }
+    if (s[200] != 0xA5 || s[240] != 0xA5 || s[280] != 0xA5 || s[320] != 0xA5 ||
+        b[1600] != 0xA5 || b[1920] != 0xA5 || b[2240] != 0xA5 || b[2560] != 0xA5) {
+        gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+        for (;;) gfx_wait_frame();
+    }
+    game_schedule_full();
 }
 #endif
 #endif

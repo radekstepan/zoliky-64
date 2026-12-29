@@ -1422,6 +1422,46 @@ TEST(rules_edge_cases)
     }
 }
 
+TEST(rules_fourteen_card_run)
+{
+    Card run[15];
+    GameState g;
+    uint8_t ids[1];
+    uint8_t i;
+    MeldInfo v;
+
+    /* a 13-card natural run A..K plus one joker is legal (zoliky-95 parity);
+     * rules_organize appends the joker as a duplicate ace (rep = ace of hearts) */
+    for (i = 0; i < 13; i++) run[i] = C(SUIT_HEARTS, i, 0);       /* 2..A hearts */
+    run[13] = JKR(0, 0);
+    v = rules_validate(run, 14);
+    CHECK(v.valid && v.type == MELD_RUN && !v.pure && v.points == 86);
+    rules_organize(run, 14);
+    CHECK(!card_is_joker(&run[0]) && card_rank(&run[0]) == RANK_ACE);
+    for (i = 1; i < 13; i++) {
+        CHECK(!card_is_joker(&run[i]) && card_rank(&run[i]) == (uint8_t)(i - 1));
+    }
+    CHECK(card_is_joker(&run[13]) &&
+          run[13].rep == suit_rank_code(SUIT_HEARTS, RANK_ACE));
+    CHECK(rules_validate(run, 14).valid);
+
+    /* 15 cards (13 natural + 2 jokers) stay illegal, so 14 is the max run */
+    run[13] = JKR(0, 0);
+    run[14] = JKR(0, 1);
+    CHECK(!rules_validate(run, 15).valid);
+
+    /* reachable in play: adding the joker extends an existing 13-card run */
+    blank_state(&g);
+    g.hasOpenedHuman = true;
+    add_table_meld(&g, run, 13, true);
+    add_hand(&g, run[13]);
+    ids[0] = run[13].id;
+    CHECK(game_add_to_meld(&g, 0, ids, 1) == RES_OK);
+    CHECK(g.meldLen[0] == 14);
+    CHECK(card_is_joker(&g.melds[0][13]) &&
+          g.melds[0][13].rep == suit_rank_code(SUIT_HEARTS, RANK_ACE));
+}
+
 TEST(opening_add_gate)
 {
     GameState g;
@@ -2599,6 +2639,7 @@ int main(void)
     ok &= run_test(cards_model_and_sorting, "cards_model_and_sorting");
     ok &= run_test(init_defaults_and_joker_hunt, "init_defaults_and_joker_hunt");
     ok &= run_test(rules_edge_cases, "rules_edge_cases");
+    ok &= run_test(rules_fourteen_card_run, "rules_fourteen_card_run");
     ok &= run_test(opening_add_gate, "opening_add_gate");
     ok &= run_test(opening_add_to_created_meld_points, "opening_add_to_created_meld_points");
     ok &= run_test(turn_adds_points_and_cancel_mixed, "turn_adds_points_and_cancel_mixed");

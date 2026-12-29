@@ -85,6 +85,7 @@ static void card_draw_front(uint8_t col, uint8_t row, const Card *c, uint8_t out
         clipR = 39;
     }
     if (visibleCols > CARD_FULL_W) visibleCols = CARD_FULL_W;
+    if (col > clipR) return;
     x0 = 0;
     x1 = visibleCols;
     if (clipL > col) x0 = (uint8_t)(clipL - col);
