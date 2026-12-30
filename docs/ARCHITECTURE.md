@@ -46,9 +46,8 @@ optimisation + outliner + zero-page placement + extended zero page):
 * Oscar64 v1.32.273 miscompiles a chained bitwise OR of three or more
   `uint16_t` operands on the C64 target (dropping or duplicating bits while
   host builds stay correct). The AI builds disjoint card-bit masks with `+`
-  in `gen_set()`/`generate_melds()` and indexed 16-byte DP frames instead of
-  pointer-based frame access; C64 fixtures verify the generated masks and
-  solver results match the host.
+  in its candidate generators; C64 fixtures verify the generated masks and
+  plans match the host.
 
 ### 1.2 Graphics mode and card rendering
 
@@ -136,16 +135,16 @@ cell.** Reasons:
 
 Detailed in [MEMORY.md](MEMORY.md). Summary: the 8 KB hires bitmap sits in
 the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
-at `$CC00`, game state and engine/rules scratch in `bss_high` (`$C084–$C617`,
-1 427 B) with 29 B `ro_gap_mid` at `$C000–$C01D` and 103 B `ro_gap_hi` at
-`$C01D–$C084` before it and 11 B free before `mus_r2` at `$C622`; the
-AI/UI/sound/input working region (`bss_ai` 5 189 B including the 5 016 B
-`ai_ram`) plus 152 B `ro_gap_ai` occupy `$A51B–$B9F8` (8 B free before
-`mus_r1` at `$BA00`); the 15 B `ro_gap_low` table sits at `$A50C–$A51B`.
-The relocated BAL8TRO music runtime is at `$0400–$07FF`, `$BA00–$BFFF` and
-`$C622–$CBFF`. The program itself is in `$0880–$A1BA` (code 37 198 B, data
-2 028 B, empty `bss`, 683 B soft stack, 167 B free before the stack at
-`$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+at `$CC00`, game state and engine/rules scratch in `bss_high` (`$C084–$C61F`,
+1 435 B) with 29 B `ro_gap_mid` at `$C000–$C01D` and 103 B `ro_gap_hi` at
+`$C01D–$C084` before it and 3 B free before `mus_r2` at `$C622`; the
+AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
+`ai_ram`), the `ai_code` helper-code section (2 785 B) and 152 B `ro_gap_ai`
+occupy `$A51B–$B90A` (246 B free before `mus_r1` at `$BA00`); the 15 B
+`ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
+is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
+in `$0880–$A1D4` (code 37 224 B, data 2 028 B, empty `bss`, 683 B soft stack,
+141 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -244,12 +243,13 @@ masks) cheap on a 1 MHz 6502.
   title to require music ticks to resume with MUSIC ON, then toggles MUSIC OFF
   in Settings and verifies the title stays silent across a second finished
   game. There is no measurable flicker in captured VICE frames.
-* The expensive step is the CPU AI (`ai_cpu_move`). The port uses the same
-  exact DP as zoliky-95 with a 512-entry memo table; typical turns complete in
-  a fraction of a second on a 1 MHz 6502, and the UI deliberately paces the
-  CPU turn over several steps (`cpu_tick`: draw → think → discard → wrap-up
-  with 10–42 frame pauses) so the human can follow what happened and the
-  machine never appears frozen.
+* The expensive step is the CPU AI (`ai_cpu_move`): the bounded 16-state
+  beam over up to 392 generated meld candidates averages ~300 work units and
+  stays under the 3,200-unit budget on ordinary turns (the 4-joker worst case
+  trips the budget and falls back to a legal partial plan/discard). The UI
+  deliberately paces the CPU turn over several steps (`cpu_tick`: draw →
+  think → discard → wrap-up with 10–42 frame pauses) so the human can follow
+  what happened and the machine never appears frozen.
 * The soundtrack is the exact BAL8TRO track by Jammer: a relocated 25-register
   SID snapshot player writes all 25 SID registers once per PAL frame (pulse
   arpeggios/chords, chromatic lead, filter sweeps and noise percussion). Sound
@@ -297,7 +297,7 @@ src/
     text.h/.c            bounded UI string builder + card name formatting
     rules.h/.c           meld validation and organisation (sets, runs, jokers)
     engine.h/.c          GameState + all turn actions, scoring, CPU glue
-    ai.h/.c              deterministic exact-DP CPU (zoliky-95 ai.ts port)
+    ai.h/.c              deterministic AI engine (complete melds, beam planner, swaps/lay-offs)
   c64/                   platform layer
     random.c/.h          rng_next/rng_seed (SID noise/raster/timers)
     gfx.h/.c             VIC hires bitmap renderer, cells, boxes, sprites
@@ -321,12 +321,13 @@ src/
     ui_diag.c            input diagnostic screen
     ui_over.c            round-over screen
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests (50)
+  host/test_engine.c     unit + integration + random-simulation tests (55)
   host/test_ui_text.c    ASan/UBSan bounded UI string + card name tests (4)
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
-  host/diff_ai.c         differential AI test vs exported zoliky-95 results
+  host/diff_ai.c         legality/baseline-dominance test over exported zoliky-95 results
   host/data/rules_cases.txt 1,500 exported meld validation/organisation cases
-  host/data/ai_cases.txt 401-case AI fixture (400 original + known-card regression)
+  host/ai_battle.c       fast full-game AI battle harness (invariants, difficulty matchups)
+  host/data/ai_cases.txt 401-case AI baseline fixture (400 original + known-card regression)
   vice/script_main.c     scripted test binary (real sources + input injection)
   vice/build_script.sh   builds (and hash-caches) a scripted test PRG
   vice/run_shot.sh       one VICE screenshot run
@@ -677,78 +678,78 @@ files live on the D64 mounted as drive 8; the launcher and `make run` attach
 `build/zoliky64.d64` (and `make d64` preserves existing CFG/SAV files when
 rebuilding it), so high scores and settings survive emulator restarts.
 
-### 3.8 AI (`src/game/ai.c`)
+### 3.8 AI engine (`src/game/ai.c`)
 
-* Candidate generation precomputes each hand card's rank/suit once and
-  enumerates every valid set and natural/joker run subset of the 13-card hand
-  directly (≤ 5-card melds), with no temporary `Card` arrays or
-  `rules_validate`/`rules_organize` calls per candidate. Identical joker-run
-  masks are no longer emitted twice. Disjoint masks are combined with `+`
-  (see the compiler finding in 1.1).
-* `dp_solve(mask)` computes the best `(card count, points)` partition of a
-  hand mask with a direct-mapped 512-entry memo table (packed to 5 B per
-  entry: 16-bit mask key, two 8-bit points bytes and one high-nibble byte for
-  both card counts; key `0xFFFF` marks an empty slot); it also tracks the best
-  partition containing a pure run so an unopened CPU knows whether it can
-  satisfy the opening requirement. It is an iterative DFS using a fixed
-  14-entry × 16 B `DpFrame` array (`224 B` at `$A42C–$A50C` in the compiler's
-  static stack, bounded by `MAX_AI_HAND + 1`), not recursion; the 16 B padded
-  frame keeps indexed access and avoids the pointer-DP codegen problems noted
-  in 1.1. The earlier recursive solver used 24 B per dynamic frame and needed
-  14 frames on a 13-card hand (`main` 6 B + 14×24 B = 342 B, more than the
-  333 B usable STACK section then, silently spilling into the padding below
-  it); the current iterative solver has no dynamic frame growth, leaving
-  316 B usable STACK spare in production (318 B STACK section, worst dynamic
-  path 0 B). `tools/check_map.py` derives the worst dynamic call path
-  (including the raster IRQ handler) from the generated assembly and fails the
-  build if it plus a 16 B margin does not fit the usable STACK section or if
-  any recursive call cycle appears.
-* A deterministic per-turn work budget bounds the synchronous AI call:
-  `AI_WORK_LIMIT` (`3200u` in `ai.h`) is charged per generated candidate
-  (4 units), per DP state/candidate scan (1 unit) and per `fits_on_table()`
-  meld validation (24 units). `ai_work_used`, `ai_budget_hits` and
-  `ai_cand_limit` (diagnostic counters, exported for tests and reset at the
-  start of every `ai_cpu_move()`) report usage. If the budget trips, DP
-  aborts, any pending melds/play decision are cleared and the CPU still
-  returns a legal discard; `ai_budget_hits` stays non-zero so fallback is
-  observable. The 401-case checked-in fixture trips 0 times (max 2,089 units
-  on case 285) and keeps 0 objective/discard/swap mismatches; the full
-  2,822-case development fixture also stays exact with 0 mismatches and 0
-  budget hits (max 2,890 units on case 2698). VICE scenario
-  `27_cpu_ai_budget` times a worst-case Hard four-joker hand across the hook
-  markers: 960,302 cycles (~48.9 PAL frames), under the enforced 50-frame
-  ceiling of 982,800 cycles (50 × 19,656).
-* Difficulty-aware candidate caps (`AI_CAND_EASY=64`, `AI_CAND_MEDIUM=160`,
-  `AI_CAND_HARD=392`, with `MAX_CAND == AI_CAND_HARD`) prune candidate
-  generation while preserving Hard parity. When unopened and no pure-run
-  candidate exists the DP is skipped, and `reconstruct()` runs only when a
-  playable meld set is chosen.
-* `reconstruct()` recovers the chosen melds; `pick_best_discard()` scores
-  each remaining card by meld potential, static value and opponent
-  observation; `find_joker_swaps()` finds swap opportunities on table sets.
-  On Hard, `pick_best_discard()` caches `fits_on_table()` results per card
-  code (a 52-byte per-turn array) across all table melds; `fits_on_table()`
-  no longer calls `rules_organize()` because `rules_validate()` does not
-  need it.
-* Difficulty tuning (easy/normal/hard) as listed in [RULES.md](RULES.md).
-* All AI working arrays (`ai_ram`, 5 016 bytes at `$A646–$B9DE`, 392
-  candidate entries) live in the `bss_ai` section (`$A5B3–$B9F8`, region
-  `$A51B–$BA00`, 8 B free before `mus_r1`), together with the relocated
-  UI/sound/cfg/input/storage state, AI diagnostic counters, save dirty/status
-  bytes and scheduler state (173 B total after `-Oz` zero-page promotion and
-  compacted scratch); the rest of the code never touches that memory during
-  normal play. `ro_gap_ai` (152 B at `$A51B–$A5B3`) and `ro_gap_hi`
-  (103 B at `$C01D–$C084`) pack read-only strings/tables before the two
-  working-state sections, with `ro_gap_low` (`v_cont`, 15 B at
-  `$A50C–$A51B`) and `ro_gap_mid` (`dot_pat`/`suit_chars`/`hex_chars`, 29 B
-  at `$C000–$C01D`); compile-time assertions pin `sizeof(ai_ram) >= sizeof(GameState)
-  + 108` (staged state plus seen array), the 1 173-byte C64 `GameState`, the
-  7-byte `SaveHeader`/1 180-byte save, the 16-byte `DpFrame` and the UI string
-  buffers. The old 1 024 B `ai_seen` bitmap was removed to make room for the
-  relocated `mus_r1` music region at `$BA00–$BFFF`; the older hand-written
-  set/run candidate generator and `rules_organize()`-based fit check were
-  replaced by the direct enumeration above with identical validated results.
-
+* **Candidate generation** precomputes rank/suit attributes once and
+  enumerates every valid 3–5-card meld in the hand: sets (1–4 natural cards
+  with distinct suits plus 0–3 jokers), natural runs including duplicate-rank
+  and duplicate-suit copy choices, ace-low intervals, joker gaps and joker end
+  extensions. Each candidate is a 13-bit card mask plus one byte
+  `(points << 1) | pureRun`; the pure bit is tracked only while unopened.
+  Disjoint masks are combined with `+` (see 1.1). Candidate generation fills
+  at most the difficulty cap (64/160/392) and charges 4 work units per emitted
+  candidate.
+* **Beam planner** (`solve_melds()`): instead of the old 13-bit exact DP with
+  a 512-entry memo (removed), it keeps `AI_BEAM_WIDTH=16` partial packings
+  (`mask`, up to four selected meld masks, `(cards << 8) | points` and a pure
+  flag) in three small state arrays. Each candidate merges existing states
+  with states that add it, keeping the top 16 deduplicated masks by score.
+  For unopened hands, pure-run candidates run first; impure states are
+  dropped afterwards and the final state must contain a pure run with at
+  least 36 points. A normal Hard hand averages ~300 work units; the 4-joker
+  rich hook still trips the 3,200-unit budget, leaving a legal fallback.
+  `ai_work_used`, `ai_budget_hits` and `ai_cand_limit` report usage per turn.
+* **Full Hard turn pipeline**:
+  * `ai_cpu_draw_choice()` evaluates the Jolly Hand (only when taking the
+    bottom card yields a complete 12-card-win plan) and a useful top discard
+    (only when the plan genuinely uses that card); Easy/Normal keep the old
+    joker-only discard rule;
+  * `ai_cpu_move()` trials legal single joker swaps on table sets/runs by
+    substituting the natural card into the table meld and putting the joker
+    into a trial hand; the acquired joker must be used by the plan and a swap
+    is accepted only when it improves the plan score;
+  * after melds, `plan_layoffs()` greedily adds leftover cards to table or
+    newly created melds until a fixed point, validating each addition with
+    `rules_validate()`; while unopened it protects the pure-run opening and
+    refuses additions to new melds that would reduce points or lose purity,
+    and all candidate/table layouts respect the table slot limit;
+  * `must_id`/`must_joker` checks enforce the discard-take and swapped-joker
+    obligations before discarding. Rounds 1–2 skip meld planning but use the
+    same heuristic to choose a discard instead of the old random fallback;
+  * `pick_discard()` scores the remaining hand with suit rank-presence masks
+    (adjacent/gap run potential and ace-low edges), same-rank distinct-suit
+    set potential, duplicate-card penalties, visible dead-card bitsets from
+    table + discard piles, Hard-only table-fit and observed-card defense, and
+    a static value penalty. Easy keeps random natural discards. The old
+    52-byte per-card fits cache is replaced by a 13-entry per-hand-index cache
+    (`ai_ram.fit`) evaluated with the same lay-off validation path.
+* **Difficulty**: Easy — one meld, no swaps, random discard, no draw
+  pickups/Jolly/lay-offs, cap 64. Normal — deterministic base discard,
+  normal melds, 50% swap skip via `rng_next()`, no draw pickups/Jolly/
+  lay-offs, cap 160. Hard — full pipeline above, cap 392.
+* **Memory/layout**: `ai_ram` is now ~2 KB (`mask[392]` + `meta[392]` + three
+  16-state beams + scratch hand/override/discard bitsets + scratch `AiMove`)
+  and lives in the `bss_ai` region under the BASIC ROM together with the
+  relocated UI/config/input/storage state. Because the new engine's code would
+  not fit the `main` region, the hot AI helpers and `ai_cpu_move` support
+  functions are placed in an `ai_code` section inside the same `$A51B–$BA00`
+  region after `bss_ai` (`ai_code` ends `$B90A`, leaving 246 B free before
+  `mus_r1`; `$A000–$BFFF` is RAM in both `$35` and `$36`). `ai_scratch()` still
+  returns the start of `ai_ram` for save staging; the code section is after
+  all BSS and never overwritten by the loader. `check_map.py` includes
+  `ai_code` code objects in its call-graph/stack analysis and validates the
+  section inside the `bss_ai` region; production `main` code+data is 39 252 B
+  (code 37 224 B, data 2 028 B, empty BSS) with 141 B free before the stack
+  at `$A261`; dynamic STACK usable is 271 B (worst path 0 B, margin 271 B),
+  PRG 51 201 B.
+* **Verification**: `make test` runs 55 engine tests (including complete
+  generation, lay-offs, discard pickup, Jolly, swap obligations), a 401-case
+  legality/baseline-dominance check over the original zoliky-95 AI positions
+  (0 legal/card/opening regressions, 217 cases play more cards), and a
+  200-game `ai_battle` smoke test. `make ai-battle BATTLE_GAMES=N` runs the
+  full-game battle harness; 10,000 Hard-vs-Hard games passed with 0 stalls,
+  0 invariant/engine errors, average 9.9 rounds; Hard beat Normal 731–269 and
+  Easy 950–50.
 ## 4. Deliberate limitations and possible extensions
 
 * One human vs one CPU opponent labelled CPU (zoliky-95 scope); the rules

@@ -18,13 +18,18 @@ Ultimate-specific hardware or APIs.
   1–2 without melding, opening with 36+ points **and** a pure run, runs and
   sets, adding to melds, joker swaps, the Jolly Hand, undo, going out, ±cards
   scoring and a 5-entry Hall of Fame.
-* **Exact-DP CPU opponent** with Easy / Normal / Hard personalities,
-  difficulty-aware candidate caps and a bounded per-turn work budget
-  (worst-case ceiling 50 PAL frames, with a legal-discard fallback if the
-  budget trips), verified against the original TypeScript AI on 2 822
-  exported development positions and a 401-case checked-in fixture (0
-  objective/discard/swap mismatches, 0 budget trips). Rules validation and
-  meld organisation are checked against the TypeScript engine on 1,500
+* **Strong hard AI engine** with Easy / Normal / Hard personalities: complete
+  set/run generation (ace-low, duplicate cards, joker gaps/ends, multi-joker
+  sets), a bounded beam planner (width 16, 3,200-unit work budget and legal
+  partial-plan fallback), useful discard pickups, Jolly Hand wins, joker-swap
+  planning that melds the acquired joker, lay-offs onto table melds (with
+  opening protection) and an improved discard heuristic. A fast host battle
+  suite (`make ai-battle`) plays full games through the real engine; 10,000
+  seeded Hard-vs-Hard games were clean (0 stalls, 0 invariant/engine errors,
+  avg 9.9 rounds), and Hard beat Normal 731–269 and Easy 950–50. The 401-case
+  zoliky-95 fixture now checks legality and baseline dominance (0 legal, card
+  or opening regressions; 217 cases play more cards). Rules validation and
+  meld organisation are still checked against the TypeScript engine on 1,500
   exported cases (0 mismatches).
 * **Hires bitmap card table** (320×200, 2 colours per cell): custom 80-glyph
   font, card backs, narrow 4×5-cell full cards with full-width centre suit
@@ -139,7 +144,8 @@ make            # build build/zoliky64.prg; runs tools/check_map.py on the map/a
 make check-map  # re-check production regions, music bounds and stack margin
 make check-parity # verify production/scripted region, stack, source and flag parity
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # map/parity checks + 50 engine + 4 ASan UI text + rules (1,500) + AI (401) tests
+make test       # map/parity + 55 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
+make ai-battle  # fast host AI battle suite; BATTLE_GAMES=10000 make ai-battle for a long run
 make vice-test  # 48 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
@@ -190,7 +196,7 @@ src/game/               portable rules engine + AI + text helpers (also compiled
   text.[ch]             bounded 48-byte UI string builder, copy/truncate helpers + card name formatting
   rules.[ch]            set/run validation and organisation
   engine.[ch]           GameState, turn actions, scoring, CPU glue
-  ai.[ch]               exact-DP CPU (zoliky-95 ai.ts port)
+  ai.[ch]               Hard AI engine (complete meld generator, beam planner, swaps/lay-offs)
 src/c64/                C64 platform layer
   gfx.[ch]              hires bitmap renderer, sprites, cells, boxes, text
   cards_render.[ch]     procedural card faces, backs, mini cards, frames
@@ -212,13 +218,13 @@ src/c64/                C64 platform layer
   ui_diag.c             input diagnostic screen
   ui_over.c             round-over screen
   random.[ch]           platform RNG
-tests/host/             test_engine.c, test_ui_text.c, diff_rules.c, diff_ai.c, data/*.txt
+tests/host/             test_engine.c, test_ui_text.c, diff_rules.c, diff_ai.c, ai_battle.c, data/*.txt
 tests/vice/             scripted VICE test binary and runner scripts
 tools/art/              Python font/asset generator + mock-ups
 tools/music/            BAL8TRO extract (by Jammer) + relocation generator
 tools/check_map.py      memory-region/music-bound/dynamic-stack map checker
 tools/check_parity.py   production/scripted region + stack + source/flag parity check
-tools/export_ai_cases.ts     zoliky-95 → C AI differential fixture exporter
+tools/export_ai_cases.ts     zoliky-95 → C AI baseline fixture exporter (dominance/legality)
 tools/export_rules_cases.ts  zoliky-95 → C rules/meld fixture exporter
 tools/oscar64-src/      bundled Oscar64 v1.32.273
 docs/                   documentation deliverables
@@ -254,8 +260,11 @@ prompt.md               original brief
 * Music: **BAL8TRO** soundtrack by Jammer, from
   [ko-ko74.itch.io/bal8tro](https://ko-ko74.itch.io/bal8tro), ported intact
   with its original player and tune data.
-* Game mechanics and AI: faithful C port of
-  [zoliky-95](https://github.com/radekstepan/zoliky-95) (TypeScript).
+* Game mechanics: faithful C port of
+  [zoliky-95](https://github.com/radekstepan/zoliky-95) (TypeScript). The
+  Hard AI engine keeps the same ruleset but adds complete meld generation,
+  lay-offs, discard pickups, Jolly Hand and safe joker swaps; the 401-case
+  zoliky-95 fixture verifies legality and baseline dominance.
 * Visual reference: the olky C64 mock-ups supplied with the original brief
   (originally `olky-c64-game-development.zip`, not tracked in the repository);
   the bitmap layout, palette and typography follow that late-1980s C64 look.

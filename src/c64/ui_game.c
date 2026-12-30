@@ -514,10 +514,13 @@ static void cpu_tick(void)
     switch (g_cpuState) {
     case 0: {
         uint8_t src = game_cpu_draw(&game);
-        if (src == 1) {
+        if (src == AI_DRAW_DISCARD) {
             sfx_play(SFX_MOVE);
             g_set_msg("CPU TAKES FROM THE PILE", COL_CYAN, 40);
-        } else if (src == 0) {
+        } else if (src == AI_DRAW_JOLLY) {
+            sfx_play(SFX_JOLLY);
+            g_set_msg("CPU TAKES JOLLY CARD", COL_CYAN, 40);
+        } else if (src == AI_DRAW_STOCK) {
             sfx_play(SFX_DRAW);
             g_set_msg("CPU DRAWS A CARD", COL_CYAN, 30);
         } else {
@@ -526,12 +529,18 @@ static void cpu_tick(void)
         g_cpuState = 1;
         g_cpuTimer = 14;
         g_dirty |= DIRTY_CPUINFO | DIRTY_STATUS;
-        g_dirty2 |= (src == 1) ? D2_DISC : D2_STOCK;
+        g_dirty2 |= (src == AI_DRAW_DISCARD) ? D2_DISC :
+                    ((src == AI_DRAW_JOLLY) ? D2_JOLLY : D2_STOCK);
         break;
     }
     case 1: {
+        uint8_t oldCards = 0, newCards = 0, m;
+        bool added;
+        for (m = 0; m < game.meldCount; m++) oldCards = (uint8_t)(oldCards + game.meldLen[m]);
         oldMelds = game.meldCount;
         game_cpu_think(&game);
+        for (m = 0; m < game.meldCount; m++) newCards = (uint8_t)(newCards + game.meldLen[m]);
+        added = (newCards > oldCards);
         g_cpuFlashBase = oldMelds;
         g_cpuFlashTimer = (game.meldCount > oldMelds) ? 50 : 0;
         if (game.meldCount > oldMelds) {
@@ -540,6 +549,10 @@ static void cpu_tick(void)
             text_appu(&sbuf, (uint8_t)(game.meldCount - oldMelds));
             text_app(&sbuf, (game.meldCount - oldMelds == 1) ? " COMBINATION!" : " COMBINATIONS!");
             g_set_msg(sbuf.data, COL_CYAN, 55);
+            sfx_play(SFX_MELD);
+            g_cpuTimer = 42;
+        } else if (added) {
+            g_set_msg("CPU ADDS TO MELD!", COL_CYAN, 55);
             sfx_play(SFX_MELD);
             g_cpuTimer = 42;
         } else if (game.cpuSwapped) {
@@ -551,7 +564,7 @@ static void cpu_tick(void)
             g_cpuTimer = 10;
         }
         g_cpuState = 2;
-        if (game.meldCount > oldMelds) {
+        if (game.meldCount > oldMelds || added) {
             mark_melds_full();
             g_dirty |= DIRTY_CPUINFO;
         } else if (game.cpuSwapped) {

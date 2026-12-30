@@ -169,7 +169,7 @@ def main():
     required_sections = [
         "startup", "code", "data", "bss", "stack", "sstack",
         "ro_gap_low", "ro_gap_mid", "ro_gap_ai", "ro_gap_hi",
-        "bss_ai", "bss_high",
+        "bss_ai", "ai_code", "bss_high",
         "mus_r1", "mus_r2", "mus_boot", "heap", "zeropage",
     ]
     for name in required_sections:
@@ -193,7 +193,7 @@ def main():
                 "section %s ($%04X-$%04X) escapes its region $%04X-$%04X"
                 % (name, sec_start, sec_end, start, end)
             )
-    for sec_name, reg_name in (("ro_gap_ai", "bss_ai"), ("ro_gap_hi", "bss_high")):
+    for sec_name, reg_name in (("ro_gap_ai", "bss_ai"), ("ai_code", "bss_ai"), ("ro_gap_hi", "bss_high")):
         reg_start, reg_end = regions[reg_name][0], regions[reg_name][1]
         sec_start, sec_end, _typ = sections[sec_name]
         if sec_start != sec_end and not (reg_start <= sec_start <= sec_end <= reg_end):
@@ -252,7 +252,7 @@ def main():
     for name in (
         "startup", "code", "data", "bss", "stack", "sstack",
         "ro_gap_low", "ro_gap_mid", "ro_gap_ai", "ro_gap_hi",
-        "bss_ai", "bss_high",
+        "bss_ai", "ai_code", "bss_high",
         "mus_r1", "mus_r2", "mus_boot",
     ):
         start, end, _typ = sections[name]
@@ -268,7 +268,7 @@ def main():
     hi_s, hi_e, _ = sections["bss_high"]
     r1_s, r1_e, _ = sections["mus_r1"]
     r2_s, r2_e, _ = sections["mus_r2"]
-    ai_ends = [e for n in ("ro_gap_ai", "bss_ai")
+    ai_ends = [e for n in ("ro_gap_ai", "bss_ai", "ai_code")
                for s, e, _t in (sections[n],) if s != e]
     hi_ends = [e for n in ("ro_gap_hi", "bss_high")
                for s, e, _t in (sections[n],) if s != e]
@@ -295,7 +295,7 @@ def main():
     # ---- dynamic soft stack worst path, parsed from generated assembly ----
     code_objs = []
     for start, end, name, typ, sec in objects:
-        if typ == "NATIVE_CODE" and sec == "code" and name != "*":
+        if typ == "NATIVE_CODE" and sec in ("code", "ai_code") and name != "*":
             code_objs.append((start, end, name))
     code_objs.sort()
     asm_names = set(funcs)

@@ -1,9 +1,13 @@
 # Rules & Configuration
 
 Zoliky/64 implements the rules of the sibling web project **zoliky-95**
-(`/Users/radekstepan/dev/zoliky-95`, TypeScript). The C engine in `src/game/`
-is a line-by-line port of that rules engine and AI, verified against it with
-host unit tests and differential rules/AI tests (see [TESTING.md](TESTING.md)).
+(`/Users/radekstepan/dev/zoliky-95`, TypeScript). The rules engine in `src/game/`
+is a line-by-line port of zoliky-95, verified with host unit tests and the
+1,500-case differential rules test. The CPU opponent started from the
+zoliky-95 AI and now has a stronger Hard engine (complete meld generation,
+beam planner, lay-offs, discard pickups, Jolly Hand and safe joker swaps)
+checked by a fast full-game battle suite and a legality/baseline-dominance
+regression over the original 401 exported AI positions (see [TESTING.md](TESTING.md)).
 Where `prompt.md` suggested generic, configurable Czech Rummy rules, the
 implementation follows the zoliky-95 house ruleset chosen for this game; this
 document lists every rule and where each parameter lives so other house rules
@@ -141,42 +145,65 @@ drawing (`game_attempt_jolly`, `game_can_take_jolly`):
 
 ### CPU opponent
 
-Ported from `zoliky-95/src/core/ai.ts` (`src/game/ai.c`):
+The AI engine lives in `src/game/ai.c` and is deterministic given the game
+state (plus `rng_next()` for Easy random discards and the Normal 50% swap
+skip).
 
-* generates all possible set and run melds from the 13-card hand (including
-  joker substitutions, with duplicate joker-run masks removed), then solves
-  the best partition of the hand with an exact DP over 13-bit card masks
-  (direct-mapped packed 512-entry memo, iterative `dp_solve`), tracking both
-  the best value with and without a pure run for opening; generation uses
-  precomputed rank/suit attributes and disjoint bitmasks assembled with `+`
-  rather than chained `|` (an Oscar64 C64 codegen workaround);
-* the synchronous turn has a deterministic work budget (`AI_WORK_LIMIT` in
-  `src/game/ai.h`, 3,200 units: 4 per generated candidate, 1 per DP state or
-  scan step, 24 per `fits_on_table()` meld check). If it trips, the DP stops,
-  no melds are played and the CPU still returns a legal discard; the reset
-  per-turn diagnostics `ai_work_used`, `ai_budget_hits` and `ai_cand_limit`
-  expose this. All 401 checked-in differential cases stay under budget (max
-  2,089 units, 0 hits) with 0 mismatches; the concurrent full 2,822-case
-  development fixture also stays exact (0 mismatches, 0 hits, max 2,890 units
-  on case 2698). The worst-case Hard hook in VICE finishes in 960,302 cycles
-  (~48.9 PAL frames), under the 50-frame (982,800-cycle) test ceiling;
-* if unopened, only plays when the opening requirement (36+ points and a pure
-  run) is met; then discards the least useful remaining card using a
-  heuristic over card value, remaining combinations and opponent knowledge;
-* once opened, plays every meld the DP selected, may swap jokers out of table
-  sets, and discards the best remaining card;
+* **Meld generation** enumerates every valid 3–5-card set and run available
+  from the 13-card hand: sets of 3–4 cards with distinct suits and 0–3
+  jokers; runs over rank intervals with ace-low, duplicate-card choices,
+  joker gaps and joker end extensions. Each candidate stores its card mask
+  and `(points << 1) | pureRun` in a compact 392-entry table (the pure-run
+  bit is tracked only while unopened). Disjoint masks are combined with `+`
+  rather than chained `|` because of the Oscar64 v1.32.273 codegen issue
+  noted in [ARCHITECTURE.md](ARCHITECTURE.md).
+* **Planner** is a bounded beam search (`AI_BEAM_WIDTH=16`) over disjoint
+  candidates. States keep `(cards << 8) | points` plus a pure-run flag and up
+  to four selected meld masks; each candidate merges the existing beam with
+  states that add the candidate, keeping the top 16 deduplicated masks by
+  score. When unopened, pure-run candidates are processed in a first pass,
+  impure states are dropped after that pass, and the final state must contain
+  a pure run with at least 36 points; this guarantees the opening rule is
+  visible to the planner. Ties prefer pure states.
+* **Hard turn pipeline** (`ai_cpu_draw_choice()` / `ai_cpu_move()`):
+  * at draw time, takes the Jolly Card only when a complete 12-card meld
+    plan leaves at most one card to discard; takes the top discard only when
+    the planned turn actually uses it (meld, lay-off or swap);
+  * evaluates legal single joker swaps on table melds (sets need four cards;
+    runs are allowed) by substituting the natural card into the table meld
+    and putting the joker into a trial hand; the acquired joker must be used
+    by the plan, and a swap is chosen only when it improves the plan;
+  * after playing new melds, lays off leftover cards onto any table/new meld
+    where the addition is valid, iterating to a fixed point. While unopened
+    it protects the pure-run opening and refuses additions that would reduce a
+    new meld's points or destroy its purity; obligations for a taken discard
+    or swapped joker are enforced before the discard;
+  * discards from the remaining hand using rank/suit presence masks,
+    duplicate-card penalties, visible dead-card bitsets built from table and
+    discard piles, avoidance of cards that fit table melds (stronger when the
+    human has at most two cards) and observed-card danger weights. Rounds 1–2
+    use the same discard heuristic without melding.
+* **Work budget**: `AI_WORK_LIMIT` in `src/game/ai.h` is 3,200 units;
+  generating a candidate costs 4 units, scanning a beam state 1 unit, and
+  each lay-off/fit validation 12 units. `ai_work_used`, `ai_budget_hits` and
+  `ai_cand_limit` are reset per turn and exported for tests/diagnostics. If
+  the budget trips during the planner, the current beam/melds are dropped to
+  the best legal partial result (or just a legal discard); lay-off validation
+  stops cleanly. A 13-card four-joker Hard hand still trips the budget as
+  required by the VICE budget hook, while retaining a legal discard.
 * **Difficulties** (`DIFF_EASY`, `DIFF_MEDIUM`, `DIFF_HARD`, chosen on the
   title screen and stored in `ZOLIKY.CFG`):
-  * Easy – plays at most one meld per turn, never swaps jokers, candidate cap
-    64 (`AI_CAND_EASY`);
-  * Normal – normal play, skips joker swaps with probability 1/2
-    (`rng_next() & 0x80`), candidate cap 160 (`AI_CAND_MEDIUM`);
-  * Hard – full melds and all available joker swaps, candidate cap 392
-    (`AI_CAND_HARD`), and a per-turn 52-byte `fits_on_table()` cache in
-    discard scoring.
-* The CPU draws from the discard pile only if its top card is a joker, then
-  follows the normal draw/meld/discard turn. The UI paces the CPU turn over
-  several steps (`cpu_tick` in `src/c64/ui.c`) so the player can follow it.
+  * Easy — random natural discard, at most one new meld per turn, no joker
+    swaps, no smart discard/Jolly pickup, no lay-offs; candidate cap 64;
+  * Normal — deterministic discard scoring without the Hard defense terms,
+    normal melds, skips joker swaps with probability 1/2
+    (`rng_next() & 0x80`), no smart discard/Jolly pickup, no lay-offs;
+    candidate cap 160;
+  * Hard — full pipeline above (smart draw/Jolly, swap evaluation, lay-offs,
+    Hard discard defense), candidate cap 392.
+* CPU rounds 1–2 still draw stock only and never meld; the UI paces the CPU
+  turn over several steps (`cpu_tick` in `src/c64/ui_game.c`) and shows
+  discard pickups, Jolly takes, swaps, new melds and lay-offs.
 
 ### Scoring and Hall of Fame
 
@@ -232,8 +259,8 @@ The table below lists every parameter that a different variant would touch.
 | Card values | 2–10 face, J/Q/K 10, A 10 (1 low) | `rank_value()` / `card_value()` in `cards.c` |
 | Win/loss score | ± cards left in the losing hand | `game_attempt_discard()`, `game_cpu_discard()` in `engine.c` |
 | Hand / meld table limits | 16 cards, 16 melds, 16 meld cards, 16 additions, 4 swapped-joker slots | `MAX_HAND`, `MAX_MELDS`, `MAX_MELD_CARDS`, `MAX_ADDS`, `MAX_SWAPS` in `engine.h` |
-| AI candidate / memo limits | difficulty caps 64/160/392, 512 direct-mapped packed memo entries, 13-card hand | `AI_CAND_*`, `MAX_CAND`, `MEMO_SIZE`, `MAX_AI_HAND` in `ai.h` / `ai.c` |
-| AI per-turn work budget | 3,200 units; overflow drops melds and keeps a legal discard | `AI_WORK_LIMIT` in `ai.h`, `ai_spend()` in `ai.c` |
+| AI candidate / beam limits | difficulty caps 64/160/392, 16-state beam, 4 selected melds, 13-card hand | `AI_CAND_*`, `AI_BEAM_WIDTH`, `MAX_CAND`, `MAX_AI_HAND`, `MAX_AI_MELDS` in `ai.h` / `ai.c` |
+| AI per-turn work budget | 3,200 units; generation 4, beam state 1, lay-off/fit check 12; overflow keeps best legal partial plan/discard | `AI_WORK_LIMIT` in `ai.h`, `ai_spend()` in `ai.c` |
 | CPU pacing in the UI | 14/42/10 frame delays | `cpu_tick()` in `src/c64/ui.c` |
 | CPU label | `CPU` | `banner_text()` and strings in `src/c64/ui.c` |
 | Hall of Fame size | 5 | `HOF_MAX` in `src/c64/storage.h` |
@@ -246,26 +273,38 @@ compiles unchanged on a host with any C99 compiler.
 
 ## Fidelity verification
 
-* `tests/host/test_engine.c` – **49** unit/integration tests covering the card
+* `tests/host/test_engine.c` – **55** unit/integration tests covering the card
   model and hand sorting, deck creation, deterministic Joker hunt, set/run
   validation and joker organisation (including the 14-card run legality pin,
   duplicate-Ace joker rep and 15-card rejection through `rules_validate()`,
-  `rules_organize()` and `game_add_to_meld()`), opening checks (including additions to
-  old and newly created melds), drawing from stock/discard and undo, the card
-  id 0 fix, joker swaps and their obligations, the discard-take + joker-swap
-  regression, Jolly Hand errors and win, Jolly take → sort → undo by
-  identity, max-hand draw/swap/cancel edge guards,
-  going out via discard and via adding to a meld, scoring, CPU draw sources,
-  the split CPU turn, Easy/Normal/Hard AI behaviour, opponent tracking, dead
-  cards, work-budget fallback/difficulty candidate caps, state-preserving
-  error paths and a 120-game random simulation with full
-  card-conservation/limit/meld invariants. All pass with zero failures.
+  `rules_organize()` and `game_add_to_meld()`), opening checks (including
+  additions to old and newly created melds), drawing from stock/discard and
+  undo, the card id 0 fix, joker swaps and obligations, the discard-take +
+  joker-swap regression, Jolly Hand errors/win/undo/edge guards, max-hand
+  guards, going out, scoring, CPU draw sources, split CPU turn, complete meld
+  generation (duplicate ranks, ace-low with extra suit cards, two-joker sets,
+  joker-extended runs), Hard lay-off wins, useful discard pickup, CPU Jolly
+  wins/refusals, swap planning and no-duplicate checks, work-budget fallback
+  and difficulty caps, state-preserving error paths and a 120-game random
+  simulation with full card-conservation/limit/meld invariants. All pass.
 * `tests/host/diff_rules.c` – replays **1,500** meld validation and
-  organisation cases exported from zoliky-95 (`tools/export_rules_cases.ts`,
-  `tests/host/data/rules_cases.txt`): 0 validation mismatches, 0 organisation
-  mismatches.
-* `tests/host/diff_ai.c` – replays CPU positions exported from the original
-  zoliky-95 TypeScript AI (`tools/export_ai_cases.ts`): **2,822** full
-  development cases give 0 objective mismatches, 0 discard mismatches and 0
-  swap mismatches. A 401-case subset covering all buckets (plus a known-card
-  regression case) ships in `tests/host/data/ai_cases.txt` for `make test`.
+  organisation cases exported from zoliky-95 (`tests/host/data/rules_cases.txt`):
+  0 validation mismatches, 0 organisation mismatches.
+* `tests/host/diff_ai.c` – replays the 401-checked-in zoliky-95 AI positions as
+  a **legality and baseline-dominance** regression: every new plan is legal
+  (valid unique melds/lay-offs, legal swap with the acquired joker used, legal
+  discard, opening rule when unopened), removes at least as many cards as the
+  old TypeScript plan and opens whenever the old plan opened. Current result:
+  `legal_failures=0 card_regressions=0 open_regressions=0` with 217 positions
+  playing more cards and 184 tied (one tied position has lower points, which
+  does not affect rounds or opening). The new Hard engine deliberately
+  diverges from the old exact fixture (it finds more melds, lay-offs, pickups
+  and useful swaps).
+* `make ai-battle` (`tests/host/ai_battle.c`) – fast host battle harness that
+  plays full games through the real engine and human action API, checking card
+  conservation, `game_state_valid()`, every table meld and engine return code
+  after every action. Verified externally with 10,000 Hard-vs-Hard games: 0
+  stalls, 0 invariant errors, 0 engine errors, average 9.9 rounds, max 40
+  rounds, 93,273 CPU turns, 6,517 discard pickups, 173 Jolly takes and 472
+  swaps; Hard beat Normal 731–269 and Easy 950–50 over 1,000 games each. A
+  200-game smoke run is part of `make test`.

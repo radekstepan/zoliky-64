@@ -360,6 +360,8 @@ static void check_requirement_usage(GameState *g, const uint8_t *ids, uint8_t n)
     if (g->drawnFromDiscardId != NO_CARD && ids_contain(ids, n, g->drawnFromDiscardId)) {
         g->discardCardUsed = true;
     }
+    /* a human card melded/added is no longer in the human hand */
+    for (i = 0; i < n; i++) observed_clear(g, ids[i]);
     m = 0;
     for (i = 0; i < g->swappedJokerCount; i++) {
         uint8_t sid = g->swappedJokerIds[i];
@@ -617,6 +619,7 @@ uint8_t game_attempt_joker_swap(GameState *g, uint8_t meldIndex, uint8_t handCar
         g->pCount = hn;
         g->pHand[g->pCount++] = joker;
         g->swappedJokerIds[g->swappedJokerCount++] = joker.id;
+        observed_clear(g, handCardId);
     } else {
         g->cCount = hn;
         g->cHand[g->cCount++] = joker;
@@ -827,12 +830,32 @@ int8_t game_undo(GameState *g)
 uint8_t game_cpu_draw(GameState *g)
 {
     bool drawnFromDiscard = false;
+    uint8_t choice;
 
     g->cpuDrawnId = NO_CARD;
     g->cpuTookDiscard = 0;
     g->drawnCardId = NO_CARD;
 
-    if (g->discardLen > 0 && card_is_joker(&g->discard[g->discardLen - 1])) {
+    if (g->phase != PHASE_DRAW) return 0xFF;
+
+    choice = ai_cpu_draw_choice(g);
+    g->drawnFromDiscardId = NO_CARD;
+
+    if (choice == AI_DRAW_JOLLY && g->round >= 3 && !g->hasOpenedCpu &&
+        g->cCount == 12 && g->hasBottom) {
+        Card jc = g->bottom;
+        jc.rep = NO_REP;
+        g->cHand[g->cCount++] = jc;
+        sort_hand(g->cHand, g->cCount);
+        g->hasBottom = false;
+        g->isJollyTurn = true;
+        g->phase = PHASE_ACTION;
+        g->drawnCardId = jc.id;
+        g->cpuDrawnId = jc.id;
+        return AI_DRAW_JOLLY;
+    }
+
+    if (choice == AI_DRAW_DISCARD && g->discardLen > 0) {
         if (game_draw_card(g, true) == RES_OK) drawnFromDiscard = true;
     }
     if (!drawnFromDiscard) {
@@ -840,7 +863,29 @@ uint8_t game_cpu_draw(GameState *g)
     }
     g->cpuDrawnId = g->drawnCardId;
     g->cpuTookDiscard = drawnFromDiscard ? 1 : 0;
-    return drawnFromDiscard ? 1 : 0;
+    return drawnFromDiscard ? AI_DRAW_DISCARD : AI_DRAW_STOCK;
+}
+
+static void cpu_apply_addition(GameState *g, uint8_t mi, uint8_t cardId)
+{
+    uint8_t idx, len;
+    Card c;
+
+    if (mi >= g->meldCount) return;
+    idx = game_find_in_hand(g->cHand, g->cCount, cardId);
+    if (idx == NO_CARD) return;
+    len = g->meldLen[mi];
+    if (len >= MAX_MELD_CARDS) return;
+    memcpy(e_cand, g->melds[mi], (unsigned int)len * sizeof(Card));
+    c = g->cHand[idx];
+    c.rep = NO_REP;
+    e_cand[len] = c;
+    len++;
+    rules_organize(e_cand, len);
+    if (!rules_validate(e_cand, len).valid) return;
+    memcpy(g->melds[mi], e_cand, (unsigned int)len * sizeof(Card));
+    g->meldLen[mi] = len;
+    remove_at(g->cHand, &g->cCount, idx);
 }
 
 void game_cpu_think(GameState *g)
@@ -852,8 +897,6 @@ void game_cpu_think(GameState *g)
     g->cpuSwapped = 0;
     g->cpuMeldedBase = g->meldCount;
 
-    if (g->round < 3) return;
-
     ai_cpu_move(g, move);
 
     if (move->swapCount > 0) {
@@ -863,7 +906,7 @@ void game_cpu_think(GameState *g)
     for (m = 0; m < move->meldCount; m++) {
         Card *mc = move->melds[m];
         uint8_t ml = move->meldLen[m];
-        uint8_t ids[5];
+        uint8_t ids[MAX_AI_MELD_LEN];
 
         if (!g->hasOpenedCpu) {
             MeldInfo mr = rules_validate(mc, ml);
@@ -880,6 +923,10 @@ void game_cpu_think(GameState *g)
     }
 
     if (!g->hasOpenedCpu && move->meldCount > 0) g->hasOpenedCpu = true;
+
+    for (i = 0; i < move->addCount; i++) {
+        cpu_apply_addition(g, move->addMeld[i], move->addCard[i]);
+    }
 
     if (move->hasDiscard) g->cpuDiscardId = move->discard.id;
 }

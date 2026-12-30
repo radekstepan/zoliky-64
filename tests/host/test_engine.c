@@ -2313,12 +2313,12 @@ TEST(ai_medium_easy_and_rng)
     GameState g;
     AiMove mv;
     Card jset[] = { C(0, 6, 0), C(1, 6, 0), C(3, 6, 0), JKR(0, 0) };  /* 8H 8S 8C JK(8D) */
-    Card swapHand[] = { C(2, 6, 0), C(0, 0, 0) };             /* 8D, 2H */
+    Card swapHand[] = { C(2, 6, 0), C(0, 7, 0), C(0, 8, 0) }; /* 8D, 9H, 10H: joker makes run */
     Card easyHand[] = { C(0, 10, 0), C(1, 11, 0), JKR(0, 0) }; /* QH KS JK, no meld */
 
     /* hard swaps the joker, easy never does, medium does 50% of the time
      * (rng_next() & 0x80 != 0 -> skip) */
-    setup_ai_state(&g, swapHand, 2, true, DIFF_HARD);
+    setup_ai_state(&g, swapHand, 3, true, DIFF_HARD);
     add_table_meld(&g, jset, 4, true);
     CHECK(g.melds[0][2].rep == suit_rank_code(SUIT_DIAMONDS, 6));
     ai_cpu_move(&g, &mv);
@@ -2422,6 +2422,235 @@ TEST(ai_opponent_tracking_and_dead_cards)
         CHECK(mv.meldCount == 0 && mv.hasDiscard);
         CHECK(mv.discard.id == 73 || mv.discard.id == 86);
         CHECK(card_rank(&mv.discard) == 6 && (card_suit(&mv.discard) == SUIT_SPADES || card_suit(&mv.discard) == SUIT_DIAMONDS));
+    }
+}
+
+TEST(ai_complete_meld_generation)
+{
+    GameState g;
+    AiMove mv;
+
+    /* duplicate rank in a suit must not hide a natural run 5H-6H-7H */
+    {
+        Card hand[] = { C(0, 3, 0), C(0, 4, 0), C(0, 4, 1), C(0, 5, 0), C(3, 11, 0) };
+        int m, total = 0;
+        setup_ai_state(&g, hand, 5, true, DIFF_HARD);
+        ai_cpu_move(&g, &mv);
+        for (m = 0; m < mv.meldCount; m++) total += mv.meldLen[m];
+        CHECK(mv.meldCount == 1 && total == 3);
+        CHECK(rules_validate(mv.melds[0], mv.meldLen[0]).type == MELD_RUN);
+    }
+
+    /* ace-low run must be found even when another card of the suit is held */
+    {
+        Card hand[] = { C(3, 0, 0), C(3, 1, 0), C(3, 8, 0), C(3, 12, 0), C(0, 11, 0) };
+        setup_ai_state(&g, hand, 5, true, DIFF_HARD);
+        ai_cpu_move(&g, &mv);
+        CHECK(mv.meldCount == 1 && mv.meldLen[0] == 3);
+        CHECK(mv.melds[0][0].id == C(3, 0, 0).id || mv.melds[0][1].id == C(3, 0, 0).id ||
+              mv.melds[0][2].id == C(3, 0, 0).id);
+        CHECK(mv.melds[0][0].id == C(3, 12, 0).id || mv.melds[0][1].id == C(3, 12, 0).id ||
+              mv.melds[0][2].id == C(3, 12, 0).id);
+    }
+
+    /* two jokers can complete a four-card set */
+    {
+        Card hand[] = { C(0, 0, 0), C(1, 0, 0), JKR(0, 0), JKR(0, 1), C(3, 11, 0) };
+        int m, cards = 0;
+        setup_ai_state(&g, hand, 5, true, DIFF_HARD);
+        ai_cpu_move(&g, &mv);
+        for (m = 0; m < mv.meldCount; m++) cards += mv.meldLen[m];
+        CHECK(mv.meldCount == 1 && cards == 4);
+        CHECK(rules_validate(mv.melds[0], mv.meldLen[0]).points == 8);
+    }
+
+    /* a joker can extend a natural run to five cards */
+    {
+        Card hand[] = { C(0, 3, 0), C(0, 4, 0), C(0, 5, 0), C(0, 6, 0),
+                        JKR(0, 0), C(3, 11, 0) };
+        int m, cards = 0;
+        setup_ai_state(&g, hand, 6, true, DIFF_HARD);
+        ai_cpu_move(&g, &mv);
+        for (m = 0; m < mv.meldCount; m++) cards += mv.meldLen[m];
+        CHECK(mv.meldCount == 1 && cards == 5);
+        CHECK(rules_validate(mv.melds[0], mv.meldLen[0]).valid);
+    }
+}
+
+TEST(ai_hard_layoffs_win)
+{
+    GameState g;
+    AiMove mv;
+    Card m1[] = { C(3, 2, 0), C(3, 3, 0), C(3, 4, 0) };   /* 4C 5C 6C */
+    Card m2[] = { C(0, 7, 0), C(0, 8, 0), C(0, 9, 0) };   /* 9H 10H JH */
+    uint8_t w;
+
+    blank_state(&g);
+    g.turn = TURN_CPU; g.phase = PHASE_ACTION;
+    g.hasOpenedCpu = true; g.hasOpenedHuman = true;
+    g.difficulty = DIFF_HARD;
+    add_table_meld(&g, m1, 3, true);
+    add_table_meld(&g, m2, 3, true);
+    g.cHand[0] = C(0, 6, 0);   /* 8H -> 9H 10H JH */
+    g.cHand[1] = C(3, 0, 0);   /* 2C -> 4C 5C 6C */
+    g.cHand[2] = C(3, 1, 0);   /* 3C -> 4C 5C 6C */
+    g.cCount = 3;
+
+    ai_cpu_move(&g, &mv);
+    CHECK(mv.addCount == 3 && mv.meldCount == 0 && !mv.hasDiscard);
+    game_cpu_think(&g);
+    CHECK(g.cCount == 0 && g.meldLen[0] == 5 && g.meldLen[1] == 4);
+    w = game_cpu_discard(&g);
+    CHECK(w == WIN_CPU && g.lastWinner == WIN_CPU);
+}
+
+TEST(ai_hard_takes_useful_discard)
+{
+    GameState g;
+    uint8_t r;
+    uint8_t i;
+
+    /* top discard 7H completes 5H 6H -> CPU takes it, melds and goes out */
+    blank_state(&g);
+    g.turn = TURN_CPU; g.phase = PHASE_DRAW;
+    g.hasOpenedCpu = true; g.hasOpenedHuman = true;
+    g.difficulty = DIFF_HARD;
+    g.cHand[0] = C(0, 3, 0);   /* 5H */
+    g.cHand[1] = C(0, 4, 0);   /* 6H */
+    g.cHand[2] = C(3, 0, 0);   /* 2C */
+    g.cCount = 3;
+    g.discard[0] = C(0, 5, 0); /* 7H */
+    g.discardLen = 1;
+    for (i = 0; i < 4; i++) g.deck[i] = CI((uint8_t)(80 + i));
+    g.deckLen = 4;
+
+    r = game_cpu_draw(&g);
+    CHECK(r == AI_DRAW_DISCARD && g.cpuTookDiscard == 1);
+    CHECK(g.cCount == 4 && g.discardLen == 0 && g.deckLen == 4);
+    game_cpu_think(&g);
+    CHECK(g.meldCount == 1 && g.meldLen[0] == 3 && g.hasOpenedCpu);
+    game_cpu_discard(&g);
+    CHECK(g.lastWinner == WIN_CPU);
+
+    /* an unusable top discard still leaves the stock draw unchanged */
+    blank_state(&g);
+    g.turn = TURN_CPU; g.phase = PHASE_DRAW;
+    g.hasOpenedCpu = true; g.hasOpenedHuman = true;
+    g.difficulty = DIFF_HARD;
+    g.cHand[0] = C(0, 3, 0); g.cHand[1] = C(0, 4, 0); g.cCount = 2;
+    g.discard[0] = C(3, 5, 0); g.discardLen = 1; /* 7C, no fit */
+    g.deck[0] = CI(84); g.deckLen = 1;
+    r = game_cpu_draw(&g);
+    CHECK(r == AI_DRAW_STOCK && g.cpuTookDiscard == 0);
+    CHECK(g.deckLen == 0 && g.discardLen == 1 && g.cCount == 3);
+}
+
+TEST(ai_hard_takes_jolly_win)
+{
+    GameState g;
+    uint8_t r, i;
+    int m, cards;
+
+    /* 12 hearts 2H..KH + bottom AS: Jolly Hand wins by melding all 12 */
+    blank_state(&g);
+    g.turn = TURN_CPU; g.phase = PHASE_DRAW; g.round = 3;
+    g.hasOpenedCpu = false; g.hasOpenedHuman = true;
+    g.difficulty = DIFF_HARD;
+    for (i = 0; i < 12; i++) g.cHand[i] = CI(i);
+    g.cCount = 12;
+    g.bottom = CI(25); g.hasBottom = true; /* AS */
+
+    r = game_cpu_draw(&g);
+    CHECK(r == AI_DRAW_JOLLY);
+    CHECK(g.cCount == 13 && !g.hasBottom && g.isJollyTurn && g.phase == PHASE_ACTION);
+    game_cpu_think(&g);
+    cards = 0;
+    for (m = 0; m < g.meldCount; m++) cards += g.meldLen[m];
+    CHECK(g.hasOpenedCpu && cards == 12 && g.cCount == 1);
+    game_cpu_discard(&g);
+    CHECK(g.lastWinner == WIN_CPU);
+
+    /* no pure run in hand -> do not gamble on the Jolly Card */
+    blank_state(&g);
+    g.turn = TURN_CPU; g.phase = PHASE_DRAW; g.round = 3;
+    g.hasOpenedCpu = false; g.hasOpenedHuman = true;
+    g.difficulty = DIFF_HARD;
+    {
+        static const uint8_t fives[12] = {
+            3, 16, 29, 42, 57, 70, 83, 96, 52, 53, 106, 107
+        };
+        for (i = 0; i < 12; i++) g.cHand[i] = CI(fives[i]);
+    }
+    g.cCount = 12;
+    g.bottom = CI(25); g.hasBottom = true;
+    g.deck[0] = CI(0); g.deckLen = 1;
+    r = game_cpu_draw(&g);
+    CHECK(r == AI_DRAW_STOCK && g.hasBottom && g.cCount == 13);
+}
+
+TEST(ai_swap_planning_and_obligations)
+{
+    GameState g;
+    AiMove mv;
+    Card jset[] = { C(0, 6, 0), C(1, 6, 0), C(3, 6, 0), JKR(0, 0) }; /* 8H 8S 8C JK(8D) */
+
+    /* useless swap: 8D swapped for joker leaves no way to meld the joker */
+    {
+        Card hand[] = { C(2, 6, 0), C(0, 0, 0) }; /* 8D, 2H */
+        setup_ai_state(&g, hand, 2, true, DIFF_HARD);
+        add_table_meld(&g, jset, 4, true);
+        ai_cpu_move(&g, &mv);
+        CHECK(mv.swapCount == 0);
+    }
+
+    /* useful swap: joker completes 2C-4C-5C -> 2-3-4-5 and goes out */
+    {
+        Card hand[] = { C(2, 6, 0), C(3, 0, 0), C(3, 2, 0), C(3, 3, 0) };
+        uint8_t i, j;
+        setup_ai_state(&g, hand, 4, true, DIFF_HARD);
+        g.turn = TURN_CPU; g.hasOpenedHuman = true;
+        add_table_meld(&g, jset, 4, true);
+        ai_cpu_move(&g, &mv);
+        CHECK(mv.swapCount == 1 && mv.swapMeld[0] == 0 && mv.swapCard[0] == 32);
+        CHECK(mv.meldCount == 1 && mv.meldLen[0] == 4);
+        CHECK(rules_validate(mv.melds[0], mv.meldLen[0]).valid);
+        game_cpu_think(&g);
+        CHECK(g.cpuSwapped && g.cCount == 0);
+        for (i = 0; i < g.meldCount; i++) {
+            for (j = 0; j < g.meldLen[i]; j++) {
+                uint8_t k, l;
+                for (k = i; k < g.meldCount; k++) {
+                    uint8_t start = (k == i) ? (uint8_t)(j + 1) : 0;
+                    for (l = start; l < g.meldLen[k]; l++) {
+                        CHECK(g.melds[i][j].id != g.melds[k][l].id);
+                    }
+                }
+            }
+        }
+        CHECK(game_cpu_discard(&g) == WIN_CPU);
+    }
+
+    /* baseline run using the natural 8D must not duplicate it via a swap */
+    {
+        Card hand[] = { C(2, 6, 0), C(2, 7, 0), C(2, 8, 0), C(3, 0, 0) };
+        uint8_t i, j;
+        setup_ai_state(&g, hand, 4, true, DIFF_HARD);
+        g.turn = TURN_CPU; g.hasOpenedHuman = true;
+        add_table_meld(&g, jset, 4, true);
+        ai_cpu_move(&g, &mv);
+        game_cpu_think(&g);
+        CHECK(g.cCount == 1 && g.meldCount == 2);
+        for (i = 0; i < g.meldCount; i++) {
+            for (j = 0; j < g.meldLen[i]; j++) {
+                uint8_t k, l;
+                for (k = i; k < g.meldCount; k++) {
+                    uint8_t start = (k == i) ? (uint8_t)(j + 1) : 0;
+                    for (l = start; l < g.meldLen[k]; l++) {
+                        CHECK(g.melds[i][j].id != g.melds[k][l].id);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2727,6 +2956,11 @@ int main(void)
     ok &= run_test(ai_medium_easy_and_rng, "ai_medium_easy_and_rng");
     ok &= run_test(ai_pure_and_card_objective, "ai_pure_and_card_objective");
     ok &= run_test(ai_opponent_tracking_and_dead_cards, "ai_opponent_tracking_and_dead_cards");
+    ok &= run_test(ai_complete_meld_generation, "ai_complete_meld_generation");
+    ok &= run_test(ai_hard_layoffs_win, "ai_hard_layoffs_win");
+    ok &= run_test(ai_hard_takes_useful_discard, "ai_hard_takes_useful_discard");
+    ok &= run_test(ai_hard_takes_jolly_win, "ai_hard_takes_jolly_win");
+    ok &= run_test(ai_swap_planning_and_obligations, "ai_swap_planning_and_obligations");
     ok &= run_test(error_paths_leave_state_unchanged, "error_paths_leave_state_unchanged");
     ok &= run_test(save_validation_accepts_valid_states, "save_validation_accepts_valid_states");
     ok &= run_test(save_validation_corrupt_corpus_rejected, "save_validation_corrupt_corpus_rejected");

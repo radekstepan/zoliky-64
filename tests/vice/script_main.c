@@ -25,6 +25,7 @@
 #pragma region( main, 0x0880, 0xA50C, , , {code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
 #pragma section( bss_ai, 0, , , bss )
+#pragma section( ai_code, 0 )
 /* small read-only tables packed at the start of the working-state regions */
 #pragma section( ro_gap_low, 0 )
 #pragma section( ro_gap_mid, 0 )
@@ -35,7 +36,7 @@
 #pragma section( mus_r1, 0 )
 #pragma section( mus_r2, 0 )
 #pragma region( ro_gap_low, 0xA50C, 0xA51B, , , {ro_gap_low} )
-#pragma region( bss_ai, 0xA51B, 0xBA00, , , {ro_gap_ai, bss_ai} )
+#pragma region( bss_ai, 0xA51B, 0xBA00, , , {ro_gap_ai, bss_ai, ai_code} )
 #pragma region( ro_gap_mid, 0xC000, 0xC01D, , , {ro_gap_mid} )
 #pragma region( bss_high, 0xC01D, 0xC622, , , {ro_gap_hi, bss_high} )
 #pragma region( mus_boot, 0xCC00, 0xD000, , , {mus_boot} )

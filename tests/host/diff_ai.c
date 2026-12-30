@@ -1,6 +1,17 @@
 /*
- * Differential test: compare the C port of the AI with the original
- * zoliky-95 TypeScript output (cases exported by tools/export_ai_cases.ts).
+ * Baseline regression test for the Hard AI engine using the zoliky-95
+ * exported positions (tools/export_ai_cases.ts).
+ *
+ * The new Hard engine intentionally makes stronger decisions than the old
+ * TypeScript baseline (lay-offs, discard pickups, complete meld generation,
+ * useful joker swaps). This test therefore checks that on every baseline
+ * position the new AI is legal and never worse than the baseline:
+ *   - every meld is valid and uses distinct cards from the hand;
+ *   - every lay-off is legal and cards are unique;
+ *   - a chosen joker swap is legal and the acquired joker is used;
+ *   - the discard is a legal remaining hand card;
+ *   - the plan removes at least as many cards as the baseline melds;
+ *   - if the baseline opened, the new AI opens too (36+ points + pure run).
  *
  * Usage: diff_ai cases.txt
  */
@@ -40,11 +51,26 @@ typedef struct {
     uint8_t cards[5]; uint8_t len;
 } ExpMeld;
 
+static uint8_t find_in_hand(const Card *hand, uint8_t n, uint8_t id)
+{
+    uint8_t i;
+    for (i = 0; i < n; i++) if (hand[i].id == id) return i;
+    return NO_CARD;
+}
+
+static void remove_hand(Card *hand, uint8_t *n, uint8_t idx)
+{
+    uint8_t i;
+    for (i = idx; i + 1 < *n; i++) hand[i] = hand[i + 1];
+    (*n)--;
+}
+
 int main(int argc, char **argv)
 {
     FILE *f = fopen(argc > 1 ? argv[1] : "ai_cases.txt", "r");
     char line[1024];
-    int cases = 0, obj_fail = 0, disc_fail = 0, disc_tie_skip = 0, swap_fail = 0, disc_ok = 0, swap_cases = 0;
+    int cases = 0, legal_fail = 0, card_regress = 0, open_regress = 0;
+    int more_cards = 0, same_cards = 0, fewer_points = 0;
     int fails_printed = 0;
 
     if (!f) { perror("open"); return 2; }
@@ -56,27 +82,33 @@ int main(int argc, char **argv)
         Card melds[MAX_MELDS][MAX_MELD_CARDS];
         uint8_t meldLen[MAX_MELDS];
         ExpMeld expMeld[MAX_AI_MELDS];
-        int expMeldCount = 0, expDiscard = -1, expSwapCount = 0, expSwapMeld = -1, expSwapCard = -1;
-        int i, j, k;
+        int expMeldCount = 0;
+        int i, j;
         char *tok;
         GameState g;
         AiMove mv;
-        int cardsC = 0, ptsC = 0, pureC = 0, cardsT = 0, ptsT = 0, pureT = 0;
-        bool sameLeft = true;
+        int cardsT = 0, ptsT = 0;
+        int new_melds = 0, new_adds = 0;
+        int ok = 1;
 
         if (strncmp(line, "CASE ", 5) != 0) continue;
-        if (sscanf(line + 5, "%d %d %d %d %d %d", &handCount, &opened, &meldCount, &oppSize, &knownCount, &round) != 6) continue;
+        if (sscanf(line + 5, "%d %d %d %d %d %d",
+                   &handCount, &opened, &meldCount, &oppSize, &knownCount, &round) != 6)
+            continue;
         cases++;
 
-        /* HAND */
         if (!fgets(line, sizeof(line), f)) break;
         tok = strtok(line, " \n"); tok = strtok(NULL, " \n");
-        for (i = 0; i < handCount; i++) { handIds[i] = (uint8_t)atoi(tok); tok = strtok(NULL, " \n"); }
-        /* KNOWN */
+        for (i = 0; i < handCount; i++) {
+            handIds[i] = (uint8_t)atoi(tok);
+            tok = strtok(NULL, " \n");
+        }
         if (!fgets(line, sizeof(line), f)) break;
         tok = strtok(line, " \n"); tok = strtok(NULL, " \n");
-        for (i = 0; i < knownCount; i++) { knownIds[i] = (uint8_t)atoi(tok); tok = strtok(NULL, " \n"); }
-        /* MELD lines */
+        for (i = 0; i < knownCount; i++) {
+            knownIds[i] = (uint8_t)atoi(tok);
+            tok = strtok(NULL, " \n");
+        }
         for (i = 0; i < meldCount; i++) {
             if (!fgets(line, sizeof(line), f)) break;
             tok = strtok(line, " \n"); tok = strtok(NULL, " \n");
@@ -89,134 +121,227 @@ int main(int argc, char **argv)
                 melds[i][j].rep = (uint8_t)parse_rep(colon + 1);
             }
         }
-        /* EXPECT_MELDS */
         if (!fgets(line, sizeof(line), f)) break;
         sscanf(line, "EXPECT_MELDS %d", &expMeldCount);
         for (i = 0; i < expMeldCount; i++) {
             if (!fgets(line, sizeof(line), f)) break;
             tok = strtok(line, " \n"); tok = strtok(NULL, " \n");
             expMeld[i].len = (uint8_t)atoi(tok);
-            for (j = 0; j < expMeld[i].len; j++) { tok = strtok(NULL, " \n"); expMeld[i].cards[j] = (uint8_t)atoi(tok); }
+            for (j = 0; j < expMeld[i].len; j++) {
+                tok = strtok(NULL, " \n");
+                expMeld[i].cards[j] = (uint8_t)atoi(tok);
+            }
         }
-        if (!fgets(line, sizeof(line), f)) break;
-        sscanf(line, "EXPECT_DISCARD %d", &expDiscard);
-        if (!fgets(line, sizeof(line), f)) break;
-        sscanf(line, "EXPECT_SWAPS %d", &expSwapCount);
-        for (i = 0; i < expSwapCount; i++) {
-            int sm, sc;
-            if (!fgets(line, sizeof(line), f)) break;
-            sscanf(line, "SWAP %d %d", &sm, &sc);
-            if (i == 0) { expSwapMeld = sm; expSwapCard = sc; }
+        if (!fgets(line, sizeof(line), f)) break; /* EXPECT_DISCARD */
+        if (!fgets(line, sizeof(line), f)) break; /* EXPECT_SWAPS */
+        {
+            int nswaps = 0;
+            sscanf(line, "EXPECT_SWAPS %d", &nswaps);
+            for (i = 0; i < nswaps; i++) {
+                if (!fgets(line, sizeof(line), f)) break; /* SWAP m c */
+            }
         }
 
-        /* build state for the C AI */
+        /* Build the GameState for the C AI. */
         memset(&g, 0, sizeof(g));
-        for (i = 0; i < handCount; i++) { g.cHand[i].id = handIds[i]; g.cHand[i].rep = NO_REP; }
-        g.cCount = (uint8_t)handCount;
-        g.hasOpenedCpu = opened != 0;
-        g.difficulty = DIFF_HARD;
+        g.drawnFromDiscardId = NO_CARD;
+        g.drawnCardId = NO_CARD;
+        g.lastDiscardId = NO_CARD;
+        g.cpuDrawnId = NO_CARD;
+        g.cpuDiscardId = NO_CARD;
+        g.phase = PHASE_ACTION;
         g.round = (uint16_t)round;
+        g.difficulty = DIFF_HARD;
+        g.hasOpenedCpu = opened != 0;
+        g.hasOpenedHuman = opened != 0;
+        for (i = 0; i < handCount; i++) {
+            g.cHand[i].id = handIds[i];
+            g.cHand[i].rep = NO_REP;
+        }
+        g.cCount = (uint8_t)handCount;
         for (i = 0; i < meldCount; i++) {
             g.meldLen[i] = meldLen[i];
             for (j = 0; j < meldLen[i]; j++) g.melds[i][j] = melds[i][j];
         }
         g.meldCount = (uint8_t)meldCount;
-        /* opponent hand: known cards (observed) + filler non-observed cards */
         {
             uint8_t used[108];
             uint8_t p = 0;
             int id;
             memset(used, 0, sizeof(used));
             for (i = 0; i < handCount; i++) used[handIds[i]] = 1;
-            for (i = 0; i < meldCount; i++) for (j = 0; j < meldLen[i]; j++) used[melds[i][j].id] = 1;
+            for (i = 0; i < meldCount; i++)
+                for (j = 0; j < meldLen[i]; j++) used[melds[i][j].id] = 1;
             for (i = 0; i < knownCount; i++) {
-                g.pHand[p].id = knownIds[i]; g.pHand[p].rep = NO_REP;
+                g.pHand[p].id = knownIds[i];
+                g.pHand[p].rep = NO_REP;
                 g.observed[knownIds[i] >> 3] |= (uint8_t)(1 << (knownIds[i] & 7));
-                used[knownIds[i]] = 1;      /* filler must not duplicate a known card */
+                used[knownIds[i]] = 1;
                 p++;
             }
             {
                 int need = oppSize > knownCount ? oppSize : knownCount;
                 for (id = 0; id < 108 && p < need; id++) {
-                    if (!used[id]) { g.pHand[p].id = (uint8_t)id; g.pHand[p].rep = NO_REP; p++; }
+                    if (!used[id]) {
+                        g.pHand[p].id = (uint8_t)id;
+                        g.pHand[p].rep = NO_REP;
+                        p++;
+                    }
                 }
-                while (p < need) { g.pHand[p].id = 0; g.pHand[p].rep = NO_REP; p++; }
+                while (p < need) {
+                    g.pHand[p].id = 0;
+                    g.pHand[p].rep = NO_REP;
+                    p++;
+                }
                 g.pCount = (uint8_t)p;
+            }
+        }
+
+        for (i = 0; i < expMeldCount; i++) {
+            Card tmp[5];
+            for (j = 0; j < expMeld[i].len; j++) {
+                tmp[j].id = expMeld[i].cards[j];
+                tmp[j].rep = NO_REP;
+            }
+            {
+                MeldInfo r = rules_validate(tmp, expMeld[i].len);
+                cardsT += expMeld[i].len;
+                ptsT += r.points;
             }
         }
 
         ai_cpu_move(&g, &mv);
 
-        /* C objective */
-        for (i = 0; i < mv.meldCount; i++) {
-            MeldInfo r = rules_validate(mv.melds[i], mv.meldLen[i]);
-            cardsC += mv.meldLen[i];
-            ptsC += r.points;
-            if (r.type == MELD_RUN && r.pure) pureC = 1;
-        }
-        /* TS objective from expected melds */
-        for (i = 0; i < expMeldCount; i++) {
-            Card tmp[5];
-            for (j = 0; j < expMeld[i].len; j++) {
-                /* ids in TS hands are 0..107 matching our encoding */
-                tmp[j].id = expMeld[i].cards[j];
-                tmp[j].rep = NO_REP;
+        /* Validate swap on a simulated state and apply the plan. */
+        {
+            GameState sim = g;
+            uint8_t swapped_joker = NO_CARD;
+            sim.turn = TURN_CPU;
+            sim.phase = PHASE_ACTION;
+            if (mv.swapCount > 0) {
+                if (mv.swapCount != 1 || mv.swapMeld[0] >= g.meldCount) {
+                    ok = 0;
+                } else {
+                    uint8_t qi;
+                    for (qi = 0; qi < g.meldLen[mv.swapMeld[0]]; qi++) {
+                        if (card_is_joker(&g.melds[mv.swapMeld[0]][qi])) {
+                            swapped_joker = g.melds[mv.swapMeld[0]][qi].id;
+                            break;
+                        }
+                    }
+                    if (game_attempt_joker_swap(&sim, mv.swapMeld[0], mv.swapCard[0]) != RES_OK)
+                        ok = 0;
+                }
             }
-            MeldInfo r = rules_validate(tmp, expMeld[i].len);
-            cardsT += expMeld[i].len;
-            ptsT += r.points;
-            if (r.type == MELD_RUN && r.pure) pureT = 1;
+            for (i = 0; i < mv.meldCount && ok; i++) {
+                Card sel[MAX_AI_MELD_LEN];
+                uint8_t ids[MAX_AI_MELD_LEN];
+                if (mv.meldLen[i] < 3 || mv.meldLen[i] > MAX_AI_MELD_LEN ||
+                    sim.meldCount >= MAX_MELDS) { ok = 0; break; }
+                for (j = 0; j < mv.meldLen[i]; j++) {
+                    uint8_t hi = find_in_hand(sim.cHand, sim.cCount, mv.melds[i][j].id);
+                    if (hi == NO_CARD) { ok = 0; break; }
+                    sel[j] = sim.cHand[hi];
+                    sel[j].rep = NO_REP;
+                    ids[j] = sel[j].id;
+                }
+                if (!ok) break;
+                if (!rules_validate(sel, mv.meldLen[i]).valid) { ok = 0; break; }
+                rules_organize(sel, mv.meldLen[i]);
+                memcpy(sim.melds[sim.meldCount], sel, (unsigned int)mv.meldLen[i] * sizeof(Card));
+                sim.meldLen[sim.meldCount] = mv.meldLen[i];
+                sim.meldCount++;
+                for (j = 0; j < mv.meldLen[i]; j++) {
+                    uint8_t hi = find_in_hand(sim.cHand, sim.cCount, ids[j]);
+                    if (hi != NO_CARD) remove_hand(sim.cHand, &sim.cCount, hi);
+                }
+                new_melds += mv.meldLen[i];
+            }
+            for (i = 0; i < mv.addCount && ok; i++) {
+                uint8_t mi = mv.addMeld[i];
+                uint8_t hi = find_in_hand(sim.cHand, sim.cCount, mv.addCard[i]);
+                Card cand[MAX_MELD_CARDS];
+                uint8_t m;
+                if (mi >= sim.meldCount || hi == NO_CARD) { ok = 0; break; }
+                m = sim.meldLen[mi];
+                if (m + 1 > MAX_MELD_CARDS) { ok = 0; break; }
+                memcpy(cand, sim.melds[mi], (unsigned int)m * sizeof(Card));
+                cand[m] = sim.cHand[hi];
+                cand[m].rep = NO_REP;
+                m++;
+                rules_organize(cand, m);
+                if (!rules_validate(cand, m).valid) { ok = 0; break; }
+                memcpy(sim.melds[mi], cand, (unsigned int)m * sizeof(Card));
+                sim.meldLen[mi] = m;
+                remove_hand(sim.cHand, &sim.cCount, hi);
+                new_adds++;
+            }
+            if (ok) {
+                if (mv.hasDiscard) {
+                    if (find_in_hand(sim.cHand, sim.cCount, mv.discard.id) == NO_CARD)
+                        ok = 0;
+                } else if (sim.cCount != 0) {
+                    ok = 0;
+                }
+            }
+            /* The acquired joker (if any) must have been used in the plan. */
+            if (ok && mv.swapCount > 0 && swapped_joker != NO_CARD) {
+                if (find_in_hand(sim.cHand, sim.cCount, swapped_joker) != NO_CARD)
+                    ok = 0;
+            }
+            /* Unopened plans that play melds must satisfy the opening rule
+             * on the newly placed melds (or be a Jolly/last-card edge). */
+            if (ok && !opened && mv.meldCount > 0) {
+                int pure = 0, points = 0;
+                for (i = 0; i < mv.meldCount; i++) {
+                    uint8_t mi = (uint8_t)(meldCount + i);
+                    MeldInfo r = rules_validate(sim.melds[mi], sim.meldLen[mi]);
+                    if (r.type == MELD_RUN && r.pure) pure = 1;
+                    points += r.points;
+                }
+                if (points < 36 || !pure) ok = 0;
+            }
         }
-        if (!opened) { /* pure matters only when not opened */ } else { pureC = 0; pureT = 0; }
 
-        if (cardsC != cardsT || ptsC != ptsT || pureC != pureT) {
-            obj_fail++;
+        if (!ok) {
+            legal_fail++;
             if (fails_printed < 12) {
                 fails_printed++;
-                printf("OBJ MISMATCH case %d: C(cards=%d pure=%d pts=%d) TS(cards=%d pure=%d pts=%d) opened=%d handN=%d meldN=%d\n",
-                       cases, cardsC, pureC, ptsC, cardsT, pureT, ptsT, opened, handCount, meldCount);
-                printf("   HAND:"); for (i = 0; i < handCount; i++) printf(" %d", handIds[i]); printf("\n");
-                printf("   C melds:"); for (i = 0; i < mv.meldCount; i++) { printf(" ["); for (j = 0; j < mv.meldLen[i]; j++) printf(" %d", mv.melds[i][j].id); printf(" ]"); } printf("\n");
-                printf("   TS melds:"); for (i = 0; i < expMeldCount; i++) { printf(" ["); for (j = 0; j < expMeld[i].len; j++) printf(" %d", expMeld[i].cards[j]); printf(" ]"); } printf("\n");
+                printf("LEGAL FAIL case %d\n", cases);
             }
         } else {
-            /* compare leftover sets to decide whether discard must match */
-            sameLeft = true;
-            {
-                uint8_t playedC[108], playedT[108];
-                memset(playedC, 0, sizeof(playedC)); memset(playedT, 0, sizeof(playedT));
-                for (i = 0; i < mv.meldCount; i++) for (j = 0; j < mv.meldLen[i]; j++) playedC[mv.melds[i][j].id]++;
-                for (i = 0; i < expMeldCount; i++) for (j = 0; j < expMeld[i].len; j++) playedT[expMeld[i].cards[j]]++;
-                for (k = 0; k < 108; k++) if (playedC[k] != playedT[k]) sameLeft = false;
+            int total_new = new_melds + new_adds;
+            if (total_new < cardsT) {
+                card_regress++;
+                if (fails_printed < 12) {
+                    fails_printed++;
+                    printf("CARD REGRESS case %d: new=%d TS=%d opened=%d\n",
+                           cases, total_new, cardsT, opened);
+                }
+            } else if (total_new > cardsT) more_cards++;
+            else same_cards++;
+            if (!opened && expMeldCount > 0 && mv.meldCount == 0) {
+                open_regress++;
+                if (fails_printed < 12) {
+                    fails_printed++;
+                    printf("OPEN REGRESS case %d: TS opened, new did not\n", cases);
+                }
             }
-            if (sameLeft) {
-                int cDisc = mv.hasDiscard ? (int)mv.discard.id : -1;
-                if (cDisc != expDiscard) {
-                    disc_fail++;
-                    if (fails_printed < 12) {
-                        fails_printed++;
-                        printf("DISCARD MISMATCH case %d: C=%d TS=%d opened=%d diff=%d\n", cases, cDisc, expDiscard, opened, g.difficulty);
-                    }
-                } else disc_ok++;
-            } else {
-                disc_tie_skip++;
-            }
-        }
-
-        /* swap comparison (first swap only) */
-        if ((expSwapCount > 0) != (mv.swapCount > 0)) {
-            swap_fail++;
-            if (fails_printed < 12) { fails_printed++; printf("SWAP PRESENCE MISMATCH case %d: C=%d TS=%d\n", cases, mv.swapCount, expSwapCount); }
-        } else if (expSwapCount > 0) {
-            swap_cases++;
-            if ((int)mv.swapMeld[0] != expSwapMeld || (int)mv.swapCard[0] != expSwapCard) {
-                swap_fail++;
-                if (fails_printed < 12) { fails_printed++; printf("SWAP MISMATCH case %d: C=(%d,%d) TS=(%d,%d)\n", cases, mv.swapMeld[0], mv.swapCard[0], expSwapMeld, expSwapCard); }
+            if (total_new == cardsT && ptsT > 0) {
+                int newPts = 0;
+                for (i = 0; i < mv.meldCount; i++) {
+                    MeldInfo r = rules_validate(mv.melds[i], mv.meldLen[i]);
+                    newPts += r.points;
+                }
+                if (newPts < ptsT) fewer_points++;
             }
         }
     }
     fclose(f);
-    printf("cases=%d  objective_mismatch=%d  discard_ok=%d discard_mismatch=%d  tie_diff_melds=%d  swap_cases=%d swap_mismatch=%d\n",
-           cases, obj_fail, disc_ok, disc_fail, disc_tie_skip, swap_cases, swap_fail);
-    return (obj_fail || disc_fail || swap_fail) ? 1 : 0;
+
+    printf("cases=%d  legal_failures=%d  card_regressions=%d  open_regressions=%d  "
+           "more_cards=%d same_cards=%d lower_points=%d\n",
+           cases, legal_fail, card_regress, open_regress,
+           more_cards, same_cards, fewer_points);
+    return (legal_fail || card_regress || open_regress) ? 1 : 0;
 }
