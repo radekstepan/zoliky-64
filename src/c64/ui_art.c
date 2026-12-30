@@ -5,6 +5,7 @@
 #include "gfx.h"
 #include "assets.h"
 #include "cards_render.h"
+#include <c64/vic.h>
 
 /* shared horizontal rule patterns (data section) */
 const uint8_t line_bot[8]   = { 0, 0, 0, 0, 0, 0, 0, 0xFF };
@@ -19,12 +20,10 @@ void hline(uint8_t row, const uint8_t *pat)
     for (i = 1; i <= 38; i++) gfx_cell(i, row, pat, COL_PURPLE, COL_BLUE);
 }
 
-/* the arrow sprite is only shown above the focused hand card on the table */
+/* hide all hardware sprites (hand arrow and win-screen confetti) */
 void sprites_off(void)
 {
-    gfx_sprite_hide(0);
-    gfx_sprite_hide(1);
-    gfx_sprite_hide(2);
+    vic.spr_enable = 0;
 }
 
 /* yellow selection bar with a right arrow and compact label */

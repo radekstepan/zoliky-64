@@ -154,6 +154,10 @@ static bool iec_eoib(void)
 
 /* Sender byte transfer. The caller holds interrupts masked through the bit
  * timing and ACK check; only the initial wait_line() poll is interruptible. */
+static bool iec_writeb(uint8_t b);
+/* 64-byte alignment keeps the bit-loop BNE within one 6502 page so its
+ * taken-branch timing never gains the page-cross penalty (1541 serial timing). */
+#pragma align(iec_writeb, 64)
 static bool iec_writeb(uint8_t b)
 {
     uint8_t i;

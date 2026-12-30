@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save 38_meld_focus_redraw 39_title_menu_redraw 40_menu_redraw 41_help_redraw"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save 38_meld_focus_redraw 39_title_menu_redraw 40_menu_redraw 41_help_redraw 42_intro_slide 43_confetti_fall"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -781,6 +781,75 @@ if scenario_selected 41_help_redraw 15000000; then
             pass "$name help_page=$np full_frame=$nl ($size bytes)"
         else
             fail "$name help_page=${np:-0} (want 4) full=$nl (want 1) size=$size"
+        fi
+    fi
+fi
+
+if scenario_selected 42_intro_slide 20000000; then
+    name=42_intro_slide
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 8 50 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        gf=$(awk '$0 ~ /: gfx_felt, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        ds=$(awk '$0 ~ /: draw_stock, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        cf=$(awk '$0 ~ /: card_draw_front, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        printf 'trace exec %s\ntrace exec %s\ntrace exec %s\n' "$gf" "$ds" "$cf" > "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 20000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        size=$(wc -c < "$out" | tr -d ' ')
+        stats=$(awk -v gf="$gf" -v ds="$ds" -v cf="$cf" '
+            /Trace  exec/ {
+                a=$4; sub(/\)/, "", a); n++;
+                if (n <= 10 && a != gf) bad=1;
+                if (n == 11 && a != ds) bad=2;
+                if (n == 12 && a != cf) bad=3;
+                if (a == gf) ng++;
+                if (a == cf) nc++;
+            }
+            END { print bad+0, ng+0, nc+0 }' "$monlog" 2>/dev/null)
+        bad=$(echo "$stats" | awk '{print $1+0}')
+        ng=$(echo "$stats" | awk '{print $2+0}')
+        nc=$(echo "$stats" | awk '{print $3+0}')
+        if [ "$size" -ge 10000 ] && [ "${bad:-1}" -eq 0 ] && \
+           [ "${ng:-0}" -ge 10 ] && [ "${nc:-0}" -ge 10 ]; then
+            pass "$name 10 felt strips -> stock -> $nc card draws ($size bytes)"
+        else
+            fail "$name order bad=$bad felt=$ng card_draws=$nc size=$size"
+        fi
+    fi
+fi
+
+if scenario_selected 43_confetti_fall 20000000; then
+    name=43_confetti_fall
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 11 260 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        printf 'trace store d015\ntrace store d003\n' > "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 20000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        size=$(wc -c < "$out" | tr -d ' ')
+        en=$(grep -c 'STA \$D015.*A:FE' "$monlog" 2>/dev/null || true)
+        ys=$(sed -n 's/.*STA \$D003,X.*A:\([0-9A-F][0-9A-F]\).*/\1/p' "$monlog" 2>/dev/null)
+        prev=""; steps=0; bad=0
+        for y in $ys; do
+            if [ -n "$prev" ]; then
+                p=$((16#$prev)); c=$((16#$y))
+                if [ $(( (c - p + 256) % 256 )) -ne 1 ]; then bad=1; fi
+                steps=$((steps + 1))
+            fi
+            prev=$y
+        done
+        if [ "$size" -ge 10000 ] && [ "${en:-0}" -ge 1 ] && \
+           [ "$steps" -ge 80 ] && [ "$bad" -eq 0 ]; then
+            pass "$name sprites enabled, $steps falling y updates ($size bytes)"
+        else
+            fail "$name enable=$en steps=$steps bad=$bad size=$size"
         fi
     fi
 fi

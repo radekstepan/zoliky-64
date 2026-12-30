@@ -19,25 +19,48 @@ uint8_t over_rank;
 #pragma bss( bss )
 
 #pragma data( data )
-/* win-screen confetti: six 2x2 pieces per selected cell; each entry is a
- * column byte followed by a byte holding the row (high 5 bits) and colour */
-static const uint8_t conf_pat[8] = {
-    0xCC, 0xCC, 0x33, 0x33, 0x00, 0x00, 0xC3, 0xC3
-};
-static const uint8_t conf_pos[32] = {
-    0x04, 0x0F, 0x1F, 0x0B, 0x0A, 0x19, 0x1B, 0x1A,
-    0x02, 0x35, 0x20, 0x37, 0x12, 0x3B, 0x06, 0x52,
-    0x23, 0x51, 0x15, 0x67, 0x0A, 0x74, 0x25, 0x73,
-    0x1A, 0x7A, 0x16, 0x9D, 0x24, 0xA7, 0x0B, 0xB1,
+static const uint8_t conf_col[7] = {
+    COL_WHITE, COL_YELLOW, COL_CYAN, COL_RED, COL_PURPLE, COL_LTGREEN, COL_ORANGE
 };
 #pragma data( data )
 
-static void over_confetti(void)
+/* Falling win-screen confetti uses hardware sprites 1-7 with a shared 4x4
+ * block pattern in sprite block $FE ($FF80), leaving sprite 0's arrow alone. */
+static void over_confetti_init(void)
 {
-    uint8_t i;
-    for (i = 0; i < 32; i += 2) {
-        uint8_t b = conf_pos[i + 1];
-        gfx_cell(conf_pos[i], (uint8_t)(b >> 3), conf_pat, (uint8_t)(b & 7), COL_BLUE);
+    volatile uint8_t *pat = (volatile uint8_t *)0xFF80u;
+    volatile uint8_t *sptr = (volatile uint8_t *)0xCFF9u;
+    volatile uint8_t *xreg = (volatile uint8_t *)0xD002u;
+    volatile uint8_t *yreg = (volatile uint8_t *)0xD003u;
+    volatile uint8_t *creg = (volatile uint8_t *)0xD028u;
+    uint8_t *st = (uint8_t *)tm_msg;
+    uint8_t x = 25, y = 46, i;
+    for (i = 0; i < 4; i++) pat[i * 3] = 0xF0;
+    for (i = 0; i < 7; i++) {
+        sptr[i] = 0xFE;
+        creg[i] = conf_col[i];
+        st[i] = y;
+        xreg[i * 2] = x;
+        yreg[i * 2] = y;
+        x = (uint8_t)(x + 43);
+        y = (uint8_t)(y + 8);
+    }
+    *((volatile uint8_t *)0xD010u) = 0x80;   /* sprite 7 x MSB */
+    *((volatile uint8_t *)0xD015u) = 0xFE;   /* enable sprites 1-7 */
+}
+
+static void over_confetti_step(void)
+{
+    volatile uint8_t *yreg = (volatile uint8_t *)0xD003u;
+    uint8_t *st = (uint8_t *)tm_msg;
+    uint8_t i, j = 0, spd = 1;
+    for (i = 0; i < 7; i++) {
+        uint8_t y = (uint8_t)(st[i] + spd);
+        if (y >= 250) y = (uint8_t)(y - 200);
+        st[i] = y;
+        yreg[j] = y;
+        j = (uint8_t)(j + 2);
+        spd = (uint8_t)(3 - spd);
     }
 }
 
@@ -87,7 +110,7 @@ void over_draw(void)
     int8_t sc;
 
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
-    if (over_won) over_confetti();
+    if (over_won) over_confetti_init();
     gfx_text_center(2, over_won ? "ROUND COMPLETE" : "ROUND OVER", COL_CYAN, COL_BLUE);
 
     if (over_won) {
@@ -144,13 +167,14 @@ void ui_enter_over(void)
 
 void ui_over_frame(void)
 {
+    over_confetti_step();
     if (input_event(IN_LEFT) || input_event(IN_RIGHT)) {
         over_sel = (uint8_t)(1 - over_sel);
         sfx_play(SFX_SELECT);
         over_draw_choice();
     } else if (input_event(IN_FIRE)) {
         storage_flush_settings();
-        if (over_sel == 0) game_start_new();
+        if (over_sel == 0) { sprites_off(); game_start_new(); }
         else ui_enter_title();
     } else if (input_event(IN_CANCEL) || input_event(IN_MENU)) {
         storage_flush_settings();

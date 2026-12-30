@@ -101,17 +101,21 @@ cell.** Reasons:
   cells instead of painting wide black bars; the dynamic meld header is
   cleared with `gfx_felt()` first so a shorter count leaves no trailing
   glyphs or a black extension to the left.
-* Hardware sprites are used only for the **selection/cursor arrow** above the
-  focused hand card (sprite 0, 24×21, yellow); the sprite pattern lives in the
-  unused tail of the bitmap block. All other indicators are in-bitmap
-  (lifted/selected cards, yellow highlight bars, coloured frames).
+* Hardware sprites are used for the **selection/cursor arrow** above the
+  focused hand card (sprite 0, 24×21, yellow, block `$FD` at `$FF40`) and, on
+  the win screen only, for seven **falling confetti** pieces (sprites 1–7, a
+  shared 4×4 block pattern in block `$FE` at `$FF80`). Play hides all sprites
+  via `vic.spr_enable = 0`; other indicators are in-bitmap (lifted/selected
+  cards, yellow highlight bars, coloured frames).
 * Text rendering and drawing are incremental: the game screen tracks 16
   dirty component flags (`g_dirty`/`g_dirty2`) and `game_render_next()`
   paints one bounded component per PAL frame so a turn never blocks on one
-  huge redraw. Table felt is repainted in 2-row bands, the meld area clears
-  in two horizontal halves, each meld card is drawn on its own frame, hand
-  updates use 2-column bands, and the action bar and status line split their
-  background fill and text labels across two frames. Changing table focus
+  huge redraw. Full-screen occasions wipe the table felt left-to-right across
+  the whole 40×25 screen in four-column strips, then draw the stock, Jolly
+  card and hand cards (2-column reveal bands) before the rest of the chrome;
+  the meld area clears in two horizontal halves, each meld card is drawn on
+  its own frame, and the full action bar and status-row clear are single
+  bounded jobs. Changing table focus
   between two melds queues only the old/new meld card ranges on the shared
   one-card-per-frame `D2_FLASH` pass (multi-band layouts fall back to a full
   meld redraw), and a full-screen schedule clears `D2_FLASH` so it does not
@@ -151,8 +155,8 @@ AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
 occupy `$A51B–$B9FB` (5 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A217` (code 37 280 B, data 2 039 B, empty `bss`, 683 B soft stack,
-74 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A203` (code 37 293 B, data 2 006 B, empty `bss`, 683 B soft stack,
+94 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -376,8 +380,9 @@ input mapping.
    `$0400–$07FF`, before `gfx_init()` clears the colour matrix that shares
    the `$CC00` range at load time.
 3. `gfx_init()`: VIC bank 3, `$D018 = $38`, `$D011 = $3B`, `$D016 = $08`,
-   border/background black, clear bitmap and colour matrix, set sprite
-   pointers, load the arrow sprite.
+   border/background black, clear the bitmap and both sprite-pattern blocks
+   (`$E000–$FFBF`) and the colour matrix, set all sprite pointers to the
+   arrow block `$FD` and copy the arrow sprite to `$FF40`.
 4. `sound_irq_init()`: install the RAM IRQ vector `$FFFE/$FFFF`
    (`music_irq_hw`) and the KERNAL-mode `$0314/$0315` vector
    (`music_irq_kernal`), disable CIA1 timer IRQs, enable the VIC raster IRQ
@@ -484,13 +489,14 @@ Layout constants at the top of `ui_game_render.c` mirror the reference mock-up:
 Rendering dirty flags (`g_dirty`/`g_dirty2`, 16 components) are drained by
 `game_render_next()`, one bounded job per frame; `ui_busy()` blocks new game
 input dispatch until the queue is empty while the raster IRQ continues
-latching edges. The jobs repaint table felt rows (2-row bands), headers,
-top row, CPU info, banner, Jolly, stock, discard, the meld region (two-half
-clear plus per-card incremental draws), table focus, split action bar,
-2-column hand bands, split status line, incremental meld flash, meld header
-and empty-table message. `D2_JOLLY` runs before `D2_STOCK`; after drawing the
-Jolly Card `draw_jolly()` sets `D2_STOCK` so the following bounded job draws
-the stock pile over the card's hidden top row. Hand/meld layout (`meld_posX`, `meld_bandOf`) is
+latching edges. The jobs wipe the full-screen table felt in 4-column strips
+on full redraws, then draw stock, Jolly and hand cards first, followed by
+headers, top row, CPU info, banner, discard, the meld region (two-half clear
+plus per-card incremental draws), table focus, single-pass action bar,
+2-column hand bands, direct-clear status line, incremental meld flash, meld
+header and empty-table message. `D2_STOCK` and `D2_JOLLY` are prioritised
+early; `draw_jolly()` refreshes the stock pile synchronously over the Jolly
+Card's hidden top row. Hand/meld layout (`meld_posX`, `meld_bandOf`) is
 precomputed for hit/selection/band display; `layout_melds()` clamps every
 meld's packed width to `MELD_AREA_W` (29 cells), `card_draw_front()` rejects
 columns past `clipR`, and `draw_meld_hdr()` appends `+` when any meld is
@@ -498,14 +504,18 @@ clipped, so a 14-card run (13 natural + joker, the longest valid run) keeps
 its last card inside columns 37–39 instead of wrapping column 40 into the
 stock column of the next row.
 
-The round-over screen (`ui_over.c`) draws the blue framed result box and,
-on a win only, calls `over_confetti()` before the text: 16 scattered cells
-from `conf_pos` (two bytes per cell: column, then `row << 3 | colour`) each
-stamp the 6-piece 2x2 `conf_pat` pattern in a palette colour. Text and button
-cells drawn afterwards overwrite any confetti underneath, so only open areas
-keep pieces. Win/loss share the `CPU HAD`/`YOU HAD`, cards-left and score
-formatting paths (`text_appi` prints the signed score), and both buttons use
-14-cell backgrounds cleared in one loop.
+The round-over screen (`ui_over.c`) draws the blue framed result box and, on
+a win only, sets up seven falling confetti pieces on hardware sprites 1–7:
+`over_confetti_init()` writes a 4×4 block pattern to `$FF80` (block `$FE`),
+sets sprite pointers/colours/X positions, seeds each sprite Y near the top
+(46–94) and enables sprites 1–7 (`$D015 = $FE`, sprite 7 X MSB in `$D010`).
+`over_confetti_step()` runs once per over-screen frame, advancing each
+sprite's stored Y (kept in the unused `tm_msg` scratch) by alternating 1/2 px
+per frame and wrapping from the bottom (`>= 250`) back to the top (`- 200`);
+sprites are disabled on every other screen and on leaving the win screen.
+Win/loss share the `CPU HAD`/`YOU HAD`, cards-left and score formatting paths
+(`text_appi` prints the signed score), and both buttons use 14-cell
+backgrounds cleared in one loop.
 
 The human turn is driven by `game_handle_input()` using logical actions:
 hotkeys (`D`, `P`, `M`, `X`, `J`, `U`, `S`, `H`, `Q`, `DEL`, fire) or zones
@@ -590,7 +600,10 @@ tick can interrupt disk I/O). `sound_init()` resets SID and the player;
 The IEC byte sender (`iec_writeb()`) waits for the listener's DATA release and
 then holds the bus for `delay(15)` before clocking the eight data bits; this
 settle gap keeps the cycle-exact 1541 handshake deterministic after code
-timing shifts (including large `ZOLIKY.SAV` writes). `ui_enter_title()` calls `music_start()`, so returning to the title after the
+timing shifts (including large `ZOLIKY.SAV` writes). `iec_writeb()` is
+64-byte aligned with `#pragma align` so its bit-loop branch never crosses a
+6502 page boundary (which would add one cycle per taken iteration and shift
+the serial bit clock). `ui_enter_title()` calls `music_start()`, so returning to the title after the
 round-over screen (which calls `music_stop()`) or from the pause menu
 restarts the theme when MUSIC is ON and stays silent when it is OFF. MUSIC
 OFF/ON in Settings therefore yields clean silence and a clean restart; the
@@ -747,8 +760,8 @@ rebuilding it), so high scores and settings survive emulator restarts.
   returns the start of `ai_ram` for save staging; the code section is after
   all BSS and never overwritten by the loader. `check_map.py` includes
   `ai_code` code objects in its call-graph/stack analysis and validates the
-  section inside the `bss_ai` region; production `main` code+data is 39 319 B
-  (code 37 280 B, data 2 039 B, empty BSS) with 74 B free before the stack
+  section inside the `bss_ai` region; production `main` code+data is 39 299 B
+  (code 37 293 B, data 2 006 B, empty BSS) with 94 B free before the stack
   at `$A261`; dynamic STACK usable is 271 B (worst path 0 B, margin 271 B),
   PRG 51 201 B.
 * **Verification**: `make test` runs 55 engine tests (including complete
@@ -765,8 +778,10 @@ rebuilding it), so high scores and settings survive emulator restarts.
   engine has fixed opening/round values rather than a rule-editor UI, because
   the full feature set fills the 64 KB address space (see [RULES.md](RULES.md)
   for every constant to change for house rules).
-* No animations beyond card lift/highlight, meld flash and the sprite arrow;
-  the win-screen confetti is static; no bitmap double buffer.
+* No bitmap double buffer; motion is done with bounded per-frame scheduler
+  jobs or hardware sprites: the new-game full-screen felt slide/deal reveal,
+  card lift/highlight, meld flash, the sprite arrow and the win-screen
+  falling confetti (sprites 1–7).
 * No floppy fast-loader: runtime disk I/O uses the standard CBM IEC bit-bang
   protocol in `iec.c` (slower or comparable to stock KERNAL; bounded line/bit
   timeouts, interruptible long line waits and byte-boundary `irq_window()`

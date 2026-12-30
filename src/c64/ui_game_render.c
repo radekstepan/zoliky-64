@@ -767,7 +767,8 @@ static void draw_hand_band_step(void)
 
 void ui_update_sprites(void)
 {
-    if (screen == SCR_GAME && g_zone == ZONE_HAND && game.turn == TURN_HUMAN && game.pCount > 0) {
+    if (screen == SCR_GAME && g_zone == ZONE_HAND && game.turn == TURN_HUMAN &&
+        game.pCount > 0 && !(g_dirty2 & (D2_TABLE | D2_STOCK))) {
         uint8_t c;
         clamp_hand_focus();
         c = (uint8_t)(g_handX0 + (uint8_t)g_handFocus * ((game.pCount <= 13) ? 3 : 2));
@@ -775,18 +776,17 @@ void ui_update_sprites(void)
     } else {
         gfx_sprite_hide(0);
     }
-    gfx_sprite_hide(1);
-    gfx_sprite_hide(2);
 }
 
 void game_render_next(void)
 {
+    /* Full-screen redraws wipe the table felt left-to-right across the whole
+     * UI, then draw the stock/Jolly pile and hand cards before the rest of
+     * the chrome so a new game slides in cleanly instead of flickering. */
     if (g_dirty2 & D2_TABLE) {
-        uint8_t y = g_feltRow ? g_feltRow : 3;
-        uint8_t h = (y == 15) ? 1 : 2;
-        gfx_felt(0, y, 40, h, table_color);
-        g_feltRow = (uint8_t)(y + h);
-        if (g_feltRow > 15) {
+        gfx_felt(g_feltRow, 0, 4, 25, table_color);
+        g_feltRow = (uint8_t)(g_feltRow + 4);
+        if (g_feltRow >= 40) {
             g_feltRow = 0;
             g_dirty2 &= (uint8_t)~D2_TABLE;
             g_dirty &= (uint8_t)~DIRTY_MELDS;
@@ -801,6 +801,15 @@ void game_render_next(void)
 
         return;
     }
+    if (g_dirty2 & D2_STOCK) {
+        draw_stock(); g_dirty2 &= (uint8_t)~D2_STOCK; return;
+    }
+    if (g_dirty2 & D2_JOLLY) {
+        draw_jolly(); g_dirty2 &= (uint8_t)~D2_JOLLY; return;
+    }
+    if (g_dirty & DIRTY_HAND) {
+        draw_hand_band_step(); return;
+    }
     if (g_dirty2 & D2_HEADERS) {
         draw_headers(); g_dirty2 &= (uint8_t)~D2_HEADERS; return;
     }
@@ -812,12 +821,6 @@ void game_render_next(void)
     }
     if (g_dirty & DIRTY_BANNER) {
         draw_banner(); g_dirty &= (uint8_t)~DIRTY_BANNER; return;
-    }
-    if (g_dirty2 & D2_JOLLY) {
-        draw_jolly(); g_dirty2 &= (uint8_t)~D2_JOLLY; return;
-    }
-    if (g_dirty2 & D2_STOCK) {
-        draw_stock(); g_dirty2 &= (uint8_t)~D2_STOCK; return;
     }
     if (g_dirty2 & D2_DISC) {
         draw_discard(); g_dirty2 &= (uint8_t)~D2_DISC; return;
@@ -834,9 +837,6 @@ void game_render_next(void)
         draw_action_bar();
         g_dirty &= (uint8_t)~DIRTY_ACTION;
         return;
-    }
-    if (g_dirty & DIRTY_HAND) {
-        draw_hand_band_step(); return;
     }
     if (g_dirty & DIRTY_STATUS) {
         draw_status();

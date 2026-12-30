@@ -4,6 +4,39 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.41 — 2026-12-30
+
+### Patch changes
+
+- New-game intro: full-screen redraws now slide the felt pattern in
+  left-to-right across the whole 40×25 UI in 4-column strips, then draw the
+  stock/Jolly pile and reveal the hand cards before the remaining chrome,
+  instead of the previous top-down table-band flicker. The hand-focus arrow
+  stays hidden during the wipe and stock draw.
+- Win-screen confetti: replace the static 16-cell bitmap pattern with seven
+  animated hardware-sprite pieces (sprites 1–7, 4×4 block pattern in `$FF80`
+  block `$FE`) that fall top-to-bottom at alternating speeds and wrap until
+  the win screen exits; sprites are hidden on every other screen. `gfx_init`
+  clears `$E000–$FFBF`, the redundant `gfx_sprite_setup` helper is gone, and
+  `sprites_off()` clears `vic.spr_enable` directly.
+- Align `iec_writeb()` to 64 bytes so its bit-loop branch never crosses a
+  6502 page boundary; the previous code shift could add a cycle per taken
+  iteration and truncate the last byte of `ZOLIKY.SAV` in some builds.
+- Tests: add `42_intro_slide` (trace 10 felt strips → stock → card draws) and
+  `43_confetti_fall` (sprites enabled + 141 increasing falling-Y updates);
+  54/54 VICE scenarios pass. `28_frame_budget` runs 57 jobs with worst 19,351
+  cycles (min 530); `27_cpu_ai_budget` measured 2,659,913 cycles.
+- Memory/layout: code 37,293 B, data 2,006 B (−33 B; static confetti tables
+  replaced by a 7 B colour table), BSS 0 B, 94 B free before the stack at
+  `$A261`; stack 683 B (273 B STACK / 271 B usable, 401 B static frames, 9 B
+  `sstack`, worst dynamic 0 B, margin 271 B); `bss_ai`/`ai_code` end `$B9FB`
+  (5 B before `mus_r1`), `bss_high` ends `$C61F`, PRG 51,201 B. Tightest
+  scripted builds `38_meld_focus_redraw` (step 33) and `22_read_wedge` (step
+  99) end `$A232` / `$A22C` with 47 B / 53 B free (37,340 B / 37,334 B code +
+  2,006 B data; STACK 308 B / 269 B usable); `30_wide_meld` step 27 `$A204`
+  (93 B free), `31_title_music` step 28 `$A1F0` (113 B free). Changeset:
+  [`0042-new-game-intro-confetti.md`](.changeset/0042-new-game-intro-confetti.md)
+
 ## 0.1.40 — 2026-12-30
 
 ### Patch changes

@@ -151,7 +151,6 @@ void game_start_new(void)
     game_enter_common();
     sfx_play(SFX_DEAL);
     g_set_msg("DISCARD ONE CARD TO START THE GAME", COL_YELLOW, 90);
-    g_dirty |= DIRTY_STATUS;
 }
 
 void ui_enter_game_loaded(void)
@@ -171,7 +170,6 @@ void ui_enter_game_loaded(void)
     g_actionFocus = 0;
     game_enter_common();
     g_set_msg("SAVED GAME LOADED", COL_LTGREEN, 60);
-    g_dirty |= DIRTY_STATUS;
 }
 
 static void handle_game_over(uint8_t winner)

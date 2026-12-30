@@ -35,8 +35,10 @@ Ultimate-specific hardware or APIs.
   font, card backs, narrow 4×5-cell full cards with full-width centre suit
   pips, 4×4-cell meld cards, rounded title cards, pips and suit symbols,
   compact 4-cell `STOCK` header, Jolly Card peeking from under the stock pile,
-  framed selection/highlight, felt dither, multicolour confetti on the win
-  screen, hardware sprite arrow over the focused card, separate title, help,
+  framed selection/highlight, felt dither, a horizontal felt slide-in/deal
+  animation when a new game starts and animated hardware-sprite confetti
+  falling top-to-bottom on the win screen, hardware sprite arrow over the
+  focused card, separate title, help,
   pause, settings, Hall of Fame, input-test and round-over screens.
 * **SID sound**: the exact BAL8TRO soundtrack by Jammer ported intact as a
   25-register, three-voice SID snapshot player (fast pulse arpeggios/chords,
@@ -146,7 +148,7 @@ make check-parity # verify production/scripted region, stack, source and flag pa
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
 make test       # map/parity + 55 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
 make ai-battle  # fast host AI battle suite; BATTLE_GAMES=10000 make ai-battle for a long run
-make vice-test  # 52 scripted VICE integration checks (x64sc + c1541)
+make vice-test  # 54 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots

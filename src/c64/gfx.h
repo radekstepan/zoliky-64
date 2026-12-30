@@ -4,7 +4,8 @@
  * Memory map (VIC bank 3 = $C000-$FFFF):
  *   $CC00-$CFE7  screen colour matrix (1000 bytes), sprite pointers at $CFF8
  *   $E000-$FF3F  bitmap (8000 bytes, RAM under the KERNAL ROM: write with $01=$35)
- *   $FF40-$FF7F  sprite pattern (unused tail of the bitmap block)
+ *   $FF40-$FF7F  sprite 0 arrow pattern (block $FD)
+ *   $FF80-$FFBF  falling win-screen confetti pattern (block $FE, sprites 1-7)
  */
 #ifndef ZOLIKY_GFX_H
 #define ZOLIKY_GFX_H
@@ -39,7 +40,6 @@ void gfx_text_r1(uint8_t col, uint8_t row, const char *s, uint8_t fg, uint8_t bg
 void gfx_text_center_c6(uint8_t row, const char *s, uint8_t fg, uint8_t bg);
 
 /* hardware sprites (0..7) */
-void gfx_sprite_setup(uint8_t i, const uint8_t *pat64, uint8_t color);
 void gfx_sprite_show(uint8_t i, int16_t x, uint8_t y);
 void gfx_sprite_hide(uint8_t i);
 

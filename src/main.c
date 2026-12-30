@@ -7,9 +7,9 @@
  *
  * Memory map (see docs/MEMORY.md; enforced per build by tools/check_map.py):
  *   $0801-$087F  BASIC stub + Oscar64 startup
- *   $0880-$9A1F  program code (37,280 B in the production build)
- *   $9A20-$A216  read-only data (2,039 B)
- *   $A217-$A260  free padding before the soft stack (74 B)
+ *   $0880-$9A2C  program code (37,293 B in the production build)
+ *   $9A2D-$A202  read-only data (2,006 B)
+ *   $A203-$A260  free padding before the soft stack (94 B)
  *   $A261-$A50B  soft stack (683 B: 273 B STACK + 401 B static + 9 B sstack)
  *   $A50C-$A51A  ro_gap_low packed read-only table (v_cont)
  *   $A51B-$A5B2  ro_gap_ai packed read-only tables (152 B)
@@ -29,7 +29,8 @@
  *   $CC00-$CFE7  VIC hires colour matrix, $CFF8-$CFFF sprite pointers (VIC bank 3)
  *   $D000-$DFFF  I/O
  *   $E000-$FF3F  hires bitmap (8000 bytes, RAM under KERNAL ROM)
- *   $FF40-$FF7F  sprite 0 pattern (unused tail of the bitmap block)
+ *   $FF40-$FF7F  sprite 0 arrow pattern (block $FD, bitmap tail)
+ *   $FF80-$FFBF  win-screen confetti pattern (block $FE, sprites 1-7)
  *   $FFFA-$FFFF  CPU vectors (RAM, active while KERNAL is banked out)
  *
  * CPU banking: gameplay runs with $01=$35 (RAM under both ROMs visible, I/O

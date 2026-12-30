@@ -55,17 +55,18 @@ void gfx_init(void)
     vic.spr_expand_x = 0;
     vic.spr_expand_y = 0;
 
-    /* clear bitmap + screen colours */
-    for (i = 0; i < 8000; i++) GFX_BITMAP[i] = 0;
+    /* clear bitmap + sprite tail (incl. block $FE) and screen colours */
+    for (i = 0; i < 8128; i++) GFX_BITMAP[i] = 0;
     for (i = 0; i < 1000; i++) GFX_SCREEN[i] = 0x00;
 
-    /* all sprite pointers use the shared pattern in the bitmap tail ($FF40) */
+    /* initially every sprite points at the arrow pattern ($FF40); the
+     * win-screen confetti code repoints sprites 1-7 to block $FE ($FF80) */
     for (i = 0; i < 8; i++) GFX_SCREEN[0x3F8 + i] = GFX_SPR_BLOCK;
 
-    /* default sprites: 0 = pointer, 1 = pointer, 2 = marker */
-    gfx_sprite_setup(0, arrow_spr, COL_YELLOW);
-    gfx_sprite_setup(1, arrow_spr, COL_CYAN);
-    gfx_sprite_setup(2, arrow_spr, COL_LTGREEN);
+    /* default sprite 0 = pointer arrow; sprites 1-7 are set up by the
+     * win-screen confetti code when needed */
+    for (i = 0; i < 64; i++) GFX_SPRITES[i] = arrow_spr[i];
+    vic.spr_color[0] = COL_YELLOW;
 }
 
 void gfx_wait_frame(void)
@@ -573,15 +574,6 @@ void gfx_text_right(uint8_t right_col, uint8_t row, const char *s, uint8_t fg, u
     uint8_t n = gfx_strlen(s);
     uint8_t col = (n <= right_col + 1) ? (uint8_t)(right_col + 1 - n) : 0;
     gfx_text(col, row, s, fg, bg);
-}
-
-void gfx_sprite_setup(uint8_t i, const uint8_t *pat64, uint8_t color)
-{
-    volatile uint8_t *d = GFX_SPRITES;
-    uint8_t k;
-    for (k = 0; k < 64; k++) d[k] = pat64[k];
-    GFX_SCREEN[0x3F8 + i] = GFX_SPR_BLOCK;
-    vic.spr_color[i] = color;
 }
 
 void gfx_sprite_show(uint8_t i, int16_t x, uint8_t y)
