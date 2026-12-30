@@ -15,6 +15,7 @@
 #define PILE_STOCK_COL 0
 #define PILE_DISC_COL  5
 #define PILE_CARD_ROW  4
+#define JOLLY_ROW      8
 #define MELD_X         11
 #define MELD_Y         4
 #define MELD_AREA_W    29
@@ -208,22 +209,18 @@ uint8_t meld_base_target(void)
 
 static void draw_headers(void)
 {
-    gfx_bar(0, 3, 4, 1, COL_LTGREEN, COL_BLACK);
-    gfx_bar(PILE_DISC_COL, 3, 4, 1, COL_LTGREEN, COL_BLACK);
-    gfx_bar(MELD_X, 3, 13, 1, COL_YELLOW, COL_BLACK);
-    gfx_bar(26, 3, 14, 1, COL_YELLOW, COL_BLACK);
-    gfx_text_c6_r1(PILE_STOCK_COL, 3, "STOCK", COL_LTGREEN, COL_BLACK);
-    gfx_text_c6_r1(PILE_DISC_COL, 3, "PILE", COL_LTGREEN, COL_BLACK);
-    gfx_text_c6_r1(MELD_X, 3, "MELDS", COL_LTGREEN, COL_BLACK);
+    uint8_t i;
+    uint8_t bg = table_color ? COL_BLUE : COL_BLACK;
+    for (i = 0; i < 4; i++)
+        gfx_cell(i, 3, stock_hdr_cells[i], COL_LTGREEN, bg);
+    gfx_text_c6_r1(PILE_DISC_COL, 3, "PILE", COL_LTGREEN, bg);
+    gfx_text_c6_r1(MELD_X, 3, "MELDS", COL_LTGREEN, bg);
 }
 
 static void draw_stock(void)
 {
     uint8_t foc = (g_zone == ZONE_TABLE && table_focus_kind() == 0);
     card_draw_back(PILE_STOCK_COL, PILE_CARD_ROW, foc ? COL_YELLOW : COL_LTBLUE);
-    text_reset(&sbuf);
-    text_appu(&sbuf, game.deckLen);
-    gfx_text(2, 9, sbuf.data, COL_YELLOW, COL_BLACK);
 }
 
 static void draw_discard(void)
@@ -238,12 +235,13 @@ static void draw_discard(void)
 
 static void draw_jolly(void)
 {
-    gfx_text_r1(0, 10, txt_jolly, (game.round >= 3) ? COL_YELLOW : COL_GREY, COL_BLACK);
     if (game.hasBottom) {
         uint8_t outline = (g_zone == ZONE_TABLE && table_focus_kind() == 2) ? COL_CYAN : COL_BLACK;
-        card_draw_full(0, 11, &game.bottom, outline, 4);
+        card_draw_full(0, JOLLY_ROW, &game.bottom, outline, 4);
+        /* redraw the stock next so its pile covers the Jolly Card's top row */
+        g_dirty2 |= D2_STOCK;
     } else {
-        gfx_felt(0, 11, 4, 5, table_color);
+        gfx_felt(0, (uint8_t)(JOLLY_ROW + 1), 4, 4, table_color);
     }
 }
 
@@ -346,7 +344,8 @@ static bool sync_table_highlight(void)
 static void draw_meld_hdr(void)
 {
     uint8_t bands, topBand, i;
-    gfx_bar(26, 3, 14, 1, COL_YELLOW, COL_BLACK);
+    uint8_t bg = table_color ? COL_BLUE : COL_BLACK;
+    gfx_felt(26, 3, 14, 1, table_color);
     if (game.meldCount == 0) return;
     bands = layout_melds(meld_posX, meld_bandOf);
     topBand = meld_top_band(bands);
@@ -362,7 +361,7 @@ static void draw_meld_hdr(void)
         text_app(&sbuf, txt_slash);
         text_appu(&sbuf, (uint8_t)((bands + MELD_BANDS - 1) / MELD_BANDS));
     }
-    gfx_text_c6_r1((uint8_t)(40 - sbuf.len), 3, sbuf.data, COL_YELLOW, COL_BLACK);
+    gfx_text_c6_r1((uint8_t)(40 - sbuf.len), 3, sbuf.data, COL_YELLOW, bg);
 }
 
 static void draw_meld_msgs(void)
@@ -720,14 +719,14 @@ void game_render_next(void)
     if (g_dirty & DIRTY_BANNER) {
         draw_banner(); g_dirty &= (uint8_t)~DIRTY_BANNER; return;
     }
+    if (g_dirty2 & D2_JOLLY) {
+        draw_jolly(); g_dirty2 &= (uint8_t)~D2_JOLLY; return;
+    }
     if (g_dirty2 & D2_STOCK) {
         draw_stock(); g_dirty2 &= (uint8_t)~D2_STOCK; return;
     }
     if (g_dirty2 & D2_DISC) {
         draw_discard(); g_dirty2 &= (uint8_t)~D2_DISC; return;
-    }
-    if (g_dirty2 & D2_JOLLY) {
-        draw_jolly(); g_dirty2 &= (uint8_t)~D2_JOLLY; return;
     }
     if (g_dirty & DIRTY_MELDS) {
         draw_meld_tile(); return;

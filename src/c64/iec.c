@@ -93,6 +93,20 @@ static void irq_window(void)
  * (tight handshake waits resolve well before that) so music keeps ticking
  * while the drive is busy. Success always returns with interrupts masked.
  * All waits are bounded. */
+/* short ATN acknowledge poll: stays fully masked for the whole timeout */
+static bool wait_line_ack(uint8_t mask, uint8_t want, uint16_t limit)
+{
+    uint16_t n = limit;
+    do {
+        __asm { sei }
+        if (((cia2.pra & mask) != 0) == want) return true;
+        delay(5);
+    } while (--n);
+    __asm { sei }
+    iec_status = IEC_TIMEOUT;
+    return false;
+}
+
 static bool wait_line_t(uint8_t mask, uint8_t want, uint16_t limit)
 {
     uint16_t n = limit;
@@ -237,13 +251,16 @@ fail:
 static bool iec_atn(uint8_t cmd, uint8_t sec)
 {
     bool ok;
-    uint16_t tries = (sec == 0xF2) ? ATN_ACK_TRIES : IEC_LINE_TRIES;
     clock_true();
     data_true();
     atn_false();
     clock_false();
     delay(200);
-    if (!wait_line_t(DATAIN, 0, tries)) return false;
+    if (sec == 0xF2) {
+        if (!wait_line_ack(DATAIN, 0, ATN_ACK_TRIES)) return false;
+    } else {
+        if (!wait_line_t(DATAIN, 0, IEC_LINE_TRIES)) return false;
+    }
     ok = iec_writeb(cmd);
     if (ok && sec != 0xFF) ok = iec_writeb(sec);
     if (ok) atn_true();

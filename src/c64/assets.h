@@ -33,6 +33,7 @@ enum {
 };
 
 extern const uint8_t font_glyphs[FONT_COUNT][8];
+extern const uint8_t stock_hdr_cells[4][8]; /* packed 4-cell STOCK header */
 extern const uint8_t pip_small[4][8];        /* hearts, spades, diamonds, clubs (7px wide) */
 extern const uint8_t pip_bottom[4][8];       /* full-card bottom pip, 1px lower */
 extern const uint8_t pip_big[4][4][8];       /* [suit][TL,TR,BL,BR] (title cards) */

@@ -44,6 +44,8 @@ def main():
         lines.append("    { " + fmt_bytes(row) + " }, /* %s */" % name.replace("*/", "* /"))
     lines.append("};")
     lines.append("")
+    lines.append(fmt_2d("stock_hdr_cells", tiles.STOCK_HDR, comment="STOCK header packed into the 4-cell stock-deck width (6px glyph pitch)"))
+    lines.append("")
     rank_idx = [18 + r for r in range(8)] + [64, 42, 49, 43, 33]
     lines.append("/* card corner rank glyphs and joker star (left-aligned; corners reuse pip_small) */")
     lines.append(fmt_2d("rank_cells", [font_rows[i] for i in rank_idx]))

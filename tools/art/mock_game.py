@@ -2,7 +2,7 @@
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from artlib import Screen, rows_bits, ZERO, SOLID, BLACK, WHITE, RED, CYAN, PURPLE, GREEN, BLUE, YELLOW, ORANGE, BROWN, LTRED, DKGREY, GREY, LTGREEN, LTBLUE, LTGREY
-from tiles import draw_card, _draw_back, FULL_W, FULL_H, MINI_W, MINI_H, FRAME
+from tiles import draw_card, _draw_back, FULL_W, FULL_H, MINI_W, MINI_H, FRAME, STOCK_HDR
 from fontdata import FONT
 
 OUT = "/private/var/folders/bg/b63cs5lj109dtpgb4fd6_hp80000gn/T/opencode/game_mock.png"
@@ -84,19 +84,21 @@ def draw_top(s, cpu_name="CPU", diff="NORMAL", cards=11, opened=True, round_no=4
 
 
 def draw_piles(s, deck_count=86, discard=None, bottom=None, round_no=4):
-    s.text(0, 3, "STOCK", LTGREEN, BLACK)
+    # packed 4-cell STOCK label, no deck count and no JOLLY label
+    for c in range(4):
+        s.cell(c, 3, STOCK_HDR[c], LTGREEN, BLACK)
     s.text(5, 3, "PILE", LTGREEN, BLACK)
+    # the Jolly Card peeks out from under the stock pile (its hidden top row
+    # is covered by the stock back drawn afterwards)
+    if bottom is not None:
+        draw_card(s, 0, 8, bottom)
     _draw_back(s, 0, 4)
-    s.text(2, 9, str(deck_count), YELLOW, BLACK)
     if discard is not None:
         draw_card(s, 5, 4, discard)
     else:
         for yy in range(5):
             for xx in range(4):
                 s.cell(5 + xx, 4 + yy, ZERO, DKGREY, DKGREY)
-    s.text(0, 10, "JOLLY", (YELLOW if (round_no >= 3) else GREY), BLACK)
-    if bottom is not None:
-        draw_card(s, 0, 11, bottom)
 
 
 def meld_width(n, pitch=2):

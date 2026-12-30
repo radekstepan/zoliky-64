@@ -86,15 +86,22 @@ cell.** Reasons:
   The `10` corner index uses the custom `CH_TEN` glyph — an upright `1`
   (centred stem with flag and base) followed by a `0` — across the full
   7-row digit height so it reads clearly on full, title and mini cards. The
-  game top row, banner and `STOCK` `PILE` `MELDS` headers use
+  game top row, banner and `PILE`/`MELDS` headers use
   `gfx_text_c6()`/`gfx_text_center_c6()`: a compact 6px-high glyph leaves 1px
   of padding above and below inside the cell, so headers clear the cards
   below and the yellow banner has breathing room; the action-bar buttons,
   status row (including `JOLLY HAND READY!`) and normal/highlighted labels in
   the pause, settings, title and round-over menus use the same compact glyph
   so they get 1px top/bottom padding inside their cells/buttons;
-  `gfx_text_r1()`/`gfx_text_c6_r1()` add 1px left padding to the Jolly label
-  and table headers.
+  `gfx_text_c6_r1()` adds 1px left padding to the table headers. `STOCK` is a
+  pre-packed 4-cell strip (`stock_hdr_cells`, five 5px glyphs at 6px pitch in
+  the compact 6px-high row set) so it fits exactly above the 32px-wide stock
+  deck instead of overflowing into the pile gap. Table headers and the
+  right-aligned `N MELDS` count draw on the active table background
+  (`COL_BLACK` on the green felt, `COL_BLUE` on blue) only in their glyph
+  cells instead of painting wide black bars; the dynamic meld header is
+  cleared with `gfx_felt()` first so a shorter count leaves no trailing
+  glyphs or a black extension to the left.
 * Hardware sprites are used only for the **selection/cursor arrow** above the
   focused hand card (sprite 0, 24×21, yellow); the sprite pattern lives in the
   unused tail of the bitmap block. All other indicators are in-bitmap
@@ -136,8 +143,8 @@ AI/UI/sound/input working region (`bss_ai` 5 189 B including the 5 016 B
 `ai_ram`) plus 152 B `ro_gap_ai` occupy `$A51B–$B9F8` (8 B free before
 `mus_r1` at `$BA00`); the 15 B `ro_gap_low` table sits at `$A50C–$A51B`.
 The relocated BAL8TRO music runtime is at `$0400–$07FF`, `$BA00–$BFFF` and
-`$C622–$CBFF`. The program itself is in `$0880–$A11E` (code 37 114 B, data
-1 956 B, empty `bss`, 683 B soft stack, 323 B free before the stack at
+`$C622–$CBFF`. The program itself is in `$0880–$A137` (code 37 067 B, data
+2 028 B, empty `bss`, 683 B soft stack, 298 B free before the stack at
 `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
@@ -221,7 +228,7 @@ masks) cheap on a 1 MHz 6502.
 * Drawing is byte-per-cell and only dirty regions are repainted one bounded
   component per frame. VICE scenario `28_frame_budget` runs all 75 scheduler
   jobs for a worst-case state (13 overlapping hand cards plus a 13-card
-  table run) between monitor markers: the worst single job measured 17,952
+  table run) between monitor markers: the worst single job measured 17,890
   cycles including a raster-IRQ window, under the 19,656-cycle PAL frame
   budget. `29_key_edge_redraw` injects a hardware joystick fire edge with
   VICE `jpdb` during that same multi-frame redraw and verifies the latched
@@ -414,11 +421,13 @@ Layout constants at the top of `ui_game_render.c` mirror the reference mock-up:
   `OPENED`/`NO MELDS YET`/`NOT OPENED`; banner: `YOUR TURN…` highlighted
   yellow or `CPU IS THINKING…`). Row 0 uses the compact padded glyph and
   the banner text has 1px top/bottom padding inside its bar;
-* rows 3–15: table (4×5 stock back at cols 0–3 with the remaining deck count
-  on row 9 at col 2, discard top card at cols 5–8 with its `PILE` header
-  aligned at col 5, face-up Jolly Card + `JOLLY` label, meld area at col 11
-  with 4×4-cell mini cards in up to three bands with paging `1/2` when
-  needed, `N MELDS`, felt pattern green or blue);
+* rows 3–15: table (packed 4-cell `STOCK` header over the 4×5 stock back at
+  cols 0–3, no remaining deck count; discard top card at cols 5–8 under the
+  `PILE` header; face-up Jolly Card at col 0 row 8 with no `JOLLY` label,
+  peeking out from under the stock pile so the stock's bottom frame row
+  covers the card's hidden top row; meld area at col 11 with 4×4-cell mini
+  cards in up to three bands with paging `1/2` when needed, right-aligned
+  `N MELDS`, felt pattern green or blue);
 * row 16: action bar (`DRAW`, `TAKE PILE`, `JOLLY`, `MELD`, `DISCARD`,
   `UNDO`, `SORT`, `MENU`), enabled actions blue/white, focused action
   highlighted yellow, disabled grey; CPU turn only shows `MENU`; labels use
@@ -442,16 +451,27 @@ Rendering dirty flags (`g_dirty`/`g_dirty2`, 16 components) are drained by
 `game_render_next()`, one bounded job per frame; `ui_busy()` blocks new game
 input dispatch until the queue is empty while the raster IRQ continues
 latching edges. The jobs repaint table felt rows (2-row bands), headers,
-top row, CPU info, banner, stock, discard, Jolly, the meld region (two-half
+top row, CPU info, banner, Jolly, stock, discard, the meld region (two-half
 clear plus per-card incremental draws), table focus, split action bar,
 2-column hand bands, split status line, incremental meld flash, meld header
-and empty-table message. Hand/meld layout (`meld_posX`, `meld_bandOf`) is
+and empty-table message. `D2_JOLLY` runs before `D2_STOCK`; after drawing the
+Jolly Card `draw_jolly()` sets `D2_STOCK` so the following bounded job draws
+the stock pile over the card's hidden top row. Hand/meld layout (`meld_posX`, `meld_bandOf`) is
 precomputed for hit/selection/band display; `layout_melds()` clamps every
 meld's packed width to `MELD_AREA_W` (29 cells), `card_draw_front()` rejects
 columns past `clipR`, and `draw_meld_hdr()` appends `+` when any meld is
 clipped, so a 14-card run (13 natural + joker, the longest valid run) keeps
 its last card inside columns 37–39 instead of wrapping column 40 into the
 stock column of the next row.
+
+The round-over screen (`ui_over.c`) draws the blue framed result box and,
+on a win only, calls `over_confetti()` before the text: 16 scattered cells
+from `conf_pos` (two bytes per cell: column, then `row << 3 | colour`) each
+stamp the 6-piece 2x2 `conf_pat` pattern in a palette colour. Text and button
+cells drawn afterwards overwrite any confetti underneath, so only open areas
+keep pieces. Win/loss share the `CPU HAD`/`YOU HAD`, cards-left and score
+formatting paths (`text_appi` prints the signed score), and both buttons use
+14-cell backgrounds cleared in one loop.
 
 The human turn is driven by `game_handle_input()` using logical actions:
 hotkeys (`D`, `P`, `M`, `X`, `J`, `U`, `S`, `H`, `Q`, `DEL`, fire) or zones
@@ -502,9 +522,10 @@ full-screen `gfx_clear()` was removed. Two details matter:
   suits and custom icons to be embedded in ordinary C strings.
 
 `tools/art/gen_assets.py` deterministically regenerates `assets_data.c`
-(80 glyphs, corner rank/star cells, full-card centre and bottom pips, title
-pips, frame cells, title corner cells, felt pattern, back lattice) from the
-same Python font/tile definitions used to render the reference mock-ups.
+(80 glyphs, the packed `stock_hdr_cells` strip, corner rank/star cells,
+full-card centre and bottom pips, title pips, frame cells, title corner
+cells, felt pattern, back lattice) from the same Python font/tile definitions
+used to render the reference mock-ups.
 
 ### 3.6 Sound (`sound.c`, `music_blob.c`)
 
@@ -585,8 +606,9 @@ masked drive wait loops), freezing the raster music IRQ. `iec.c` instead
 masks interrupts around the pulse-sensitive bit-bang, ACK checks and data-line
 polling, yields a pending raster IRQ at the static byte-ready boundary of a
 sent byte and at the end of each received byte (`irq_window()`), and makes
-long line polls interruptible after the first 256 polls (short handshakes
-stay masked). Every IEC wait is bounded: the initial OPEN ATN acknowledge
+long line polls interruptible after the first 256 polls (the short OPEN ATN
+acknowledge uses the fully-masked `wait_line_ack()` so `wait_line_t()`'s
+long-wait timing stays unchanged). Every IEC wait is bounded: the initial OPEN ATN acknowledge
 uses a short `ATN_ACK_TRIES` timeout (~25 ms) so an absent drive fails fast
 at boot (other ATN frames allow a busy drive the full line wait), line waits
 use a bounded poll count, and `iec_read()`'s per-bit clock loops
@@ -661,7 +683,7 @@ rebuilding it), so high scores and settings survive emulator restarts.
   2,822-case development fixture also stays exact with 0 mismatches and 0
   budget hits (max 2,890 units on case 2698). VICE scenario
   `27_cpu_ai_budget` times a worst-case Hard four-joker hand across the hook
-  markers: 960,731 cycles (~48.9 PAL frames), under the enforced 50-frame
+  markers: 961,200 cycles (~48.9 PAL frames), under the enforced 50-frame
   ceiling of 982,800 cycles (50 × 19,656).
 * Difficulty-aware candidate caps (`AI_CAND_EASY=64`, `AI_CAND_MEDIUM=160`,
   `AI_CAND_HARD=392`, with `MAX_CAND == AI_CAND_HARD`) prune candidate
@@ -701,7 +723,7 @@ rebuilding it), so high scores and settings survive emulator restarts.
   the full feature set fills the 64 KB address space (see [RULES.md](RULES.md)
   for every constant to change for house rules).
 * No animations beyond card lift/highlight, meld flash and the sprite arrow;
-  no bitmap double buffer.
+  the win-screen confetti is static; no bitmap double buffer.
 * No floppy fast-loader: runtime disk I/O uses the standard CBM IEC bit-bang
   protocol in `iec.c` (slower or comparable to stock KERNAL; bounded line/bit
   timeouts, interruptible long line waits and byte-boundary `irq_window()`

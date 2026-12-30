@@ -10,6 +10,24 @@ def bmp(rows):
     return rows_bits(rows)
 
 
+def _pack_stock_hdr():
+    """Pack STOCK into the 4-cell (32px) width above the stock deck: the 5x7
+    font glyphs use a 6px pitch and the compact 6px-high row set (row 5 of the
+    7-row glyphs is dropped, matching gfx_text_c6), centred with 1px inset."""
+    rows = [0] * 8
+    src_rows = (0, 1, 2, 3, 4, 6)
+    for ci, ch in enumerate("STOCK"):
+        g = FONT[ch]
+        for dy, gy in enumerate(src_rows):
+            bits = (g[gy] >> 3) & 0x1F
+            x = 1 + ci * 6
+            rows[dy + 1] |= bits << (32 - (x + 5))
+    return [[(row >> (24 - 8 * c)) & 0xFF for row in rows] for c in range(4)]
+
+
+STOCK_HDR = _pack_stock_hdr()
+
+
 # ---------------- small suit pips 8x8 (ink on card white) ----------------
 SMALL_PIP = {
     0: bmp([  # hearts (7px wide, cols 0..6, so shifting 1px right never clips)
