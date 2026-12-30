@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save 38_meld_focus_redraw"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save 38_meld_focus_redraw 39_title_menu_redraw"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -702,6 +702,36 @@ if scenario_selected 38_meld_focus_redraw 12000000; then
             pass "$name meld focus redraws only old/new cards in 7 frames ($size bytes)"
         else
             fail "$name meld focus repainted every meld or blank ($size bytes)"
+        fi
+    fi
+fi
+
+# 26. moving title-menu focus must repaint only the old/new items (not clear
+#     and redraw the whole menu): trace title_draw_menu/title_draw_hint/
+#     title_draw_item over three injected moves; boot draws 7 items once,
+#     each move adds exactly 2 item draws and no menu/hint redraw
+if scenario_selected 39_title_menu_redraw 12000000; then
+    name=39_title_menu_redraw
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 34 70 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        dm=$(awk '$0 ~ /: title_draw_menu, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        dh=$(awk '$0 ~ /: title_draw_hint, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        di=$(awk '$0 ~ /: title_draw_item, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        printf 'trace exec %s\ntrace exec %s\ntrace exec %s\n' "$dm" "$dh" "$di" > "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        size=$(wc -c < "$out" | tr -d ' ')
+        nm=$(grep -c "Trace  exec $dm" "$monlog" 2>/dev/null || true)
+        nh=$(grep -c "Trace  exec $dh" "$monlog" 2>/dev/null || true)
+        ni=$(grep -c "Trace  exec $di" "$monlog" 2>/dev/null || true)
+        if [ "$size" -ge 10000 ] && [ "${nm:-0}" -eq 1 ] && [ "${nh:-0}" -eq 1 ] && [ "${ni:-0}" -eq 13 ]; then
+            pass "$name menu_draw=$nm hint=$nh item_draws=$ni ($size bytes)"
+        else
+            fail "$name menu_draw=${nm:-0} hint=${nh:-0} item_draws=${ni:-0} (want 1/1/13) size=$size"
         fi
     fi
 fi

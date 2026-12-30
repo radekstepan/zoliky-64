@@ -115,7 +115,11 @@ cell.** Reasons:
   between two melds queues only the old/new meld card ranges on the shared
   one-card-per-frame `D2_FLASH` pass (multi-band layouts fall back to a full
   meld redraw), and a full-screen schedule clears `D2_FLASH` so it does not
-  queue a redundant second meld pass. Repeated card cell
+  queue a redundant second meld pass. On the title screen, moving focus
+  between menu items repaints only the old and new items (restoring the
+  dotted background under a lost highlight bar) and refreshes the hint row
+  only when it clears a message, instead of clearing and redrawing all menu
+  rows. Repeated card cell
   corner rank and joker-star cells are cached left-aligned (`rank_cells`,
   `star_cell`; corner suit pips reuse `pip_small`), and the 2x title-card/big
   text nibble expansion shares `expand_nibble`.
@@ -147,8 +151,8 @@ AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
 occupy `$A51B–$B90A` (246 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A21C` (code 37 296 B, data 2 028 B, empty `bss`, 683 B soft stack,
-69 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A20C` (code 37 280 B, data 2 028 B, empty `bss`, 683 B soft stack,
+85 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -742,8 +746,8 @@ rebuilding it), so high scores and settings survive emulator restarts.
   returns the start of `ai_ram` for save staging; the code section is after
   all BSS and never overwritten by the loader. `check_map.py` includes
   `ai_code` code objects in its call-graph/stack analysis and validates the
-  section inside the `bss_ai` region; production `main` code+data is 39 324 B
-  (code 37 296 B, data 2 028 B, empty BSS) with 69 B free before the stack
+  section inside the `bss_ai` region; production `main` code+data is 39 308 B
+  (code 37 280 B, data 2 028 B, empty BSS) with 85 B free before the stack
   at `$A261`; dynamic STACK usable is 271 B (worst path 0 B, margin 271 B),
   PRG 51 201 B.
 * **Verification**: `make test` runs 55 engine tests (including complete

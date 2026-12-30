@@ -4,6 +4,37 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.39 — 2026-12-30
+
+### Patch changes
+
+- Redraw only the old/new title-menu items when focus moves between them.
+  `title_draw_item()` factors per-item label/highlight/background drawing
+  (one label table, dotted background restored with the backdrop column
+  phase); `title_draw_menu()` no longer clears/repaints all menu rows, focus
+  moves repaint only the old/new items and refresh the hint row only when
+  clearing a message, and difficulty switches redraw just the selected item.
+- Move `diag_cols` in `src/c64/ui_diag.c` from `bss_high` to `bss_ai` so the
+  `31_title_music` step-28 scripted build fits `bss_high` when zero page is
+  full; production layout is unchanged (`diag_cols` still in zero page,
+  `bss_ai`/`ai_code` end `$B90A`), while step 28's ends `$B912` (238 B before
+  `mus_r1`).
+- Add VICE scenario `39_title_menu_redraw` (step 34) tracing
+  `title_draw_menu=1`, `title_draw_hint=1`, `title_draw_item=13` across three
+  title focus moves; failure blanks the screen.
+- Memory/layout: code -16 B. Production map: code 37,280 B, data 2,028 B,
+  BSS 0 B, 85 B free before `$A261`, 683 B stack (273 B STACK / 271 B usable,
+  401 B static frames, 9 B `sstack`, worst dynamic 0 B, margin 271 B),
+  `ai_code`/`bss_ai` end `$B90A`, `bss_high` ends `$C61F`, PRG 51,201 B.
+  Tightest scripted builds (`22_read_wedge` step 99 and
+  `38_meld_focus_redraw` step 33) end `$A24A` with 23 B free; `27_cpu_ai_budget`
+  step 22 ends `$A1C7` (154 B free), `19_cpu_ai_hard` step 20 ends `$A1BF`
+  (162 B free). `make`, `make test`, `make d64`, production title screenshot
+  and targeted VICE scenarios (`39_title_menu_redraw`,
+  `38_meld_focus_redraw`, `05_menu`, `31_title_music`) passed; full VICE
+  suite not rerun. Docs and memory map comments synced. Changeset:
+  [`0040-title-menu-redraw.md`](.changeset/0040-title-menu-redraw.md)
+
 ## 0.1.38 — 2026-12-30
 
 ### Patch changes

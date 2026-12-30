@@ -6,13 +6,9 @@
 #include "assets.h"
 #include "input.h"
 
-#pragma section( bss_high, 0, , , bss )
-#pragma bss( bss_high )
-static uint8_t diag_cols[8];
-#pragma bss( bss )
-
 #pragma section( bss_ai, 0, , , bss )
 #pragma bss( bss_ai )
+static uint8_t diag_cols[8];
 static uint8_t diag_joy, diag_valid;
 #pragma bss( bss )
 

@@ -443,6 +443,17 @@ static void script(uint16_t f)
         for (;;) gfx_wait_frame();
     }
     return;
+#elif SCRIPT_STEP == 34
+    /* title menu focus moves must repaint only the old/new items: three
+     * moves (down, down, right) let the scenario trace title_draw_menu once,
+     * title_draw_hint once and title_draw_item 7 + 3*2 = 13 times */
+    switch (f) {
+    case 40: input_inject(EV(IN_DOWN)); break;
+    case 46: input_inject(EV(IN_DOWN)); break;
+    case 52: input_inject(EV(IN_RIGHT)); break;
+    default: break;
+    }
+    return;
 #endif
     switch (f) {
 #if SCRIPT_STEP == 0

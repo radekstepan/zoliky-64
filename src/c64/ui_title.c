@@ -57,12 +57,9 @@ static void draw_logo(void)
     }
 }
 
-static void title_bg_cells(uint8_t row, uint8_t c0, uint8_t c1)
+static void title_bg_cells(uint8_t row, uint8_t c0, uint8_t c1, uint8_t ph)
 {
     uint8_t c;
-    uint8_t ph = (uint8_t)(row % 3);
-    c = c0;
-    while (ph != 0) { ph++; if (ph == 3) ph = 0; }
     for (c = c0; c <= c1; c++) {
         gfx_cell(c, row, dot_pat, (ph == 0) ? COL_LTBLUE : COL_BLUE, COL_BLUE);
         ph++;
@@ -70,42 +67,61 @@ static void title_bg_cells(uint8_t row, uint8_t c0, uint8_t c1)
     }
 }
 
-void title_draw_menu(void)
+static const char *title_item_label(uint8_t col, uint8_t row)
 {
-    static const char *const left_items[4] = { "NEW GAME", txt_diff, "CONTINUE", "HIGH SCORES" };
-    static const char *const right_items[3] = { howto_play_msg, "INPUT TEST", settings_msg };
-    uint8_t r, c;
-
-    /* clear menu area rows 18..22 with the dotted background */
-    for (r = 18; r <= 22; r++) title_bg_cells(r, 1, 38);
-
-    for (c = 0; c < 2; c++) {
-        uint8_t x0 = (c == 0) ? 2 : 21;
-        uint8_t rows = (c == 0) ? 4 : 3;
-        for (r = 0; r < rows; r++) {
-            const char *label = (c == 0) ? left_items[r] : right_items[r];
-            if (c == 0 && r == 1) {
-                text_reset(&sbuf);
-                text_app(&sbuf, txt_diff);
-                text_app(&sbuf, diff_names[cfg.difficulty]);
-                label = sbuf.data;
-            }
-            if (c == t_col && r == t_row) {
-                draw_highlight(x0, (uint8_t)(18 + r), 16, label);
-            } else {
-                uint8_t col = (c == 0 && r == 0) ? COL_WHITE : COL_CYAN;
-                gfx_text_c6((uint8_t)(x0 + 2), (uint8_t)(18 + r), label, col, COL_BLUE);
-            }
-        }
+    static const char *const labels[7] = {
+        "NEW GAME", txt_diff, "CONTINUE", "HIGH SCORES",
+        howto_play_msg, "INPUT TEST", settings_msg
+    };
+    if (col == 0 && row == 1) {
+        text_reset(&sbuf);
+        text_app(&sbuf, txt_diff);
+        text_app(&sbuf, diff_names[cfg.difficulty]);
+        return sbuf.data;
     }
+    return labels[row + (col ? 4 : 0)];
+}
 
-    /* hint / message row 23 */
+static void title_draw_item(uint8_t col, uint8_t row)
+{
+    uint8_t x0 = col ? 21 : 2;
+    uint8_t y = (uint8_t)(18 + row);
+    const char *label = title_item_label(col, row);
+    if (col == t_col && row == t_row) {
+        draw_highlight(x0, y, 16, label);
+        return;
+    }
+    title_bg_cells(y, x0, (uint8_t)(x0 + 15), col ? 0 : 2);
+    gfx_text_c6((uint8_t)(x0 + 2), y, label,
+                (col | row) ? COL_CYAN : COL_WHITE, COL_BLUE);
+}
+
+static void title_draw_hint(void)
+{
     gfx_bar(1, 23, 38, 1, COL_BLUE, COL_BLUE);
     if (tm_msg[0]) {
         gfx_text_center(23, tm_msg, tm_msgColor, COL_BLUE);
     } else {
         gfx_text_center(23, "FIRE: SELECT  LEFT/RIGHT: DIFFICULTY", COL_LTGREY, COL_BLUE);
     }
+}
+
+/* focus moved from (oc,or) to the current selection: clear any message and
+ * repaint only the old and new items */
+static void title_move_redraw(uint8_t oc, uint8_t or)
+{
+    if (tm_msg[0]) { tm_msg[0] = 0; title_draw_hint(); }
+    title_draw_item(oc, or);
+    title_draw_item(t_col, t_row);
+}
+
+void title_draw_menu(void)
+{
+    uint8_t r;
+
+    for (r = 0; r < 4; r++) title_draw_item(0, r);
+    for (r = 0; r < 3; r++) title_draw_item(1, r);
+    title_draw_hint();
 }
 
 void title_draw_backdrop(void)
@@ -116,7 +132,7 @@ void title_draw_backdrop(void)
     static const uint8_t fan_suit[5] = { SUIT_HEARTS, SUIT_SPADES, 0xFF, SUIT_DIAMONDS, SUIT_CLUBS };
     static const uint8_t fan_rank[5] = { RANK_ACE, RANK_KING, 0, RANK_QUEEN, RANK_JACK };
 
-    for (r = 0; r < 25; r++) title_bg_cells(r, 0, 39);
+    for (r = 0; r < 25; r++) title_bg_cells(r, 0, 39, 0);
 
     /* purple frame line */
     for (c = 1; c <= 38; c++) {
@@ -172,22 +188,22 @@ static void title_activate(void)
         cfg.difficulty = (uint8_t)((cfg.difficulty + 1) % 3);
         storage_settings_touch();
         sfx_play(SFX_SELECT);
-        title_draw_menu();
+        title_draw_item(t_col, t_row);
         break;
     case T_CONTINUE:
         if (!save_exists) {
             ui_temp_msg(no_save_msg, COL_LTRED);
             sfx_play(SFX_INVALID);
-            title_draw_menu();
+            title_draw_hint();
         } else {
             ui_temp_msg(loading_msg, COL_YELLOW);
-            title_draw_menu();
+            title_draw_hint();
             if (storage_load_game(&game)) {
                 ui_enter_game_loaded();
             } else {
                 ui_temp_msg(load_fail_msg, COL_LTRED);
                 sfx_play(SFX_INVALID);
-                title_draw_menu();
+                title_draw_hint();
             }
         }
         break;
@@ -208,30 +224,32 @@ static void title_activate(void)
 
 void ui_title_frame(void)
 {
+    uint8_t oc = t_col, orow = t_row;
+
     if (input_event(IN_UP)) {
-        if (t_row > 0) { t_row--; sfx_play(SFX_SELECT); if (tm_msg[0]) { tm_msg[0] = 0; } title_draw_menu(); }
+        if (t_row == 0) return;
+        t_row--;
     } else if (input_event(IN_DOWN)) {
-        uint8_t maxr = (t_col == 0) ? 3 : 2;
-        if (t_row < maxr) { t_row++; sfx_play(SFX_SELECT); if (tm_msg[0]) tm_msg[0] = 0; title_draw_menu(); }
+        if (t_row >= ((t_col == 0) ? 3 : 2)) return;
+        t_row++;
     } else if (input_event(IN_LEFT) || input_event(IN_RIGHT)) {
         uint8_t id = (t_col == 0) ? t_row : (uint8_t)(4 + t_row);
         if (id == T_DIFFICULTY) {
-            if (input_event(IN_RIGHT)) cfg.difficulty = (uint8_t)((cfg.difficulty + 1) % 3);
-            else cfg.difficulty = (uint8_t)((cfg.difficulty + 2) % 3);
+            uint8_t step = input_event(IN_RIGHT) ? 1 : 2;
+            cfg.difficulty = (uint8_t)((cfg.difficulty + step) % 3);
             storage_settings_touch();
-            sfx_play(SFX_SELECT);
-            if (tm_msg[0]) tm_msg[0] = 0;
-            title_draw_menu();
         } else {
             uint8_t nc = (uint8_t)(1 - t_col);
             uint8_t maxr = (nc == 0) ? 3 : 2;
             t_col = nc;
             if (t_row > maxr) t_row = maxr;
-            sfx_play(SFX_SELECT);
-            if (tm_msg[0]) tm_msg[0] = 0;
-            title_draw_menu();
         }
     } else if (input_event(IN_FIRE)) {
         title_activate();
+        return;
+    } else {
+        return;
     }
+    sfx_play(SFX_SELECT);
+    title_move_redraw(oc, orow);
 }
