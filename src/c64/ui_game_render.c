@@ -889,3 +889,36 @@ void ui_hook_wide_meld(void)
     game_schedule_full();
 }
 #endif
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 30)
+/* task 18 regression: wrapping focus across the hand must redraw the new and
+ * old disjoint 4-column ranges in four scheduler jobs, not scan all 40
+ * columns; returns 1 after scheduling the full screen for a screenshot */
+uint8_t ui_hook_wrap_test(void)
+{
+    uint8_t n = 0, i;
+
+    memset(&game, 0, sizeof(game));
+    game.turn = TURN_HUMAN;
+    game.phase = PHASE_ACTION;
+    game.round = 3;
+    game.pCount = 13;
+    for (i = 0; i < 13; i++) game.pHand[i].id = (uint8_t)(26 + i);
+    g_zone = ZONE_HAND;
+    g_handFocus = 12;
+    screen = SCR_GAME;
+    g_dirty = 0;
+    g_dirty2 = 0;
+    g_handPendL = 0xFF;
+    mark_hand_focus(0, 12);
+    if (g_handPendL != 0 || g_handL != 36 || g_handR != 39) return 0;
+    while ((g_dirty & DIRTY_HAND) && n < 10) {
+        game_render_next();
+        n++;
+        if (n == 2 && (g_handPendL != 0xFF || g_handL != 0 || g_handR != 3))
+            return 0;
+    }
+    if (n != 4 || (g_dirty & DIRTY_HAND)) return 0;
+    game_schedule_full();
+    return 1;
+}
+#endif

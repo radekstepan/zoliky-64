@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -532,6 +532,157 @@ if scenario_selected 31_title_music 30000000; then
             pass "$name title music restarts ON and stays silent OFF ($size bytes)"
         else
             fail "$name title music state or blank screenshot ($size bytes)"
+        fi
+    fi
+fi
+
+# 20. melding the whole hand through real UI inputs must enter the round-over
+#     screen (task 3: do_meld() handles the empty-hand win instead of leaving
+#     the player stuck in the action phase); hook blanks on failure
+if scenario_selected 32_meld_all_win 12000000; then
+    name=32_meld_all_win
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 29 130 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg"
+        size=$(wc -c < "$out" | tr -d ' ')
+        if [ "$size" -ge 10000 ]; then
+            pass "$name meld-all win opens round-over ($size bytes)"
+        else
+            fail "$name meld-all win stuck or blank ($size bytes)"
+        fi
+    fi
+fi
+
+# 21. background settings save must not block the UI: leave SETTINGS while the
+#     background job is in its drive-busy wait; the title screen must appear
+#     while the status is still STOR_SAVING and the CFG must still be written
+if scenario_selected 33_async_save 50000000; then
+    name=33_async_save
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    img="$VICE/async.d64"
+    mkd64 "$img"
+    SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 31 500 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        run_shot "$raw" "$out" 50000000 -sounddev dummy \
+            -autostartprgmode 1 -autostart "$prg" -8 "$img"
+        size=$(wc -c < "$out" | tr -d ' ')
+        if [ "$size" -ge 10000 ]; then
+            pass "$name UI responsive during background save ($size bytes)"
+        else
+            fail "$name background save blocked UI or blank ($size bytes)"
+        fi
+        "$C1541" "$img" -read zoliky.cfg "$VICE/async.cfg" >/dev/null 2>&1
+        hex=$(od -An -tx1 -N7 "$VICE/async.cfg" 2>/dev/null | tr -d ' \n')
+        if [ "$hex" = "5a360101000100" ]; then
+            pass "$name background save completed after leaving screen ($hex)"
+        else
+            fail "$name background save cfg '$hex' (expected 5a360101000100)"
+        fi
+    fi
+fi
+
+# 22. hand focus wrap must redraw the old and new disjoint 4-column ranges in
+#     four scheduler jobs instead of scanning all 40 columns (task 18); the
+#     hook returns false if the dirty hand work takes more than four jobs
+if scenario_selected 34_hand_wrap_frames 12000000; then
+    name=34_hand_wrap_frames
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 30 120 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg"
+        size=$(wc -c < "$out" | tr -d ' ')
+        if [ "$size" -ge 10000 ]; then
+            pass "$name hand wrap redraws in 4 frames ($size bytes)"
+        else
+            fail "$name hand wrap took more than 4 jobs or blank ($size bytes)"
+        fi
+    fi
+fi
+
+# 23. status transitions must refresh only the status row: monitor the full
+#     settings_draw/over_draw functions; task 18 removed the extra full-screen
+#     redraw on STOR_SAVING/STOR_SAVED transitions (only *_draw_status runs)
+if scenario_selected 35_settings_redraw 40000000; then
+    name=35_settings_redraw
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    img="$VICE/redraw_set.d64" mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    mkd64 "$img"
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 3 400 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        sd=$(awk '$0 ~ /: settings_draw, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        ss=$(awk '$0 ~ /: settings_draw_status, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        printf 'trace exec %s\ntrace exec %s\n' "$sd" "$ss" > "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 40000000 -sounddev dummy \
+            -autostartprgmode 1 -autostart "$prg" -8 "$img" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        size=$(wc -c < "$out" | tr -d ' ')
+        nd=$(grep -c "Trace  exec $sd" "$monlog" 2>/dev/null || true)
+        ns=$(grep -c "Trace  exec $ss" "$monlog" 2>/dev/null || true)
+        if [ "$size" -ge 10000 ] && [ "${nd:-0}" -eq 7 ] && [ "${ns:-0}" -ge 8 ]; then
+            pass "$name settings_draw=$nd settings_draw_status=$ns ($size bytes)"
+        else
+            fail "$name settings_draw=${nd:-0} (want 7) status=${ns:-0} (want >=8) size=$size"
+        fi
+    fi
+fi
+
+if scenario_selected 36_over_redraw 60000000; then
+    name=36_over_redraw
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    img="$VICE/redraw_over.d64" mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    mkd64 "$img"
+    SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 11 400 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        od=$(awk '$0 ~ /: over_draw, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        os=$(awk '$0 ~ /: disk_status_row, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        printf 'trace exec %s\ntrace exec %s\n' "$od" "$os" > "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 60000000 -sounddev dummy \
+            -autostartprgmode 1 -autostart "$prg" -8 "$img" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        size=$(wc -c < "$out" | tr -d ' ')
+        nd=$(grep -c "Trace  exec $od" "$monlog" 2>/dev/null || true)
+        ns=$(grep -c "Trace  exec $os" "$monlog" 2>/dev/null || true)
+        if [ "$size" -ge 10000 ] && [ "${nd:-0}" -eq 1 ] && [ "${ns:-0}" -ge 2 ] && \
+           d64_has "$img" "zoliky.cfg"; then
+            pass "$name over_draw=$nd row_status=$ns ($size bytes)"
+        else
+            fail "$name over_draw=${nd:-0} (want 1) row_status=${ns:-0} (want >=2) size=$size"
+        fi
+    fi
+fi
+
+# 24. semantic-invalid save with a valid header/checksum: storage_load_game()
+#     must reject it through the staged validator and leave the live state
+#     bit-identical (task 6, real disk path) and the 1,180-byte save format
+if scenario_selected 37_corrupt_save 120000000; then
+    name=37_corrupt_save
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    img="$VICE/corrupt.d64"
+    mkd64 "$img"
+    SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 32 140 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        run_shot "$raw" "$out" 120000000 -sounddev dummy \
+            -autostartprgmode 1 -autostart "$prg" -8 "$img"
+        size=$(wc -c < "$out" | tr -d ' ')
+        if [ "$size" -ge 10000 ]; then
+            pass "$name invalid save rejected with live game intact ($size bytes)"
+        else
+            fail "$name invalid save loaded or blank ($size bytes)"
+        fi
+        savlen=0
+        if d64_has "$img" "zoliky.sav"; then
+            "$C1541" "$img" -read zoliky.sav "$VICE/corrupt.sav" >/dev/null 2>&1
+            savlen=$(wc -c < "$VICE/corrupt.sav" 2>/dev/null | tr -d ' ')
+        fi
+        if [ "${savlen:-0}" -eq 1180 ]; then
+            pass "$name ZOLIKY.SAV is 1180 bytes (7-byte header + 1173-byte state)"
+        else
+            fail "$name ZOLIKY.SAV size '${savlen:-0}' (expected 1180)"
         fi
     fi
 fi

@@ -69,6 +69,10 @@ extern void ui_hook_frame_budget(void);
 extern void ui_hook_keyedge_setup(void);
 extern uint8_t ui_hook_keyedge_ok(void);
 extern void ui_hook_wide_meld(void);
+extern void ui_hook_win_demo(void);
+extern uint8_t ui_hook_win_ok(void);
+extern uint8_t ui_hook_wrap_test(void);
+extern uint8_t ui_hook_corrupt_save(void);
 extern uint8_t sound_hook_music_state(void);
 extern uint8_t sound_hook_music_ticks_get(void);
 #endif
@@ -353,6 +357,80 @@ static void script(uint16_t f)
             for (;;) gfx_wait_frame();
         }
         iec_disk_close();
+    }
+    return;
+#elif SCRIPT_STEP == 29
+    /* melding the whole hand through real inputs must open the round-over
+     * screen (task 3 regression; requires -DVICE_HOOKS) */
+    switch (f) {
+    case 40: ui_hook_win_demo(); break;
+    case 50: input_inject(EV(IN_FIRE)); break;
+    case 54: input_inject(EV(IN_RIGHT)); break;
+    case 58: input_inject(EV(IN_FIRE)); break;
+    case 62: input_inject(EV(IN_RIGHT)); break;
+    case 66: input_inject(EV(IN_FIRE)); break;
+    case 70: input_inject(EV(IN_MELD)); break;
+    case 110:
+        if (!ui_hook_win_ok()) {
+            gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+            for (;;) gfx_wait_frame();
+        }
+        break;
+    default: break;
+    }
+    return;
+#elif SCRIPT_STEP == 30
+    /* hand focus wrap must redraw both disjoint ranges in four scheduler
+     * jobs (task 18 regression; requires -DVICE_HOOKS) */
+    if (f == 40 && !ui_hook_wrap_test()) {
+        gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+        for (;;) gfx_wait_frame();
+    }
+    return;
+#elif SCRIPT_STEP == 31
+    /* background settings save must not block the UI: while the job is in
+     * its drive-busy wait, MENU must leave settings for the title screen
+     * immediately while the status is still STOR_SAVING (requires VICE_HOOKS) */
+    {
+        static uint8_t ph;
+        switch (f) {
+        case 40: input_inject(EV(IN_DOWN)); return;
+        case 46: input_inject(EV(IN_DOWN)); return;
+        case 52: input_inject(EV(IN_RIGHT)); return;
+        case 58: input_inject(EV(IN_FIRE)); return;
+        case 80: input_inject(EV(IN_FIRE)); return;
+        default: break;
+        }
+        if (ph == 0 && f > 80 && storage_status() == STOR_SAVING &&
+            ui_hook_screen() == SCR_SETTINGS && !iec_data_ready()) {
+            input_inject(EV(IN_MENU));
+            ph = 1;
+            return;
+        }
+        if (ph == 1) {
+            ph = 2;
+            if (ui_hook_screen() != SCR_TITLE || storage_status() != STOR_SAVING) {
+                gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+                for (;;) gfx_wait_frame();
+            }
+            return;
+        }
+        if (ph == 2 && storage_status() == STOR_SAVED) {
+            ph = 3;
+            return;
+        }
+        if (f == 480 && ph != 3) {
+            gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+            for (;;) gfx_wait_frame();
+        }
+    }
+    return;
+#elif SCRIPT_STEP == 32
+    /* semantic-invalid save with valid header/checksum must be rejected
+     * transactionally by storage_load_game() (requires -DVICE_HOOKS) */
+    if (f == 40 && !ui_hook_corrupt_save()) {
+        gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+        for (;;) gfx_wait_frame();
     }
     return;
 #endif

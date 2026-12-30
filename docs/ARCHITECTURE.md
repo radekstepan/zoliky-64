@@ -150,7 +150,10 @@ The relocated BAL8TRO music runtime is at `$0400–$07FF`, `$BA00–$BFFF` and
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
 build's map and generated assembly against the layout, packed-read-only gaps
-and worst-case dynamic stack path. An earlier layout (bitmap at `$A000`,
+and worst-case dynamic stack path; `make test` also runs
+`tools/check_parity.py`, which verifies that both `main.c` region/stack
+declarations and the production/scripted source lists and flags stay
+identical. An earlier layout (bitmap at `$A000`,
 matrix at `$8400`) overlapped the colour matrix with code/rodata and was
 discarded.
 
@@ -279,8 +282,10 @@ VICE (`x64sc`) headless with `-autostartprgmode 1 -warp -limitcycles N
 and inspects D64 images. The scripted test binary
 (`tests/vice/script_main.c`) links against the real UI/engine and injects
 logical actions at exact frame numbers; `SCRIPT_FREEZE=n` stops the main loop
-after frame `n` so a late VICE screenshot is frame-exact. Details in
-[TESTING.md](TESTING.md).
+after frame `n` so a late VICE screenshot is frame-exact. The scripted binary
+and production `main.c` share the exact region/stack declarations, checked by
+`tools/check_parity.py` in `make test` as well as `tools/check_map.py` on every
+compiled map/assembly pair. Details in [TESTING.md](TESTING.md).
 
 ## 2. Source layout
 
@@ -331,6 +336,7 @@ tools/
   art/                   Python font/asset generator and mock-up renderers
   music/bal8tro_music.bin exact $B000-$BF50 BAL8TRO music image (by Jammer)
   music/gen_music.py     relocates it into src/c64/music_blob.c/.h
+  check_parity.py        compares production/scripted regions, stack, sources and flags
   export_ai_cases.ts     exporter that produced the differential cases from zoliky-95
   export_rules_cases.ts  exporter for the differential rules/organisation fixture
   oscar64-src/           Oscar64 v1.32.273 source + built compiler

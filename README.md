@@ -137,9 +137,10 @@ Makefile uses it automatically when present, otherwise it falls back to
 ```sh
 make            # build build/zoliky64.prg; runs tools/check_map.py on the map/asm
 make check-map  # re-check production regions, music bounds and stack margin
+make check-parity # verify production/scripted region, stack, source and flag parity
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # map check + 50 engine + 4 ASan UI text + rules (1,500) + AI (401) tests
-make vice-test  # 40 scripted VICE integration checks (x64sc + c1541)
+make test       # map/parity checks + 50 engine + 4 ASan UI text + rules (1,500) + AI (401) tests
+make vice-test  # 48 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots
@@ -216,6 +217,7 @@ tests/vice/             scripted VICE test binary and runner scripts
 tools/art/              Python font/asset generator + mock-ups
 tools/music/            BAL8TRO extract (by Jammer) + relocation generator
 tools/check_map.py      memory-region/music-bound/dynamic-stack map checker
+tools/check_parity.py   production/scripted region + stack + source/flag parity check
 tools/export_ai_cases.ts     zoliky-95 → C AI differential fixture exporter
 tools/export_rules_cases.ts  zoliky-95 → C rules/meld fixture exporter
 tools/oscar64-src/      bundled Oscar64 v1.32.273

@@ -840,3 +840,49 @@ uint8_t ui_hook_cpu_ai_ok(void)
             game.meldCount == 1 && game.cCount == 7) ? 1 : 0;
 }
 #endif
+
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 29)
+/* task 3 regression: melding the whole hand through the real UI input path
+ * must open the round-over screen instead of leaving an empty hand stuck */
+void ui_hook_win_demo(void)
+{
+    memset(&game, 0, sizeof(game));
+    game.turn = TURN_HUMAN;
+    game.phase = PHASE_ACTION;
+    game.round = 3;
+    game.hasOpenedHuman = 1;
+    game.pCount = 3;
+    game.pHand[0].id = 9;
+    game.pHand[1].id = 10;
+    game.pHand[2].id = 11;
+    game.cCount = 5;
+    ui_enter_game_loaded();
+}
+
+uint8_t ui_hook_win_ok(void)
+{
+    return (screen == SCR_OVER && game.lastWinner == WIN_HUMAN &&
+            over_won && over_score == -5 && game.pCount == 0 &&
+            game.meldCount == 1) ? 1 : 0;
+}
+#endif
+
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 32)
+/* task 6 end-to-end regression: save a state with a valid header/checksum but
+ * a semantic violation, then load it through the real storage path; the
+ * staged validator must reject it and leave the live game untouched */
+uint8_t ui_hook_corrupt_save(void)
+{
+    uint8_t *scratch = (uint8_t *)ai_scratch();
+    GameState *bad = (GameState *)scratch;
+    GameState *snap = (GameState *)(scratch + 2048);
+
+    game_start_new();
+    memcpy(bad, &game, sizeof(game));
+    bad->pCount = MAX_HAND + 1;
+    memcpy(snap, &game, sizeof(game));
+    if (!storage_save_game(bad, (uint16_t)sizeof(game))) return 0;
+    if (storage_load_game(&game)) return 0;
+    return (memcmp(&game, snap, sizeof(game)) == 0) ? 1 : 0;
+}
+#endif

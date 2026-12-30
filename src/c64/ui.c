@@ -154,7 +154,7 @@ void ui_frame(void)
     }
 }
 
-#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 16 || SCRIPT_STEP == 17 || SCRIPT_STEP == 28)
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 16 || SCRIPT_STEP == 17 || SCRIPT_STEP == 28 || SCRIPT_STEP == 31)
 /* test-build-only hook used by tests/vice/script_main.c (never compiled into
  * the shipped PRG): inspect the current screen */
 uint8_t ui_hook_screen(void)

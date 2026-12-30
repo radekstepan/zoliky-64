@@ -4,6 +4,37 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.36 — 2026-12-29
+
+### Patch changes
+
+- Add committed regression coverage for every fixed edge and sync the drifted
+  documentation. New `tools/check_parity.py` (run by `make test` and
+  `make check-parity`) compares the `#pragma region` declarations, 683 B soft
+  stack/zero heap, and source lists/compiler flags of `src/main.c` /
+  `tests/vice/script_main.c` and the Makefile / `tests/vice/build_script.sh`,
+  so scripted builds cannot drift from production. VICE scenarios added:
+  `32_meld_all_win` (real UI melding the whole hand enters round-over via
+  `handle_game_over`), `33_async_save` (background settings save leaves the
+  UI responsive while `!iec_data_ready()` and still writes the final CFG),
+  `34_hand_wrap_frames` (focus wrap redraws disjoint old/new 4-column ranges
+  in 4 scheduler jobs), `35_settings_redraw` / `36_over_redraw` (monitor
+  traces prove status transitions redraw only the status row, not
+  `settings_draw`/`over_draw`), and `37_corrupt_save` (valid header/checksum
+  with invalid `GameState` rejected transactionally by `storage_load_game()`,
+  live state bit-identical, on-disk save verified 1,180 B). Existing host
+  tests cover the discard-take + swap deadlock, failed-discard preservation,
+  meld-all wins, Jolly sort + undo, 14-card validity and the invalid-save
+  corpus. Docs are synced (1,180 B = 7 B header + 1,173 B state, swaps are not
+  undone, joystick/help wording, bounded IEC waits, background saves,
+  task-18 redraw behavior and the new test coverage). Test-only hooks are
+  guarded by `VICE_HOOKS`/`SCRIPT_STEP`; the PRG is unchanged (code 37,198 B,
+  data 2,028 B, BSS 0 B, 683 B stack, 167 B free before `$A261`, PRG
+  51,201 B). Tightest scripted remains `22_read_wedge` step 99 (129 B free);
+  new hook builds fit with 181–392 B free. Verified `make`, `make test`, `make
+  d64` and full `make vice-test` (48 checks, 0 failures). Changeset:
+  [`0037-regressions-docs.md`](.changeset/0037-regressions-docs.md)
+
 ## 0.1.35 — 2026-12-29
 
 ### Patch changes
