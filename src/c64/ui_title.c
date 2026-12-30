@@ -96,7 +96,7 @@ static void title_draw_item(uint8_t col, uint8_t row)
                 (col | row) ? COL_CYAN : COL_WHITE, COL_BLUE);
 }
 
-static void title_draw_hint(void)
+void title_draw_hint(void)
 {
     gfx_bar(1, 23, 38, 1, COL_BLUE, COL_BLUE);
     if (tm_msg[0]) {
@@ -111,7 +111,7 @@ static void title_draw_hint(void)
 static void title_move_redraw(uint8_t oc, uint8_t or)
 {
     if (tm_msg[0]) { tm_msg[0] = 0; title_draw_hint(); }
-    title_draw_item(oc, or);
+    if (oc != t_col || or != t_row) title_draw_item(oc, or);
     title_draw_item(t_col, t_row);
 }
 

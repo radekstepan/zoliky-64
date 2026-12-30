@@ -147,12 +147,12 @@ at `$CC00`, game state and engine/rules scratch in `bss_high` (`$C084–$C61F`,
 1 435 B) with 29 B `ro_gap_mid` at `$C000–$C01D` and 103 B `ro_gap_hi` at
 `$C01D–$C084` before it and 3 B free before `mus_r2` at `$C622`; the
 AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
-`ai_ram`), the `ai_code` helper-code section (2 785 B) and 152 B `ro_gap_ai`
-occupy `$A51B–$B90A` (246 B free before `mus_r1` at `$BA00`); the 15 B
+`ai_ram`), the `ai_code` helper-code section (3 026 B) and 152 B `ro_gap_ai`
+occupy `$A51B–$B9FB` (5 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A20C` (code 37 280 B, data 2 028 B, empty `bss`, 683 B soft stack,
-85 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A217` (code 37 280 B, data 2 039 B, empty `bss`, 683 B soft stack,
+74 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -741,13 +741,14 @@ rebuilding it), so high scores and settings survive emulator restarts.
   relocated UI/config/input/storage state. Because the new engine's code would
   not fit the `main` region, the hot AI helpers and `ai_cpu_move` support
   functions are placed in an `ai_code` section inside the same `$A51B–$BA00`
-  region after `bss_ai` (`ai_code` ends `$B90A`, leaving 246 B free before
-  `mus_r1`; `$A000–$BFFF` is RAM in both `$35` and `$36`). `ai_scratch()` still
+  region after `bss_ai` (`ai_code` ends `$B9FB`, leaving 5 B free before
+  `mus_r1`; the UI `action_recolor()` and `diag_draw_joy()` helpers share the
+  section; `$A000–$BFFF` is RAM in both `$35` and `$36`). `ai_scratch()` still
   returns the start of `ai_ram` for save staging; the code section is after
   all BSS and never overwritten by the loader. `check_map.py` includes
   `ai_code` code objects in its call-graph/stack analysis and validates the
-  section inside the `bss_ai` region; production `main` code+data is 39 308 B
-  (code 37 280 B, data 2 028 B, empty BSS) with 85 B free before the stack
+  section inside the `bss_ai` region; production `main` code+data is 39 319 B
+  (code 37 280 B, data 2 039 B, empty BSS) with 74 B free before the stack
   at `$A261`; dynamic STACK usable is 271 B (worst path 0 B, margin 271 B),
   PRG 51 201 B.
 * **Verification**: `make test` runs 55 engine tests (including complete

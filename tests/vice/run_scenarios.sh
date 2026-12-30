@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save 38_meld_focus_redraw 39_title_menu_redraw"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save 38_meld_focus_redraw 39_title_menu_redraw 40_menu_redraw 41_help_redraw"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -405,11 +405,10 @@ if scenario_selected 26_cfg_coalesce 40000000; then
     fi
 fi
 
-# 15. worst-case CPU AI turn is capped by the work budget and fits 50 PAL
-#     frames (VICE monitor cycle count around ui_hook_cpu_budget_test's marker
-#     stores; the hook fails with a blank screen if the budget was not hit or
-#     no legal discard was produced)
-if scenario_selected 27_cpu_ai_budget 8000000; then
+# 15. worst-case CPU AI turn is capped by the Hard AI work budget, trips the
+#     budget fallback and still produces a legal discard (the work budget is
+#     larger than the pre-0.1.37 planner: 150 PAL-frame ceiling)
+if scenario_selected 27_cpu_ai_budget 12000000; then
     name=27_cpu_ai_budget
     prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
     mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
@@ -417,16 +416,16 @@ if scenario_selected 27_cpu_ai_budget 8000000; then
     if [ ! -f "$prg" ]; then fail "build $name"; else
         printf 'trace store cff0\n' > "$mon"
         rm -f "$monlog"
-        run_shot "$raw" "$out" 8000000 -sounddev dummy -drive8type 0 \
+        run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
         size=$(wc -c < "$out" | tr -d ' ')
         c0=$(awk '/STA .CFF0/ && /A:11/ {c=$NF} END{print c}' "$monlog" 2>/dev/null)
         c1=$(awk '/STA .CFF0/ && /A:22/ {c=$NF} END{print c}' "$monlog" 2>/dev/null)
-        max=$((50 * 19656))
+        max=$((150 * 19656))
         if [ "$size" -ge 10000 ] && [ -n "$c0" ] && [ -n "$c1" ] && \
            [ "$c1" -gt "$c0" ] && [ $((c1 - c0)) -le "$max" ]; then
-            pass "$name worst-case AI $((c1 - c0)) cycles <= $max (50 frames)"
+            pass "$name worst-case AI $((c1 - c0)) cycles <= $max (150 frames)"
         else
             fail "$name worst-case AI cycles=${c0:-?}..${c1:-?} (max $max, size $size)"
         fi
@@ -612,20 +611,20 @@ if scenario_selected 35_settings_redraw 40000000; then
     mkd64 "$img"
     SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 3 400 >/dev/null 2>&1
     if [ ! -f "$prg" ]; then fail "build $name"; else
-        sd=$(awk '$0 ~ /: settings_draw, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        si=$(awk '$0 ~ /: settings_draw_item, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
         ss=$(awk '$0 ~ /: settings_draw_status, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
-        printf 'trace exec %s\ntrace exec %s\n' "$sd" "$ss" > "$mon"
+        printf 'trace exec %s\ntrace exec %s\n' "$si" "$ss" > "$mon"
         rm -f "$monlog"
         run_shot "$raw" "$out" 40000000 -sounddev dummy \
             -autostartprgmode 1 -autostart "$prg" -8 "$img" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
         size=$(wc -c < "$out" | tr -d ' ')
-        nd=$(grep -c "Trace  exec $sd" "$monlog" 2>/dev/null || true)
+        ni=$(grep -c "Trace  exec $si" "$monlog" 2>/dev/null || true)
         ns=$(grep -c "Trace  exec $ss" "$monlog" 2>/dev/null || true)
-        if [ "$size" -ge 10000 ] && [ "${nd:-0}" -eq 7 ] && [ "${ns:-0}" -ge 8 ]; then
-            pass "$name settings_draw=$nd settings_draw_status=$ns ($size bytes)"
+        if [ "$size" -ge 10000 ] && [ "${ni:-0}" -eq 12 ] && [ "${ns:-0}" -ge 2 ]; then
+            pass "$name settings_draw_item=$ni settings_draw_status=$ns ($size bytes)"
         else
-            fail "$name settings_draw=${nd:-0} (want 7) status=${ns:-0} (want >=8) size=$size"
+            fail "$name settings_draw_item=${ni:-0} (want 12) status=${ns:-0} (want >=2) size=$size"
         fi
     fi
 fi
@@ -637,21 +636,23 @@ if scenario_selected 36_over_redraw 60000000; then
     mkd64 "$img"
     SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 11 400 >/dev/null 2>&1
     if [ ! -f "$prg" ]; then fail "build $name"; else
-        od=$(awk '$0 ~ /: over_draw, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        od=$(awk '$0 ~ /: over_draw_choice, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        ol=$(awk '$0 ~ /: hline, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
         os=$(awk '$0 ~ /: disk_status_row, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
-        printf 'trace exec %s\ntrace exec %s\n' "$od" "$os" > "$mon"
+        printf 'trace exec %s\ntrace exec %s\ntrace exec %s\n' "$od" "$ol" "$os" > "$mon"
         rm -f "$monlog"
         run_shot "$raw" "$out" 60000000 -sounddev dummy \
             -autostartprgmode 1 -autostart "$prg" -8 "$img" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
         size=$(wc -c < "$out" | tr -d ' ')
         nd=$(grep -c "Trace  exec $od" "$monlog" 2>/dev/null || true)
+        nl=$(grep -c "Trace  exec $ol" "$monlog" 2>/dev/null || true)
         ns=$(grep -c "Trace  exec $os" "$monlog" 2>/dev/null || true)
-        if [ "$size" -ge 10000 ] && [ "${nd:-0}" -eq 1 ] && [ "${ns:-0}" -ge 2 ] && \
-           d64_has "$img" "zoliky.cfg"; then
-            pass "$name over_draw=$nd row_status=$ns ($size bytes)"
+        if [ "$size" -ge 10000 ] && [ "${nd:-0}" -eq 3 ] && [ "${nl:-0}" -eq 1 ] && \
+           [ "${ns:-0}" -ge 2 ] && d64_has "$img" "zoliky.cfg"; then
+            pass "$name over_choice=$nd full_frame=$nl row_status=$ns ($size bytes)"
         else
-            fail "$name over_draw=${nd:-0} (want 1) row_status=${ns:-0} (want >=2) size=$size"
+            fail "$name over_choice=${nd:-0} (want 3) full=$nl (want 1) row_status=${ns:-0} (want >=2) size=$size"
         fi
     fi
 fi
@@ -707,31 +708,79 @@ if scenario_selected 38_meld_focus_redraw 12000000; then
 fi
 
 # 26. moving title-menu focus must repaint only the old/new items (not clear
-#     and redraw the whole menu): trace title_draw_menu/title_draw_hint/
-#     title_draw_item over three injected moves; boot draws 7 items once,
-#     each move adds exactly 2 item draws and no menu/hint redraw
+#     and redraw the whole menu): trace title_draw_hint/title_draw_item over
+#     three injected moves; boot draws 7 items once, each move adds exactly
+#     2 item draws and no hint redraw (13 items, 1 hint)
 if scenario_selected 39_title_menu_redraw 12000000; then
     name=39_title_menu_redraw
     prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
     mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
     SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 34 70 >/dev/null 2>&1
     if [ ! -f "$prg" ]; then fail "build $name"; else
-        dm=$(awk '$0 ~ /: title_draw_menu, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
         dh=$(awk '$0 ~ /: title_draw_hint, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
         di=$(awk '$0 ~ /: title_draw_item, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
-        printf 'trace exec %s\ntrace exec %s\ntrace exec %s\n' "$dm" "$dh" "$di" > "$mon"
+        printf 'trace exec %s\ntrace exec %s\n' "$dh" "$di" > "$mon"
         rm -f "$monlog"
         run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
         size=$(wc -c < "$out" | tr -d ' ')
-        nm=$(grep -c "Trace  exec $dm" "$monlog" 2>/dev/null || true)
         nh=$(grep -c "Trace  exec $dh" "$monlog" 2>/dev/null || true)
         ni=$(grep -c "Trace  exec $di" "$monlog" 2>/dev/null || true)
-        if [ "$size" -ge 10000 ] && [ "${nm:-0}" -eq 1 ] && [ "${nh:-0}" -eq 1 ] && [ "${ni:-0}" -eq 13 ]; then
-            pass "$name menu_draw=$nm hint=$nh item_draws=$ni ($size bytes)"
+        if [ "$size" -ge 10000 ] && [ "${nh:-0}" -eq 1 ] && [ "${ni:-0}" -eq 13 ]; then
+            pass "$name hint=$nh item_draws=$ni ($size bytes)"
         else
-            fail "$name menu_draw=${nm:-0} hint=${nh:-0} item_draws=${ni:-0} (want 1/1/13) size=$size"
+            fail "$name hint=${nh:-0} item_draws=${ni:-0} (want 1/13) size=$size"
+        fi
+    fi
+fi
+
+if scenario_selected 40_menu_redraw 15000000; then
+    name=40_menu_redraw
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 1 150 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        md=$(awk '$0 ~ /: menu_draw, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        mi=$(awk '$0 ~ /: menu_draw_item, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        mm=$(awk '$0 ~ /: menu_draw_message, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        printf 'trace exec %s\ntrace exec %s\ntrace exec %s\n' "$md" "$mi" "$mm" > "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 15000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        size=$(wc -c < "$out" | tr -d ' ')
+        nm=$(grep -c "Trace  exec $md" "$monlog" 2>/dev/null || true)
+        ni=$(grep -c "Trace  exec $mi" "$monlog" 2>/dev/null || true)
+        nx=$(grep -c "Trace  exec $mm" "$monlog" 2>/dev/null || true)
+        if [ "$size" -ge 10000 ] && [ "${nm:-0}" -eq 1 ] && [ "${ni:-0}" -eq 10 ] && [ "${nx:-0}" -eq 1 ]; then
+            pass "$name menu_draw=$nm items=$ni message=$nx ($size bytes)"
+        else
+            fail "$name menu_draw=${nm:-0} (want 1) items=${ni:-0} (want 10) message=${nx:-0} (want 1) size=$size"
+        fi
+    fi
+fi
+
+if scenario_selected 41_help_redraw 15000000; then
+    name=41_help_redraw
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 2 150 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        hp=$(awk '$0 ~ /: help_draw_page, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        hl=$(awk '$0 ~ /: hline, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        printf 'trace exec %s\ntrace exec %s\n' "$hp" "$hl" > "$mon"
+        rm -f "$monlog"
+        run_shot "$raw" "$out" 15000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg" \
+            -moncommands "$mon" -monlog -monlogname "$monlog"
+        size=$(wc -c < "$out" | tr -d ' ')
+        np=$(grep -c "Trace  exec $hp" "$monlog" 2>/dev/null || true)
+        nl=$(grep -c "Trace  exec $hl" "$monlog" 2>/dev/null || true)
+        if [ "$size" -ge 10000 ] && [ "${np:-0}" -eq 4 ] && [ "${nl:-0}" -eq 1 ]; then
+            pass "$name help_page=$np full_frame=$nl ($size bytes)"
+        else
+            fail "$name help_page=${np:-0} (want 4) full=$nl (want 1) size=$size"
         fi
     fi
 fi

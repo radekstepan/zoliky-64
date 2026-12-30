@@ -233,7 +233,7 @@ static void do_draw(bool fromDiscard)
     g_handFocus = (int8_t)(game.pCount - 1);
     mark_hand_full();
     g_dirty |= DIRTY_BANNER | DIRTY_ACTION | DIRTY_STATUS | DIRTY_TABLE_HL;
-    if (fromDiscard) g_dirty2 |= D2_DISC; else g_dirty2 |= D2_STOCK;
+    if (fromDiscard) g_dirty2 |= D2_DISC;
 }
 
 static void do_meld(void)
@@ -259,7 +259,8 @@ static void do_meld(void)
         clamp_hand_focus();
         mark_hand_full();
         mark_melds_full();
-        g_dirty |= DIRTY_ACTION | DIRTY_STATUS | DIRTY_TABLE_HL;
+        action_recolor();
+        g_dirty |= DIRTY_STATUS | DIRTY_TABLE_HL;
     } else {
         sfx_play(SFX_INVALID);
         g_set_msg(res_text(r), COL_LTRED, 80);
@@ -318,15 +319,17 @@ static void do_add_to_meld(uint8_t mi)
         return;
     }
     if (n == 1) {
+        uint8_t si = game_find_in_hand(game.pHand, game.pCount, ids[0]);
         r = game_attempt_joker_swap(&game, mi, ids[0]);
         if (r == RES_OK) {
             sel_clear();
             sfx_play(SFX_MOVE);
             g_set_msg("JOKER SWAPPED - MELD IT THIS TURN!", COL_YELLOW, 70);
             clamp_hand_focus();
-            mark_hand_full();
+            mark_hand_tail(si);
             mark_melds_full();
-            g_dirty |= DIRTY_ACTION | DIRTY_STATUS | DIRTY_TABLE_HL;
+            action_recolor();
+            g_dirty |= DIRTY_STATUS | DIRTY_TABLE_HL;
             return;
         }
     }
@@ -342,7 +345,8 @@ static void do_add_to_meld(uint8_t mi)
         clamp_hand_focus();
         mark_hand_full();
         mark_melds_full();
-        g_dirty |= DIRTY_ACTION | DIRTY_STATUS | DIRTY_TABLE_HL;
+        action_recolor();
+        g_dirty |= DIRTY_STATUS | DIRTY_TABLE_HL;
     } else {
         sfx_play(SFX_INVALID);
         g_set_msg(res_text(r), COL_LTRED, 80);
@@ -373,10 +377,11 @@ static void do_undo(void)
                   COL_LTGREEN, 50);
         g_zone = ZONE_ACTIONS;
         g_actionFocus = 0;
-        g_dirty2 |= (r == GAME_UNDO_DRAW) ? (uint8_t)(D2_STOCK | D2_DISC) : D2_JOLLY;
+        g_dirty2 |= (r == GAME_UNDO_DRAW) ? D2_DISC : D2_JOLLY;
+        g_dirty |= DIRTY_BANNER;
     }
     mark_hand_full();
-    g_dirty |= DIRTY_BANNER | DIRTY_ACTION | DIRTY_STATUS | DIRTY_TABLE_HL;
+    g_dirty |= DIRTY_ACTION | DIRTY_STATUS | DIRTY_TABLE_HL;
 }
 
 static void do_sort(void)
@@ -386,13 +391,12 @@ static void do_sort(void)
     uint8_t i;
     if (game.isJollyTurn) return;
     if (f >= 0 && f < (int8_t)game.pCount) fid = game.pHand[f].id;
-    sort_hand(game.pHand, game.pCount);
+    if (sort_hand(game.pHand, game.pCount)) mark_hand_full();
     for (i = 0; i < game.pCount; i++) {
         if (game.pHand[i].id == fid) { g_handFocus = (int8_t)i; break; }
     }
     sfx_play(SFX_SELECT);
     g_set_msg("HAND SORTED", COL_LTGREEN, 40);
-    mark_hand_full();
 }
 
 static void do_jolly(void)
@@ -405,7 +409,7 @@ static void do_jolly(void)
         g_zone = ZONE_HAND;
         clamp_hand_focus();
         mark_hand_full();
-        g_dirty |= DIRTY_ACTION | DIRTY_STATUS | DIRTY_TABLE_HL;
+        g_dirty |= DIRTY_BANNER | DIRTY_ACTION | DIRTY_STATUS | DIRTY_TABLE_HL;
         g_dirty2 |= D2_JOLLY;
     } else {
         sfx_play(SFX_INVALID);
@@ -444,7 +448,8 @@ static void toggle_hand_card(void)
         sel_put(id, on);
         sfx_play(on ? SFX_SELECT : SFX_MOVE);
         mark_hand_card(g_handFocus);
-        g_dirty |= DIRTY_ACTION | DIRTY_STATUS;
+        if (game.phase == PHASE_ACTION) action_recolor();
+        g_dirty |= DIRTY_STATUS;
     }
 }
 
@@ -461,7 +466,8 @@ static void enter_table_zone(void)
     }
     if (g_tableFocus >= tc) g_tableFocus = (uint8_t)(tc - 1);
     sfx_play(SFX_SELECT);
-    g_dirty |= DIRTY_TABLE_HL | DIRTY_ACTION | DIRTY_STATUS;
+    action_recolor();
+    g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
 }
 
 static void table_activate(void)
@@ -499,7 +505,7 @@ static void enter_human_draw_phase(void)
     sel_clear();
     g_msg[0] = 0;
     g_msgTimer = 0;
-    g_dirty |= DIRTY_BANNER | DIRTY_ACTION | DIRTY_STATUS;
+    g_dirty |= DIRTY_ACTION | DIRTY_STATUS;
 }
 
 static void cpu_tick(void)
@@ -529,8 +535,8 @@ static void cpu_tick(void)
         g_cpuState = 1;
         g_cpuTimer = 14;
         g_dirty |= DIRTY_CPUINFO | DIRTY_STATUS;
-        g_dirty2 |= (src == AI_DRAW_DISCARD) ? D2_DISC :
-                    ((src == AI_DRAW_JOLLY) ? D2_JOLLY : D2_STOCK);
+        if (src == AI_DRAW_DISCARD) g_dirty2 |= D2_DISC;
+        else if (src == AI_DRAW_JOLLY) g_dirty2 |= D2_JOLLY;
         break;
     }
     case 1: {
@@ -617,12 +623,20 @@ static void game_handle_input(void)
     /* direct hotkeys */
     if (input_event(IN_CANCEL)) {
         if (g_zone == ZONE_HAND) {
-            if (count_selected() > 0) { sel_clear(); sfx_play(SFX_MOVE); mark_hand_full(); g_dirty |= DIRTY_ACTION | DIRTY_STATUS; }
+            if (count_selected() > 0) {
+                mark_hand_selected();
+                sel_clear();
+                sfx_play(SFX_MOVE);
+                action_recolor();
+                g_dirty |= DIRTY_STATUS;
+            }
         } else {
+            uint8_t was = g_zone;
             g_zone = ZONE_HAND;
             sfx_play(SFX_SELECT);
             mark_hand_card(g_handFocus);
-            g_dirty |= DIRTY_TABLE_HL | DIRTY_ACTION | DIRTY_STATUS;
+            if (was != ZONE_TABLE) action_recolor();
+            g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
         }
         return;
     }
@@ -650,14 +664,14 @@ static void game_handle_input(void)
     case ZONE_HAND:
         clamp_hand_focus();
         if (input_event(IN_LEFT)) {
-            if (game.pCount > 0) {
+            if (game.pCount > 1) {
                 int8_t old = g_handFocus;
                 if (g_handFocus > 0) g_handFocus--; else g_handFocus = (int8_t)(game.pCount - 1);
                 sfx_play(SFX_SELECT);
                 mark_hand_focus(old, g_handFocus);
             }
         } else if (input_event(IN_RIGHT)) {
-            if (game.pCount > 0) {
+            if (game.pCount > 1) {
                 int8_t old = g_handFocus;
                 if (g_handFocus + 1 < (int8_t)game.pCount) g_handFocus++; else g_handFocus = 0;
                 sfx_play(SFX_SELECT);
@@ -670,7 +684,7 @@ static void game_handle_input(void)
             g_zone = ZONE_ACTIONS;
             g_actionFocus = 0;
             sfx_play(SFX_SELECT);
-            g_dirty |= DIRTY_ACTION;
+            action_recolor();
         }
         break;
     case ZONE_TABLE:
@@ -688,7 +702,8 @@ static void game_handle_input(void)
             g_zone = ZONE_ACTIONS;
             g_actionFocus = 0;
             sfx_play(SFX_SELECT);
-            g_dirty |= DIRTY_TABLE_HL | DIRTY_ACTION | DIRTY_STATUS;
+            action_recolor();
+            g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
         }
         break;
     case ZONE_ACTIONS:
@@ -696,11 +711,11 @@ static void game_handle_input(void)
         if (input_event(IN_LEFT)) {
             if (g_actionFocus > 0) g_actionFocus--; else g_actionFocus = (uint8_t)(g_actCount - 1);
             sfx_play(SFX_SELECT);
-            g_dirty |= DIRTY_ACTION;
+            action_recolor();
         } else if (input_event(IN_RIGHT)) {
             g_actionFocus = (uint8_t)((g_actionFocus + 1) % g_actCount);
             sfx_play(SFX_SELECT);
-            g_dirty |= DIRTY_ACTION;
+            action_recolor();
         } else if (input_event(IN_FIRE)) {
             if (g_actionFocus < g_actCount) exec_action(g_actList[g_actionFocus]);
         } else if (input_event(IN_UP)) {
@@ -710,7 +725,7 @@ static void game_handle_input(void)
             clamp_hand_focus();
             sfx_play(SFX_SELECT);
             mark_hand_card(g_handFocus);
-            g_dirty |= DIRTY_ACTION;
+            action_recolor();
         }
         break;
     default:

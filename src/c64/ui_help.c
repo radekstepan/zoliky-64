@@ -77,12 +77,10 @@ static const char *const help_lines[HELP_PAGES][12] = {
 };
 #pragma data( data )
 
-static void help_draw(void)
+static void help_draw_page(void)
 {
     uint8_t r;
-    gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
-    gfx_text_center(1, howto_play_msg, COL_YELLOW, COL_BLUE);
-    hline(2, line_bot);
+    gfx_bar(1, 5, 38, 12, COL_BLUE, COL_BLUE);
     for (r = 0; r < HELP_LINES_MAX; r++) {
         const char *ln = help_lines[help_page][r];
         if (ln[0]) {
@@ -95,12 +93,21 @@ static void help_draw(void)
     text_appu(&sbuf, (uint8_t)(help_page + 1));
     text_app(&sbuf, txt_slash);
     text_appu(&sbuf, HELP_PAGES);
+    gfx_bar(1, 20, 38, 1, COL_BLUE, COL_BLUE);
     gfx_text_center(20, sbuf.data, COL_CYAN, COL_BLUE);
-    gfx_text_center(23, "LEFT/RIGHT: PAGE  FIRE: NEXT  DEL: BACK", COL_LTGREY, COL_BLUE);
     for (r = 0; r < HELP_PAGES; r++) {
         gfx_cell((uint8_t)(18 + r * 2), 21, font_glyphs[63 + ((r == help_page) ? CH_BIGDOT : CH_DOT)],
                  (r == help_page) ? COL_YELLOW : COL_GREY, COL_BLUE);
     }
+}
+
+static void help_draw(void)
+{
+    gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
+    gfx_text_center(1, howto_play_msg, COL_YELLOW, COL_BLUE);
+    hline(2, line_bot);
+    help_draw_page();
+    gfx_text_center(23, "LEFT/RIGHT: PAGE  FIRE: NEXT  DEL: BACK", COL_LTGREY, COL_BLUE);
 }
 
 void ui_enter_help(uint8_t from, uint8_t page)
@@ -118,16 +125,16 @@ void ui_help_frame(void)
     if (input_event(IN_LEFT) || input_event(IN_UP)) {
         if (help_page > 0) help_page--; else help_page = HELP_PAGES - 1;
         sfx_play(SFX_SELECT);
-        help_draw();
+        help_draw_page();
     } else if (input_event(IN_RIGHT) || input_event(IN_DOWN)) {
         help_page = (uint8_t)((help_page + 1) % HELP_PAGES);
         sfx_play(SFX_SELECT);
-        help_draw();
+        help_draw_page();
     } else if (input_event(IN_FIRE)) {
         if (help_page + 1 < HELP_PAGES) {
             help_page++;
             sfx_play(SFX_SELECT);
-            help_draw();
+            help_draw_page();
         } else {
             ui_leave_overlay();
         }

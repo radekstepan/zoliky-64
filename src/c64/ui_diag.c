@@ -9,7 +9,7 @@
 #pragma section( bss_ai, 0, , , bss )
 #pragma bss( bss_ai )
 static uint8_t diag_cols[8];
-static uint8_t diag_joy, diag_valid;
+static uint8_t diag_joy;
 #pragma bss( bss )
 
 static void diag_indicator(uint8_t col, uint8_t row, const char *label, uint8_t on)
@@ -35,9 +35,13 @@ static void diag_draw_static(void)
     gfx_text(3, 21, "KEY MATRIX:", COL_LTGREY, COL_BLUE);
     hline(22, line_top);
     gfx_text_center(23, "RUN/STOP OR DEL: BACK", COL_LTGREY, COL_BLUE);
+    gfx_text(4, 10, "KEYBOARD / JOYSTICK ACTIONS:", COL_CYAN, COL_BLUE);
 }
 
-static void diag_draw_dynamic(void)
+#pragma section( ai_code, 0 )
+
+#pragma code( ai_code )
+static void diag_draw_joy(uint8_t diff)
 {
     static const char *const joy_labels[5] = { txt_up, txt_down, txt_left, txt_right, txt_fire };
     static const uint8_t joy_pos[10] = { 3, 5, 13, 5, 25, 5, 3, 6, 13, 6 };
@@ -45,7 +49,8 @@ static void diag_draw_dynamic(void)
     uint8_t i;
 
     for (i = 0; i < 5; i++) {
-        diag_indicator(joy_pos[i * 2], joy_pos[i * 2 + 1], joy_labels[i], (j & (1u << i)) == 0);
+        if (diff & (uint8_t)(1u << i))
+            diag_indicator(joy_pos[i * 2], joy_pos[i * 2 + 1], joy_labels[i], (j & (1u << i)) == 0);
     }
 
     text_reset(&sbuf);
@@ -56,22 +61,29 @@ static void diag_draw_dynamic(void)
     text_apphex(&sbuf, (uint8_t)(0xF0 | (j >> 4)));
     text_apphex(&sbuf, j);
     gfx_text(3, 8, sbuf.data, COL_WHITE, COL_BLUE);
+}
 
-    gfx_text(4, 10, "KEYBOARD / JOYSTICK ACTIONS:", COL_CYAN, COL_BLUE);
-    {
-        static const char *const held_names[IN_COUNT] = {
-            txt_up, txt_down, txt_left, txt_right, txt_fire, "D", "P", "M",
-            "X", "J", "U", "S", "HELP", txt_menu, "DEL"
-        };
-        text_reset(&sbuf);
-        for (i = 0; i < IN_COUNT; i++) {
-            if (input_held[i]) { text_app(&sbuf, held_names[i]); text_app(&sbuf, txt_space); }
-        }
-        if (sbuf.len == 0) text_app(&sbuf, "(NONE)");
+#pragma code( code )
+
+static void diag_draw_held(void)
+{
+    static const char *const held_names[IN_COUNT] = {
+        txt_up, txt_down, txt_left, txt_right, txt_fire, "D", "P", "M",
+        "X", "J", "U", "S", "HELP", txt_menu, "DEL"
+    };
+    uint8_t i;
+    text_reset(&sbuf);
+    for (i = 0; i < IN_COUNT; i++) {
+        if (input_held[i]) { text_app(&sbuf, held_names[i]); text_app(&sbuf, txt_space); }
     }
+    if (sbuf.len == 0) text_app(&sbuf, "(NONE)");
     gfx_bar(4, 11, 32, 1, COL_BLACK, COL_BLACK);
     gfx_text(4, 11, sbuf.data, COL_YELLOW, COL_BLACK);
+}
 
+static void diag_draw_hex(void)
+{
+    uint8_t i;
     /* keyboard columns hex dump (8 bytes) */
     text_reset(&sbuf);
     for (i = 0; i < 8; i++) {
@@ -88,30 +100,34 @@ void ui_enter_diag(void)
     screen = SCR_DIAG;
     sprites_off();
     diag_draw_static();
-    diag_valid = 0;
-    diag_draw_dynamic();
+    diag_draw_joy(0x1F);
+    diag_draw_held();
+    diag_draw_hex();
     diag_joy = input_joy_raw;
     for (uint8_t i = 0; i < 8; i++) diag_cols[i] = input_key_cols[i];
-    diag_valid = 1;
     input_flush();
 }
 
 void ui_diag_frame(void)
 {
+    uint8_t i, any = 0, kd = 0;
     if (input_event(IN_CANCEL) || input_event(IN_MENU)) {
         ui_leave_overlay();
         return;
     }
-    {
-        uint8_t changed = (!diag_valid || input_joy_raw != diag_joy), i;
-        for (i = 0; i < 8 && !changed; i++) {
-            if (input_key_cols[i] != diag_cols[i]) changed = 1;
-        }
-        if (changed) {
-            diag_joy = input_joy_raw;
-            for (i = 0; i < 8; i++) diag_cols[i] = input_key_cols[i];
-            diag_valid = 1;
-            diag_draw_dynamic();
-        }
+    if (input_joy_raw != diag_joy) {
+        uint8_t d = (uint8_t)(input_joy_raw ^ diag_joy);
+        diag_joy = input_joy_raw;
+        diag_draw_joy(d);
+        any = 1;
     }
+    for (i = 0; i < 8; i++) {
+        if (input_key_cols[i] != diag_cols[i]) { kd = 1; break; }
+    }
+    if (kd) {
+        for (i = 0; i < 8; i++) diag_cols[i] = input_key_cols[i];
+        diag_draw_hex();
+        any = 1;
+    }
+    if (any) diag_draw_held();
 }

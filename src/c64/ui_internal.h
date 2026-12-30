@@ -125,6 +125,7 @@ void ui_leave_overlay(void);
 void ui_enter_title(void);
 void ui_title_frame(void);
 void title_draw_menu(void);
+void title_draw_hint(void);
 void title_draw_backdrop(void);
 
 void ui_enter_help(uint8_t from, uint8_t page);
@@ -133,6 +134,7 @@ void ui_help_frame(void);
 void ui_enter_menu(void);
 void ui_menu_frame(void);
 void menu_draw(void);
+void menu_draw_message(void);
 
 void ui_enter_settings(uint8_t from);
 void ui_settings_frame(void);
@@ -161,7 +163,10 @@ void mark_hand_cols(uint8_t l, uint8_t r);
 void mark_hand_full(void);
 void mark_hand_card(int8_t idx);
 void mark_hand_focus(int8_t oldi, int8_t newi);
+void mark_hand_tail(uint8_t idx);
+void mark_hand_selected(void);
 void mark_melds_full(void);
+void action_recolor(void);
 void clamp_hand_focus(void);
 void build_actions(void);
 uint8_t table_target_count(void);

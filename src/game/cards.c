@@ -78,9 +78,9 @@ static int8_t sort_suit_key(const Card *c)
     return (int8_t)card_suit(c);
 }
 
-void sort_hand(Card *hand, uint8_t n)
+uint8_t sort_hand(Card *hand, uint8_t n)
 {
-    uint8_t i, j;
+    uint8_t i, j, moved = 0;
     for (i = 1; i < n; i++) {
         Card key = hand[i];
         int8_t ks = sort_suit_key(&key);
@@ -91,10 +91,12 @@ void sort_hand(Card *hand, uint8_t n)
             uint8_t po = card_order(&hand[j - 1]);
             if (ps < ks || (ps == ks && po <= ko)) break;
             hand[j] = hand[j - 1];
+            moved = 1;
             j--;
         }
         hand[j] = key;
     }
+    return moved;
 }
 
 void shuffle_cards(Card *cards, uint8_t n)

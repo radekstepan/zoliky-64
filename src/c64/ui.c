@@ -132,10 +132,10 @@ void ui_frame(void)
         else if (st == STOR_FAILED) {
             if (screen == SCR_TITLE) {
                 ui_temp_msg(disk_fail_msg, COL_LTRED);
-                title_draw_menu();
+                title_draw_hint();
             } else if (screen == SCR_MENU) {
                 ui_temp_msg(disk_fail_msg, COL_LTRED);
-                menu_draw();
+                menu_draw_message();
             } else if (screen == SCR_GAME) {
                 g_set_msg(disk_fail_msg, COL_LTRED, 120);
             }

@@ -4,6 +4,48 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.40 — 2026-12-30
+
+### Patch changes
+
+- Reduce needless UI redraws across navigation and the game screen.
+  Menu, settings, round-over and help navigation now repaint only the changed
+  item rows, values, choice strip or help body/page rows/dots instead of
+  clearing the full 40×25 box; title focus moves skip the duplicate selected
+  item draw, and disk-failure messages on the title/pause menu repaint only
+  their message/hint row.
+- Game renderer: action-bar focus/selection updates use color-only
+  `action_recolor()` (in `ai_code`) while full action redraws are single-pass;
+  status uses a fast direct row clear, pointer-returning `status_default()` and
+  faster `text_app()` within one PAL frame; clearing a hand selection repaints
+  only selected cards, joker swaps repaint only the hand tail, one-card
+  LEFT/RIGHT is a no-op and sorting an already-sorted hand skips the hand
+  redraw. Remove redundant `D2_STOCK` draws on draws/undo, update the stock
+  overlap synchronously for Jolly, cache the CPU info right segment, use
+  `D2_FLASH` for meld/non-meld and enter/leave table focus changes, and skip
+  redundant felt band clears after a full-table redraw.
+- Remove duplicate CPU-turn/undo banner redraws, set the banner on Jolly Hand
+  entry, split input-diagnostic redraws into joy/held/hex updates, and move the
+  diagnostic static label out of the live redraw.
+- Tests: update the settings/over/title redraw traces, add
+  `40_menu_redraw` (step 1, two focus moves) and `41_help_redraw` (step 2,
+  three page changes), and retune `27_cpu_ai_budget` to the 0.1.37+ Hard AI
+  work budget with a 150-frame/2,948,400-cycle ceiling (measured 2,659,336
+  cycles; the old 50-frame ceiling failed on the 0.1.39 baseline too). Full
+  `make test`, `make d64` and `make vice-test` (52/52) pass;
+  `28_frame_budget` runs 54 jobs with worst 19,556 cycles.
+- Memory/layout: data grows 11 B for action-bar length/colour tables while
+  code size stays 37,280 B; production map has 74 B free before the stack
+  (`$A217–$A260`), stack 683 B (273 B STACK / 271 B usable, 401 B static
+  frames, 9 B `sstack`, worst dynamic 0 B, margin 271 B), `bss_ai`/`ai_code`
+  ending `$B9FB` (5 B before `mus_r1`), `bss_high` ending `$C61F`, PRG
+  51,201 B. Tightest scripted builds `38_meld_focus_redraw` (step 33) and
+  `22_read_wedge` (step 99) end `$A244` / `$A243` with 29 B / 30 B free
+  (37,325 B / 37,324 B code + 2,039 B data; STACK 308 B / 269 B usable);
+  `30_wide_meld` step 27 ends `$A218` (73 B free), `31_title_music` step 28
+  ends `$A201` (96 B free). Changeset:
+  [`0041-targeted-redraws.md`](.changeset/0041-targeted-redraws.md)
+
 ## 0.1.39 — 2026-12-30
 
 ### Patch changes

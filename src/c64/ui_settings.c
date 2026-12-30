@@ -22,6 +22,22 @@ void settings_draw_status(void)
         gfx_text_center(4, "CHANGES SAVE TO DISK AUTOMATICALLY", COL_CYAN, COL_BLUE);
 }
 
+static void settings_draw_item(uint8_t i)
+{
+    uint8_t row = (uint8_t)(7 + i * 2);
+    text_reset(&sbuf);
+    if (i == 0) { text_app(&sbuf, "SOUND FX:  "); text_app(&sbuf, cfg.sfx_on ? txt_on : txt_off); }
+    else if (i == 1) { text_app(&sbuf, "MUSIC:     "); text_app(&sbuf, cfg.music_on ? txt_on : txt_off); }
+    else if (i == 2) { text_app(&sbuf, "TABLE:     "); text_app(&sbuf, cfg.table_color ? "BLUE" : "GREEN"); }
+    else { text_app(&sbuf, "BACK"); }
+    if (i == s_sel) {
+        draw_highlight(9, row, 22, sbuf.data);
+    } else {
+        gfx_bar(9, row, 22, 1, COL_BLUE, COL_BLUE);
+        gfx_text_c6(11, row, sbuf.data, COL_CYAN, COL_BLUE);
+    }
+}
+
 void settings_draw(void)
 {
     uint8_t i;
@@ -29,20 +45,7 @@ void settings_draw(void)
     gfx_text_center(1, settings_msg, COL_YELLOW, COL_BLUE);
     hline(2, line_bot);
     settings_draw_status();
-
-    for (i = 0; i < SET_ITEMS; i++) {
-        uint8_t row = (uint8_t)(7 + i * 2);
-        text_reset(&sbuf);
-        if (i == 0) { text_app(&sbuf, "SOUND FX:  "); text_app(&sbuf, cfg.sfx_on ? txt_on : txt_off); }
-        else if (i == 1) { text_app(&sbuf, "MUSIC:     "); text_app(&sbuf, cfg.music_on ? txt_on : txt_off); }
-        else if (i == 2) { text_app(&sbuf, "TABLE:     "); text_app(&sbuf, cfg.table_color ? "BLUE" : "GREEN"); }
-        else { text_app(&sbuf, "BACK"); }
-        if (i == s_sel) {
-            draw_highlight(9, row, 22, sbuf.data);
-        } else {
-            gfx_text_c6(11, row, sbuf.data, COL_CYAN, COL_BLUE);
-        }
-    }
+    for (i = 0; i < SET_ITEMS; i++) settings_draw_item(i);
     hline(21, line_top);
     gfx_text_center(23, "UP/DOWN: CHOOSE  FIRE: CHANGE", COL_LTGREY, COL_BLUE);
 }
@@ -73,26 +76,30 @@ static void settings_toggle(uint8_t item)
     }
     storage_settings_touch();
     sfx_play(SFX_SELECT);
-    settings_draw();
+    settings_draw_item(item);
 }
 
 void ui_settings_frame(void)
 {
+    uint8_t old = s_sel;
     if (input_event(IN_UP)) {
         if (s_sel > 0) s_sel--; else s_sel = SET_ITEMS - 1;
-        sfx_play(SFX_SELECT);
-        settings_draw();
     } else if (input_event(IN_DOWN)) {
         s_sel = (uint8_t)((s_sel + 1) % SET_ITEMS);
-        sfx_play(SFX_SELECT);
-        settings_draw();
     } else if (input_event(IN_FIRE) || input_event(IN_LEFT) || input_event(IN_RIGHT)) {
         if (s_sel == SET_ITEMS - 1) {
             ui_leave_overlay();
         } else {
             settings_toggle(s_sel);
         }
+        return;
     } else if (input_event(IN_CANCEL) || input_event(IN_MENU)) {
         ui_leave_overlay();
+        return;
+    } else {
+        return;
     }
+    sfx_play(SFX_SELECT);
+    settings_draw_item(old);
+    settings_draw_item(s_sel);
 }

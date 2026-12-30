@@ -67,10 +67,23 @@ void over_draw_status(void)
     disk_status_row(18);
 }
 
-void over_draw(void)
+static void over_draw_choice(void)
 {
     uint8_t k;
-    uint8_t bg0, fg0, bg1, fg1;
+    uint8_t bg0 = (over_sel == 0) ? COL_YELLOW : COL_BLUE;
+    uint8_t fg0 = (over_sel == 0) ? COL_BLACK : COL_CYAN;
+    uint8_t bg1 = (over_sel == 1) ? COL_YELLOW : COL_BLUE;
+    uint8_t fg1 = (over_sel == 1) ? COL_BLACK : COL_CYAN;
+    for (k = 0; k < 14; k++) {
+        gfx_cell_zero((uint8_t)(6 + k), 16, COL_BLACK, bg0);
+        gfx_cell_zero((uint8_t)(21 + k), 16, COL_BLACK, bg1);
+    }
+    gfx_text_c6(7, 16, "PLAY AGAIN", fg0, bg0);
+    gfx_text_c6(22, 16, "MAIN MENU", fg1, bg1);
+}
+
+void over_draw(void)
+{
     int8_t sc;
 
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
@@ -114,16 +127,7 @@ void over_draw(void)
         gfx_text_center(13, "BETTER LUCK NEXT GAME!", COL_LTGREY, COL_BLUE);
     }
 
-    bg0 = (over_sel == 0) ? COL_YELLOW : COL_BLUE;
-    fg0 = (over_sel == 0) ? COL_BLACK : COL_CYAN;
-    bg1 = (over_sel == 1) ? COL_YELLOW : COL_BLUE;
-    fg1 = (over_sel == 1) ? COL_BLACK : COL_CYAN;
-    for (k = 0; k < 14; k++) {
-        gfx_cell_zero((uint8_t)(6 + k), 16, COL_BLACK, bg0);
-        gfx_cell_zero((uint8_t)(21 + k), 16, COL_BLACK, bg1);
-    }
-    gfx_text_c6(7, 16, "PLAY AGAIN", fg0, bg0);
-    gfx_text_c6(22, 16, "MAIN MENU", fg1, bg1);
+    over_draw_choice();
     hline(21, line_top);
     gfx_text_center(23, "LEFT/RIGHT: CHOOSE   FIRE: CONFIRM", COL_LTGREY, COL_BLUE);
 }
@@ -143,7 +147,7 @@ void ui_over_frame(void)
     if (input_event(IN_LEFT) || input_event(IN_RIGHT)) {
         over_sel = (uint8_t)(1 - over_sel);
         sfx_play(SFX_SELECT);
-        over_draw();
+        over_draw_choice();
     } else if (input_event(IN_FIRE)) {
         storage_flush_settings();
         if (over_sel == 0) game_start_new();

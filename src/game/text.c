@@ -18,9 +18,13 @@ void text_reset(TextBuf *b)
 void text_app(TextBuf *b, const char *s)
 {
     uint8_t n = b->len;
-    while (*s && n < TEXT_CAP - 1) b->data[n++] = *s++;
-    b->data[n] = 0;
-    b->len = n;
+    uint8_t i = 0;
+    while (s[i] && (uint8_t)(n + i) < TEXT_CAP - 1) {
+        b->data[n + i] = s[i];
+        i++;
+    }
+    b->data[n + i] = 0;
+    b->len = (uint8_t)(n + i);
 }
 
 void text_appu(TextBuf *b, uint16_t v)

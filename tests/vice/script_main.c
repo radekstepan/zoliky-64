@@ -173,10 +173,12 @@ static void script(uint16_t f)
     }
     return;
 #elif SCRIPT_STEP == 11
-    /* round-over screen: start a game, then jump straight to a human win
-     * (requires -DVICE_HOOKS). Compile with -DSCRIPT_FREEZE=n to stop there. */
-    if (f == 40) { input_inject(EV(IN_FIRE)); return; }
-    if (f == 120) { ui_hook_game_over(1, -7); return; }
+    /* round-over screen: start a game, jump straight to a human win and
+     * toggle the choice (requires -DVICE_HOOKS). */
+    if (f == 40) input_inject(EV(IN_FIRE));
+    else if (f == 120) ui_hook_game_over(1, -7);
+    else if (f == 150) input_inject(EV(IN_RIGHT));
+    else if (f == 160) input_inject(EV(IN_LEFT));
     return;
 #elif SCRIPT_STEP == 12
     /* round-over screen: CPU wins (requires -DVICE_HOOKS) */
@@ -463,13 +465,18 @@ static void script(uint16_t f)
     case 126: input_inject(EV(IN_FIRE)); break;
     case 140: input_inject(EV(IN_DISCARD)); break;
 #elif SCRIPT_STEP == 1
-    /* pause menu after new game */
+    /* pause menu after new game, then two focus moves */
     case 40:  input_inject(EV(IN_FIRE)); break;
     case 120: input_inject(EV(IN_MENU)); break;
+    case 130: input_inject(EV(IN_UP)); break;
+    case 136: input_inject(EV(IN_DOWN)); break;
 #elif SCRIPT_STEP == 2
-    /* help screen after new game */
+    /* help screen after new game, then three page changes */
     case 40:  input_inject(EV(IN_FIRE)); break;
     case 120: input_inject(EV(IN_HELP)); break;
+    case 126: input_inject(EV(IN_RIGHT)); break;
+    case 132: input_inject(EV(IN_RIGHT)); break;
+    case 138: input_inject(EV(IN_LEFT)); break;
 #elif SCRIPT_STEP == 3
     /* settings: from title go to SETTINGS, toggle SFX off/on, MUSIC off, TABLE blue */
     case 40:  input_inject(EV(IN_DOWN)); break;    /* row 1 */

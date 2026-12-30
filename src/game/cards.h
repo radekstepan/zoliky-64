@@ -57,7 +57,7 @@ uint8_t card_value(uint8_t id);             /* static value used by discard heur
 uint8_t rank_value(uint8_t rank, bool ace_low);
 
 /* Hand sorting as zoliky-95 sortHandLogic(): suit (H,S,D,C, joker first), then rank */
-void sort_hand(Card *hand, uint8_t n);
+uint8_t sort_hand(Card *hand, uint8_t n);
 
 /* Fisher-Yates shuffle using rng_next() */
 void shuffle_cards(Card *cards, uint8_t n);

@@ -8,16 +8,17 @@
  * Memory map (see docs/MEMORY.md; enforced per build by tools/check_map.py):
  *   $0801-$087F  BASIC stub + Oscar64 startup
  *   $0880-$9A1F  program code (37,280 B in the production build)
- *   $9A20-$A20B  read-only data (2,028 B)
- *   $A20C-$A260  free padding before the soft stack (85 B)
+ *   $9A20-$A216  read-only data (2,039 B)
+ *   $A217-$A260  free padding before the soft stack (74 B)
  *   $A261-$A50B  soft stack (683 B: 273 B STACK + 401 B static + 9 B sstack)
  *   $A50C-$A51A  ro_gap_low packed read-only table (v_cont)
  *   $A51B-$A5B2  ro_gap_ai packed read-only tables (152 B)
  *   $A5B3-$AE28  AI/UI/sound/cfg/input working region (bss_ai, 2,166 B) - RAM
  *                under BASIC ROM, visible in gameplay ($01=$35) and KERNAL I/O
  *                ($36)
- *   $AE29-$B909  Hard AI helper/draw-choice code (ai_code, 2,785 B)
- *   $B90A-$B9FF  free before mus_r1 (246 B)
+ *   $AE29-$B9FA  Hard AI helper/draw-choice code plus UI action/diagnostic
+ *                helpers (ai_code, 3,026 B)
+ *   $B9FB-$B9FF  free before mus_r1 (5 B)
  *   $BA00-$BFFF  relocated BAL8TRO music player (mus_r1)
  *   $C000-$C01C  ro_gap_mid packed read-only tables (dot_pat/suit_chars/hex_chars)
  *   $C01D-$C083  ro_gap_hi packed read-only tables (103 B)
@@ -36,10 +37,10 @@
  * RAM); the CPU AI runs in $35 where $A000-$BFFF is already RAM.
  *
  * The regions are physically disjoint: ro_gap_ai + bss_ai + ai_code share
- * region $A51B-$BA00 (actual bss_ai+ai_code ends $B90A), ro_gap_hi + bss_high
- * share region $C01D-$C622 (actual bss_high section ends $C61F), and the three
- * music regions are separate. The same declarations are used by the scripted
- * test builds in tests/vice/script_main.c.
+ * region $A51B-$BA00 (actual bss_ai+ai_code ends $B9FB, 5 B before mus_r1),
+ * ro_gap_hi + bss_high share region $C01D-$C622 (actual bss_high section ends
+ * $C61F), and the three music regions are separate. The same declarations are
+ * used by the scripted test builds in tests/vice/script_main.c.
  */
 #include <c64/vic.h>
 #include <c64/cia.h>
