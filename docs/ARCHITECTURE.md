@@ -111,7 +111,11 @@ cell.** Reasons:
   huge redraw. Table felt is repainted in 2-row bands, the meld area clears
   in two horizontal halves, each meld card is drawn on its own frame, hand
   updates use 2-column bands, and the action bar and status line split their
-  background fill and text labels across two frames. Repeated card cell
+  background fill and text labels across two frames. Changing table focus
+  between two melds queues only the old/new meld card ranges on the shared
+  one-card-per-frame `D2_FLASH` pass (multi-band layouts fall back to a full
+  meld redraw), and a full-screen schedule clears `D2_FLASH` so it does not
+  queue a redundant second meld pass. Repeated card cell
   corner rank and joker-star cells are cached left-aligned (`rank_cells`,
   `star_cell`; corner suit pips reuse `pip_small`), and the 2x title-card/big
   text nibble expansion shares `expand_nibble`.
@@ -143,8 +147,8 @@ AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
 occupy `$A51B–$B90A` (246 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A1D4` (code 37 224 B, data 2 028 B, empty `bss`, 683 B soft stack,
-141 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A21C` (code 37 296 B, data 2 028 B, empty `bss`, 683 B soft stack,
+69 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -225,12 +229,12 @@ masks) cheap on a 1 MHz 6502.
   while a VIC raster IRQ at line 250 calls `sound_frame()` and
   `input_irq_sample()` once per PAL frame independently of how long
   `ui_frame` takes. `ui_busy()` is true while the game dirty scheduler has
-  pending work, so input edges during a 75-step full redraw are latched by
+  pending work, so input edges during a 62-step full redraw are latched by
   the IRQ and drained when the redraw completes.
 * Drawing is byte-per-cell and only dirty regions are repainted one bounded
-  component per frame. VICE scenario `28_frame_budget` runs all 75 scheduler
+  component per frame. VICE scenario `28_frame_budget` runs all 62 scheduler
   jobs for a worst-case state (13 overlapping hand cards plus a 13-card
-  table run) between monitor markers: the worst single job measured 17,865
+  table run) between monitor markers: the worst single job measured 17,880
   cycles including a raster-IRQ window, under the 19,656-cycle PAL frame
   budget. `29_key_edge_redraw` injects a hardware joystick fire edge with
   VICE `jpdb` during that same multi-frame redraw and verifies the latched
@@ -738,8 +742,8 @@ rebuilding it), so high scores and settings survive emulator restarts.
   returns the start of `ai_ram` for save staging; the code section is after
   all BSS and never overwritten by the loader. `check_map.py` includes
   `ai_code` code objects in its call-graph/stack analysis and validates the
-  section inside the `bss_ai` region; production `main` code+data is 39 252 B
-  (code 37 224 B, data 2 028 B, empty BSS) with 141 B free before the stack
+  section inside the `bss_ai` region; production `main` code+data is 39 324 B
+  (code 37 296 B, data 2 028 B, empty BSS) with 69 B free before the stack
   at `$A261`; dynamic STACK usable is 271 B (worst path 0 B, margin 271 B),
   PRG 51 201 B.
 * **Verification**: `make test` runs 55 engine tests (including complete

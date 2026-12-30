@@ -7,22 +7,23 @@
  *
  * Memory map (see docs/MEMORY.md; enforced per build by tools/check_map.py):
  *   $0801-$087F  BASIC stub + Oscar64 startup
- *   $0880-$99CD  program code (37,198 B in the production build)
- *   $99CE-$A1B9  read-only data (2,028 B)
- *   $A1BA-$A260  free padding before the soft stack (167 B)
- *   $A261-$A50B  soft stack (683 B: 318 B STACK + 365 B static frames)
+ *   $0880-$9A2F  program code (37,296 B in the production build)
+ *   $9A30-$A21B  read-only data (2,028 B)
+ *   $A21C-$A260  free padding before the soft stack (69 B)
+ *   $A261-$A50B  soft stack (683 B: 273 B STACK + 401 B static + 9 B sstack)
  *   $A50C-$A51A  ro_gap_low packed read-only table (v_cont)
  *   $A51B-$A5B2  ro_gap_ai packed read-only tables (152 B)
- *   $A5B3-$B9F7  AI/UI/sound/cfg/input working region (bss_ai) - RAM under
- *                BASIC ROM, visible in gameplay ($01=$35) and KERNAL I/O ($36);
- *                section ends $B9F8, 8 B free before mus_r1
- *   $B9F8-$B9FF  free before mus_r1
+ *   $A5B3-$AE28  AI/UI/sound/cfg/input working region (bss_ai, 2,166 B) - RAM
+ *                under BASIC ROM, visible in gameplay ($01=$35) and KERNAL I/O
+ *                ($36)
+ *   $AE29-$B909  Hard AI helper/draw-choice code (ai_code, 2,785 B)
+ *   $B90A-$B9FF  free before mus_r1 (246 B)
  *   $BA00-$BFFF  relocated BAL8TRO music player (mus_r1)
  *   $C000-$C01C  ro_gap_mid packed read-only tables (dot_pat/suit_chars/hex_chars)
  *   $C01D-$C083  ro_gap_hi packed read-only tables (103 B)
- *   $C084-$C616  game state + UI/engine/rules scratch (bss_high); section ends
- *                $C617, 11 B free before mus_r2
- *   $C617-$C621  free before mus_r2
+ *   $C084-$C61E  game state + UI/engine/rules scratch (bss_high); section ends
+ *                $C61F, 3 B free before mus_r2
+ *   $C61F-$C621  free before mus_r2
  *   $C622-$CBFF  relocated BAL8TRO music data (mus_r2)
  *   $CC00-$CFE7  VIC hires colour matrix, $CFF8-$CFFF sprite pointers (VIC bank 3)
  *   $D000-$DFFF  I/O
@@ -34,11 +35,11 @@
  * visible). KERNAL/disk I/O windows use $01=$36 (KERNAL + I/O visible, BASIC
  * RAM); the CPU AI runs in $35 where $A000-$BFFF is already RAM.
  *
- * The regions are physically disjoint: ro_gap_ai + bss_ai share region
- * $A51B-$BA00 (actual bss_ai section ends $B9F8), ro_gap_hi + bss_high share
- * region $C01D-$C622 (actual bss_high section ends $C617), and the three music
- * regions are separate. The same declarations are used by the scripted test
- * builds in tests/vice/script_main.c.
+ * The regions are physically disjoint: ro_gap_ai + bss_ai + ai_code share
+ * region $A51B-$BA00 (actual bss_ai+ai_code ends $B90A), ro_gap_hi + bss_high
+ * share region $C01D-$C622 (actual bss_high section ends $C61F), and the three
+ * music regions are separate. The same declarations are used by the scripted
+ * test builds in tests/vice/script_main.c.
  */
 #include <c64/vic.h>
 #include <c64/cia.h>

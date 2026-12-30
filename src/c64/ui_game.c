@@ -727,7 +727,7 @@ static void game_frame(void)
     }
     if (g_cpuFlashTimer > 0) {
         g_cpuFlashTimer--;
-        if (g_cpuFlashTimer == 0) { g_flashIndex = g_cpuFlashBase; g_flashCi = 0; g_dirty2 |= D2_FLASH; }
+        if (g_cpuFlashTimer == 0) { g_flashIndex = g_cpuFlashBase; g_cpuFlashBase = 0xFF; g_flashCi = 0; g_dirty2 |= D2_FLASH; }
     }
 
     if (screen != SCR_GAME) return;

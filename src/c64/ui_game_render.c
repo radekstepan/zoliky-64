@@ -334,9 +334,23 @@ static bool sync_table_highlight(void)
     }
     if (old == neu) return true;
     {
-        bool oldMeld = (old != 0xFF && table_target_kind(old) >= 3);
-        bool neuMeld = (neu != 0xFF && table_target_kind(neu) >= 3);
+        uint8_t oldK = (old != 0xFF) ? table_target_kind(old) : 0;
+        uint8_t neuK = (neu != 0xFF) ? table_target_kind(neu) : 0;
+        bool oldMeld = oldK >= 3;
+        bool neuMeld = neuK >= 3;
         if (old != 0xFF && !oldMeld) draw_table_target(old);
+        /* focus moves between visible melds only need the old/new outlines
+         * updated; reuse D2_FLASH's one-card-per-frame loop. g_cpuFlashBase
+         * holds the queued second meld index here (0xFF/0xFE are flash
+         * control sentinels, see the D2_FLASH branch below). */
+        if (oldMeld && neuMeld && layout_melds(meld_posX, meld_bandOf) <= MELD_BANDS) {
+            g_flashIndex = (uint8_t)(oldK - 3);
+            g_cpuFlashBase = (uint8_t)(neuK - 3);
+            g_flashCi = 0;
+            g_dirty2 |= D2_FLASH;
+            g_tableHlShown = neu;
+            return true;
+        }
         if (oldMeld || neuMeld) mark_melds_full();
         g_tableHlShown = neu;
         if (neuMeld) { g_splitPhase = 2; return false; }
@@ -766,7 +780,15 @@ void game_render_next(void)
         if (g_flashIndex < game.meldCount) {
             draw_meld_card(g_flashIndex, g_flashCi);
             g_flashCi++;
-            if (g_flashCi >= game.meldLen[g_flashIndex]) { g_flashCi = 0; g_flashIndex++; }
+            if (g_flashCi >= game.meldLen[g_flashIndex]) {
+                g_flashCi = 0;
+                /* 0xFF: CPU flash continues to the last meld;
+                 * other: jump to queued meld (or 0xFE stop after this one). */
+                if (g_cpuFlashBase != 0xFF) {
+                    g_flashIndex = g_cpuFlashBase;
+                    g_cpuFlashBase = 0xFE;
+                } else g_flashIndex++;
+            }
         }
         if (g_flashIndex >= game.meldCount) g_dirty2 &= (uint8_t)~D2_FLASH;
         return;
@@ -788,7 +810,7 @@ bool ui_busy(void)
 void game_schedule_full(void)
 {
     g_dirty = DIRTY_ALL;
-    g_dirty2 = D2_ALL;
+    g_dirty2 = (uint8_t)(D2_ALL & ~D2_FLASH);
     g_feltRow = 0;
     g_handL = 0; g_handR = 39; g_handBand = 0;
     g_handPendL = 0xFF;
@@ -918,6 +940,48 @@ uint8_t ui_hook_wrap_test(void)
             return 0;
     }
     if (n != 4 || (g_dirty & DIRTY_HAND)) return 0;
+    game_schedule_full();
+    return 1;
+}
+#endif
+
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 33)
+/* 0.1.38 regression: moving table focus between two melds must redraw only
+ * the stale and new meld cards (one per frame via D2_FLASH), not clear and
+ * repaint every meld: 1 highlight-sync job + 2*3 card jobs = 7 jobs */
+uint8_t ui_hook_meld_focus_test(void)
+{
+    uint8_t m, c, n = 0;
+    memset(&game, 0, sizeof(game));
+    game.turn = TURN_HUMAN;
+    game.phase = PHASE_ACTION;
+    game.round = 3;
+    game.pCount = 3;
+    for (m = 0; m < 3; m++) game.pHand[m].id = (uint8_t)(26 + m);
+    game.meldCount = 3;
+    for (m = 0; m < 3; m++) {
+        game.meldLen[m] = 3;
+        for (c = 0; c < 3; c++) game.melds[m][c].id = (uint8_t)(m * 4 + c);
+    }
+    screen = SCR_GAME;
+    g_zone = ZONE_TABLE;
+    g_handFocus = 0;
+    g_tableFocus = meld_base_target();
+    g_actionFocus = 0;
+    sel_clear();
+    game_schedule_full();
+    while ((g_dirty | g_dirty2) && n < 120) { game_render_next(); n++; }
+    if (g_dirty | g_dirty2) return 0;
+    g_tableFocus = (uint8_t)(g_tableFocus + 1);
+    g_dirty |= DIRTY_TABLE_HL;
+    n = 0;
+    while ((g_dirty | g_dirty2) && n < 20) {
+        game_render_next();
+        if (n == 0 && (g_flashIndex != 0 || g_cpuFlashBase != 1 ||
+                       !(g_dirty2 & D2_FLASH))) return 0;
+        n++;
+    }
+    if (n != 7 || (g_dirty | g_dirty2)) return 0;
     game_schedule_full();
     return 1;
 }

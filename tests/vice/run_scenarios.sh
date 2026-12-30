@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save 38_meld_focus_redraw"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -683,6 +683,25 @@ if scenario_selected 37_corrupt_save 120000000; then
             pass "$name ZOLIKY.SAV is 1180 bytes (7-byte header + 1173-byte state)"
         else
             fail "$name ZOLIKY.SAV size '${savlen:-0}' (expected 1180)"
+        fi
+    fi
+fi
+
+# 25. moving table focus between two melds must redraw only the old/new meld
+#     cards one per frame (D2_FLASH range), not clear and repaint every meld:
+#     the hook requires 1 highlight-sync job + 2*3 card jobs = 7 scheduler jobs
+if scenario_selected 38_meld_focus_redraw 12000000; then
+    name=38_meld_focus_redraw
+    prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
+    SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 33 120 >/dev/null 2>&1
+    if [ ! -f "$prg" ]; then fail "build $name"; else
+        run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
+            -autostartprgmode 1 -autostart "$prg"
+        size=$(wc -c < "$out" | tr -d ' ')
+        if [ "$size" -ge 10000 ]; then
+            pass "$name meld focus redraws only old/new cards in 7 frames ($size bytes)"
+        else
+            fail "$name meld focus repainted every meld or blank ($size bytes)"
         fi
     fi
 fi

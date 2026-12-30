@@ -4,6 +4,35 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.38 — 2026-12-30
+
+### Patch changes
+
+- Redraw only the old/new meld cards when table focus moves between melds.
+  `sync_table_highlight()` routes meld-to-meld focus changes through the
+  existing one-card-per-frame `D2_FLASH` loop when `layout_melds()` fits in
+  `MELD_BANDS` instead of clearing/repainting the whole meld area; multi-band
+  layouts still fall back to a full redraw. `g_cpuFlashBase` carries the
+  queued second meld index during the pass (`0xFF` CPU flash continues to the
+  last meld, `0xFE` stops after the current one); full-screen scheduling clears
+  `D2_FLASH`, removing a redundant second meld pass (worst-case scheduler
+  75 -> 62 jobs, worst job 17,880 cycles).
+- Add VICE scenario `38_meld_focus_redraw` (step 33, `-DVICE_HOOKS`) requiring
+  exactly 7 scheduler jobs (1 highlight sync + 6 old/new card draws) when focus
+  moves across three 3-card melds; failure blanks the screen.
+- Memory/layout: code +72 B. Production map: code 37,296 B, data 2,028 B,
+  BSS 0 B, 69 B free before `$A261`, 683 B stack (273 B STACK / 271 B usable,
+  401 B static frames, 9 B `sstack`, worst dynamic 0 B, margin 271 B),
+  `ai_code`/`bss_ai` end `$B90A`, `bss_high` ends `$C61F`, PRG 51,201 B.
+  Tightest scripted builds (`22_read_wedge` step 99 and
+  `38_meld_focus_redraw` step 33) end `$A25A` with 7 B free; `27_cpu_ai_budget`
+  step 22 ends `$A1D7` (138 B free), `19_cpu_ai_hard` step 20 ends `$A1CF`
+  (146 B free). `make`, `make test`, `make d64` and targeted VICE scenarios
+  (`38_meld_focus_redraw`, `11_meld_open`, `12_meld_add`, `13_meld_swap`,
+  `19_cpu_ai_hard`, `28_frame_budget`, `29_key_edge_redraw`, `30_wide_meld`)
+  passed; full VICE suite not rerun. Docs and memory map comments synced.
+  Changeset: [`0039-meld-focus-redraw.md`](.changeset/0039-meld-focus-redraw.md)
+
 ## 0.1.37 — 2026-12-29
 
 ### Patch changes

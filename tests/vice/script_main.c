@@ -74,6 +74,7 @@ extern void ui_hook_win_demo(void);
 extern uint8_t ui_hook_win_ok(void);
 extern uint8_t ui_hook_wrap_test(void);
 extern uint8_t ui_hook_corrupt_save(void);
+extern uint8_t ui_hook_meld_focus_test(void);
 extern uint8_t sound_hook_music_state(void);
 extern uint8_t sound_hook_music_ticks_get(void);
 #endif
@@ -430,6 +431,14 @@ static void script(uint16_t f)
     /* semantic-invalid save with valid header/checksum must be rejected
      * transactionally by storage_load_game() (requires -DVICE_HOOKS) */
     if (f == 40 && !ui_hook_corrupt_save()) {
+        gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+        for (;;) gfx_wait_frame();
+    }
+    return;
+#elif SCRIPT_STEP == 33
+    /* meld focus move must redraw only the old/new meld cards, not every
+     * meld (requires -DVICE_HOOKS) */
+    if (f == 40 && !ui_hook_meld_focus_test()) {
         gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
         for (;;) gfx_wait_frame();
     }
