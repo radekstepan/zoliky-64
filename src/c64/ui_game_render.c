@@ -32,6 +32,7 @@ static const uint8_t back_pip[8]   = { 0x7E, 0x66, 0x5A, 0x7E, 0x5A, 0x66, 0x7E,
 #pragma section( bss_high, 0, , , bss )
 #pragma bss( bss_high )
 static uint8_t meld_posX[MAX_MELDS];
+#pragma bss( bss )
 static uint8_t meld_bandOf[MAX_MELDS];
 #pragma bss( bss )
 
@@ -40,6 +41,7 @@ static uint8_t meld_bandOf[MAX_MELDS];
 uint8_t g_dirty, g_dirty2;
 static uint8_t g_feltRow;
 static uint8_t g_handL, g_handR, g_handBand;
+static uint8_t g_handPendL;
 static uint8_t g_meldTile, g_meldMi;
 static uint8_t g_meldFresh;
 static uint8_t g_tableHlShown;
@@ -78,6 +80,7 @@ void mark_hand_cols(uint8_t l, uint8_t r)
 void mark_hand_full(void)
 {
     g_handL = 0; g_handR = 39; g_handBand = 0;
+    g_handPendL = 0xFF;
     g_dirty |= DIRTY_HAND;
 }
 
@@ -100,18 +103,19 @@ void mark_hand_card(int8_t idx)
 
 void mark_hand_focus(int8_t oldi, int8_t newi)
 {
-    uint8_t l = 39, r = 0, c;
-    if (oldi >= 0 && oldi < (int8_t)game.pCount) {
-        c = hand_x((uint8_t)oldi);
-        if (c < l) l = c;
-        if ((uint8_t)(c + 3) > r) r = (uint8_t)(c + 3);
+    uint8_t o = hand_x((uint8_t)oldi);
+    uint8_t n = hand_x((uint8_t)newi);
+    g_handPendL = 0xFF;
+    /* Wrapping across the ends: redraw the new card immediately and queue the
+     * old one as a disjoint range instead of scanning all 40 columns between. */
+    if ((uint8_t)(o + 3) < n || (uint8_t)(n + 3) < o) {
+        g_handPendL = o;
+        mark_hand_cols(n, (uint8_t)(n + 3));
+    } else {
+        uint8_t l = (n < o) ? n : o;
+        uint8_t r = ((n > o) ? n : o) + 3;
+        mark_hand_cols(l, r);
     }
-    if (newi >= 0 && newi < (int8_t)game.pCount) {
-        c = hand_x((uint8_t)newi);
-        if (c < l) l = c;
-        if ((uint8_t)(c + 3) > r) r = (uint8_t)(c + 3);
-    }
-    if (l <= r) mark_hand_cols(l, r);
 }
 
 void mark_melds_full(void)
@@ -375,7 +379,7 @@ static void draw_meld_msgs(void)
     }
 }
 
-static void draw_meld_tile(void)
+static __noinline void draw_meld_tile(void)
 {
     uint8_t bands, topBand, fi, i;
     if (g_meldTile >= MELD_BANDS) { g_dirty &= (uint8_t)~DIRTY_MELDS; return; }
@@ -656,6 +660,18 @@ static void draw_hand_band(uint8_t bx0, uint8_t bx1)
     }
 }
 
+static void hand_advance_range(void)
+{
+    if (g_handPendL != 0xFF) {
+        g_handL = g_handPendL;
+        g_handR = (uint8_t)(g_handL + 3);
+        g_handBand = g_handL;
+        g_handPendL = 0xFF;
+    } else {
+        g_dirty &= (uint8_t)~DIRTY_HAND;
+    }
+}
+
 static void draw_hand_band_step(void)
 {
     uint8_t l = g_handBand;
@@ -663,11 +679,11 @@ static void draw_hand_band_step(void)
     if (l < g_handL) l = g_handL;
     if (r > g_handR) r = g_handR;
     if (l > g_handR) {
-        g_dirty &= (uint8_t)~DIRTY_HAND;
+        hand_advance_range();
         return;
     }
     draw_hand_band(l, r);
-    if (r >= g_handR) g_dirty &= (uint8_t)~DIRTY_HAND;
+    if (r >= g_handR) hand_advance_range();
     else g_handBand = (uint8_t)(r + 1);
 }
 
@@ -775,6 +791,7 @@ void game_schedule_full(void)
     g_dirty2 = D2_ALL;
     g_feltRow = 0;
     g_handL = 0; g_handR = 39; g_handBand = 0;
+    g_handPendL = 0xFF;
     g_meldTile = 0; g_meldMi = 0xFF; g_meldFresh = 0;
     g_tableHlShown = 0xFF;
     g_flashIndex = 0;
@@ -795,13 +812,14 @@ static void ui_hook_heavy_setup(void)
     game.round = 3;
     game.difficulty = DIFF_HARD;
     game.pCount = 13;
-    for (i = 0; i < 13; i++) game.pHand[i].id = (uint8_t)(26 + i);
     game.meldCount = 1;
     game.meldLen[0] = 13;
-    for (i = 0; i < 13; i++) game.melds[0][i].id = i;
+    for (i = 0; i < 13; i++) {
+        game.pHand[i].id = (uint8_t)(26 + i);
+        game.melds[0][i].id = i;
+    }
     game.discardLen = 1;
     game.discard[0].id = 40;
-    game.deckLen = 20;
     g_zone = ZONE_HAND;
     g_handFocus = 0;
     g_actionFocus = 0;
@@ -831,7 +849,8 @@ void ui_hook_keyedge_setup(void)
     *((volatile uint8_t *)0xCFF0) = 0x55;
 }
 #endif
-#if SCRIPT_STEP == 27
+#endif
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 27)
 /* 14-card run (13 natural hearts + joker) must stay inside the 29-column
  * meld area: sentinel the stock column cells a column-40 wrap would hit,
  * isolate the meld redraw, then schedule the full screen for the scenario */
@@ -869,5 +888,4 @@ void ui_hook_wide_meld(void)
     }
     game_schedule_full();
 }
-#endif
 #endif

@@ -245,22 +245,24 @@ fail:
     return 0;
 }
 
+static bool atn_setup(bool short_ack)
+{
+    clock_true();
+    data_true();
+    atn_false();
+    clock_false();
+    delay(200);
+    if (short_ack) return wait_line_ack(DATAIN, 0, ATN_ACK_TRIES);
+    return wait_line_t(DATAIN, 0, IEC_LINE_TRIES);
+}
+
 /* send an ATN command byte and optional secondary address; the initial OPEN
  * command uses the short acknowledge timeout so an absent drive fails fast,
  * while other command/unlisten frames tolerate a busy drive */
 static bool iec_atn(uint8_t cmd, uint8_t sec)
 {
     bool ok;
-    clock_true();
-    data_true();
-    atn_false();
-    clock_false();
-    delay(200);
-    if (sec == 0xF2) {
-        if (!wait_line_ack(DATAIN, 0, ATN_ACK_TRIES)) return false;
-    } else {
-        if (!wait_line_t(DATAIN, 0, IEC_LINE_TRIES)) return false;
-    }
+    if (!atn_setup(sec == 0xF2)) return false;
     ok = iec_writeb(cmd);
     if (ok && sec != 0xFF) ok = iec_writeb(sec);
     if (ok) atn_true();
@@ -314,34 +316,47 @@ bool iec_disk_open(const char *name)
 
 bool iec_disk_close(void)
 {
+    if (!iec_disk_close_begin()) return false;
+    return iec_disk_unlisten_end();
+}
+
+/* Start the data-channel LISTEN: pulse ATN and wait for the drive ACK, then
+ * leave CLK low while the caller waits for DATA release across frames. */
+bool iec_disk_atn_begin(void)
+{
     iec_status = IEC_OK;
     __asm { sei }
-    if (!iec_atn(0x28, 0xE2) || !iec_unlisten()) {
+    if (!atn_setup(false)) {
         __asm { cli }
         iec_init();
         return false;
     }
+    clock_true();
     __asm { cli }
     return true;
 }
 
-int iec_disk_write(const void *data, uint16_t len)
+bool iec_disk_write_end(const void *data, uint16_t len)
 {
     const uint8_t *p = (const uint8_t *)data;
     uint16_t i = 0;
-    iec_status = IEC_OK;
     __asm { sei }
-    iec_atn(0x28, 0x62);
-    if (iec_status < IEC_ERROR) {
+    if (iec_writeb(0x28) && iec_writeb(0x62)) {
+        atn_true();
         while (i < len) {
             if (!iec_write(p[i])) break;
             i++;
         }
-        if (i == len && iec_unlisten()) { __asm { cli } return (int)len; }
+        if (i == len && iec_unlisten()) { __asm { cli } return true; }
     }
     __asm { cli }
     iec_init();
-    return -1;
+    return false;
+}
+
+bool iec_disk_write(const void *data, uint16_t len)
+{
+    return iec_disk_atn_begin() && iec_disk_write_end(data, len);
 }
 
 int iec_disk_read(void *data, uint16_t max)
@@ -388,6 +403,36 @@ bool iec_disk_status_ok(void)
     }
     iec_init();
     return false;
+}
+
+/* Split close/unlisten handshakes for the background settings writer: the
+ * long 1541 busy waits happen before the data-channel command byte and before
+ * the final close unlisten, so the caller waits for DATA release across
+ * frames and calls the short synchronous transfers in between. */
+bool iec_disk_close_begin(void)
+{
+    iec_status = IEC_OK;
+    __asm { sei };
+    if (!iec_atn(0x28, 0xE2) || !atn_setup(false)) {
+        __asm { cli };
+        iec_init();
+        return false;
+    }
+    clock_true();
+    __asm { cli };
+    return true;
+}
+
+bool iec_disk_unlisten_end(void)
+{
+    bool ok;
+    __asm { sei };
+    ok = iec_writeb(0x3F);
+    if (ok) atn_true();
+    clock_true();
+    __asm { cli };
+    if (!ok) iec_init();
+    return ok;
 }
 
 #pragma optimize(pop)

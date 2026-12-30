@@ -143,8 +143,8 @@ AI/UI/sound/input working region (`bss_ai` 5 189 B including the 5 016 B
 `ai_ram`) plus 152 B `ro_gap_ai` occupy `$A51B–$B9F8` (8 B free before
 `mus_r1` at `$BA00`); the 15 B `ro_gap_low` table sits at `$A50C–$A51B`.
 The relocated BAL8TRO music runtime is at `$0400–$07FF`, `$BA00–$BFFF` and
-`$C622–$CBFF`. The program itself is in `$0880–$A137` (code 37 067 B, data
-2 028 B, empty `bss`, 683 B soft stack, 298 B free before the stack at
+`$C622–$CBFF`. The program itself is in `$0880–$A1BA` (code 37 198 B, data
+2 028 B, empty `bss`, 683 B soft stack, 167 B free before the stack at
 `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
@@ -228,7 +228,7 @@ masks) cheap on a 1 MHz 6502.
 * Drawing is byte-per-cell and only dirty regions are repainted one bounded
   component per frame. VICE scenario `28_frame_budget` runs all 75 scheduler
   jobs for a worst-case state (13 overlapping hand cards plus a 13-card
-  table run) between monitor markers: the worst single job measured 17,890
+  table run) between monitor markers: the worst single job measured 17,865
   cycles including a raster-IRQ window, under the 19,656-cycle PAL frame
   budget. `29_key_edge_redraw` injects a hardware joystick fire edge with
   VICE `jpdb` during that same multi-frame redraw and verifies the latched
@@ -260,9 +260,15 @@ masks) cheap on a 1 MHz 6502.
   received byte (`irq_window()`), and makes long line polls interruptible
   after the first 256 polls so a drive-busy wait keeps a 50 Hz music cadence
   on both read and write paths. Settings edits are coalesced behind a dirty
-  flag and flushed once after 30 idle frames or on screen exit, so a burst of
-  menu changes costs one write (~137 frames on an emulated 1541, still
-  ticking music).
+  flag and driven as a non-blocking background job by `storage_tick()` after
+  30 idle frames or on screen exit. The two long 1541 busy waits (~90 frames
+  for the data-channel command and ~85 frames for the close unlisten) are
+  polled once per main-loop frame through `iec_disk_atn_begin()` /
+  `iec_disk_close_begin()` and `iec_data_ready()`, so the UI, input and 50 Hz
+  music keep running; only the short open, data-byte and status transfers
+  block for a few frames each. Edits made during a write queue one follow-up
+  write, and a synchronous save/load drains any pending background job
+  before touching the bus.
 
 ### 1.8 Development and testing workflow
 
@@ -371,8 +377,11 @@ input mapping.
    IRQ (`input_irq_active = 1`) after the title has been drawn.
 10. Main loop:
     `gfx_wait_frame(); if (!ui_busy()) input_poll(); ui_frame(); storage_tick();`
-    `storage_tick()` flushes a pending settings change after 30 idle frames;
-    screen exits and title/over actions call `storage_flush_settings()` too.
+    `storage_tick()` starts and advances the non-blocking settings-save job
+    after 30 idle frames; screen exits and title/over actions call
+    `storage_flush_settings()` to start it immediately. Long drive-ready waits
+    are polled once per frame while the main loop keeps redrawing and polling
+    input; synchronous save/load calls drain any pending settings job first.
 
 ### 3.2 UI state machine (`ui.c` + per-screen modules)
 
@@ -390,7 +399,12 @@ hides sprites where irrelevant, draws the static screen and calls
 `input_flush()`. `ui_over.c` owns the round-over result fields (`over_won`,
 `over_score`, `over_rounds`, `over_rank`); `handle_game_over()` fills them
 before `ui_enter_over()` initializes the round-over screen (selection, music
-stop, sprites, static draw and input flush). The game module's
+stop, sprites, static draw and input flush). Storage status changes never
+repaint a whole screen: `disk_status_row()` clears and draws only its status
+row and records `ui_status_seen`, while `ui_frame()` calls
+`settings_draw_status()` / `over_draw_status()` for settings/round-over
+status changes. Toggling SFX/music or entering the win screen therefore draws
+once, and the saving-to-saved transition only refreshes the status row. The game module's
 `ui_game_frame()` wraps the existing busy check
 (`if (!(g_dirty|g_dirty2)) game_frame();` then one render step if still on
 the game screen), preserving the bounded per-frame scheduler. Overlays
@@ -445,7 +459,12 @@ Layout constants at the top of `ui_game_render.c` mirror the reference mock-up:
   row with a yellow outline and tab (the focused card stays yellow when
   selected; unselected focus uses cyan); sprite 0 arrow above the focused
   card; zone focus (hand / actions / table) shown by the orange focus frames
-  on the stock, discard, jolly or focused meld.
+  on the stock, discard, jolly or focused meld. When focus wraps from the
+  first card to the last or back, `mark_hand_focus()` schedules the new card's
+  four-column range immediately and queues the old card in `g_handPendL`;
+  `draw_hand_band_step()` paints the second disjoint range after the first
+  (four frames total) instead of redrawing every column between the ends at
+  two columns per frame (20 frames).
 
 Rendering dirty flags (`g_dirty`/`g_dirty2`, 16 components) are drained by
 `game_render_next()`, one bounded job per frame; `ui_busy()` blocks new game
@@ -601,7 +620,7 @@ the standard CBM DOS command sequences.
 
 Why not the stock KERNAL `krnio_*` file calls? KERNAL IEC routines hold
 `SEI` across their long waits for the drive (a `ZOLIKY.CFG` write takes
-~2.7 M cycles ≈ 137 frames on an emulated 1541, with most of that spent in
+~3.6 M cycles ≈ 185 frames on an emulated 1541, with most of that spent in
 masked drive wait loops), freezing the raster music IRQ. `iec.c` instead
 masks interrupts around the pulse-sensitive bit-bang, ACK checks and data-line
 polling, yields a pending raster IRQ at the static byte-ready boundary of a
@@ -630,14 +649,22 @@ never touches the live game. Card-presence fields accept `NO_CARD` (0xFF) or
 card ids 0–107 via wrap-safe range tests (out-of-range 108–254 is rejected),
 matching the host tests on the C64 build.
 Settings (33 bytes) are coalesced behind a dirty flag: `storage_settings_touch()`
-raises it and sets `STOR_SAVING`, `storage_tick()` flushes after 30 idle
-frames, and `storage_flush_settings()` also runs on screen exit/game start;
-`handle_game_over()` marks the high-score dirty flag only after deciding the
-rank, so the round-over screen is drawn before the write. The write is still
-synchronous (~137 frames) but coalesces rapid edits into one transfer at an
-idle/screen boundary. Status `STOR_FAILED` is surfaced as `SAVE FAILED -
-CHECK DRIVE 8!` on the settings screen and as a message/status row on
-title/menu/game/round-over, so a failed write never looks accepted. The save
+raises it and sets `STOR_SAVING`, `storage_tick()` drives a non-blocking
+settings-save job after 30 idle frames, and `storage_flush_settings()` starts
+the job immediately on screen exit/game start; `handle_game_over()` marks the
+high-score dirty flag only after deciding the rank, so the round-over screen
+is drawn before the write. The job splits the IEC handshake so the two long
+1541 busy waits are polled once per main-loop frame (`iec_disk_atn_begin()`/
+`iec_data_ready()` for the data channel and `iec_disk_close_begin()`/
+`iec_data_ready()` for the final unlisten); the short open, data-byte,
+unlisten and status checks still run synchronously. This keeps the UI and 50 Hz
+music responsive while rapid edits coalesce into one transfer, with one
+follow-up job if settings change mid-write; `storage_save_game()` and
+`storage_load_game()` drain a pending job before using the IEC bus. Status
+`STOR_FAILED` is surfaced as `SAVE FAILED - CHECK DRIVE 8!` on the settings
+screen and as a message/status row on title/menu/game/round-over, so a failed
+write never looks accepted; `STOR_SAVING`/`STOR_SAVED` transitions update only
+the status row, avoiding full-screen flashes. The save
 file is written from the pause menu (`SAVE GAME`) and offered through
 `CONTINUE` on the title and `LOAD GAME` in the pause menu when present. The
 files live on the D64 mounted as drive 8; the launcher and `make run` attach
@@ -683,7 +710,7 @@ rebuilding it), so high scores and settings survive emulator restarts.
   2,822-case development fixture also stays exact with 0 mismatches and 0
   budget hits (max 2,890 units on case 2698). VICE scenario
   `27_cpu_ai_budget` times a worst-case Hard four-joker hand across the hook
-  markers: 961,200 cycles (~48.9 PAL frames), under the enforced 50-frame
+  markers: 960,302 cycles (~48.9 PAL frames), under the enforced 50-frame
   ceiling of 982,800 cycles (50 × 19,656).
 * Difficulty-aware candidate caps (`AI_CAND_EASY=64`, `AI_CAND_MEDIUM=160`,
   `AI_CAND_HARD=392`, with `MAX_CAND == AI_CAND_HARD`) prune candidate
@@ -728,8 +755,9 @@ rebuilding it), so high scores and settings survive emulator restarts.
   protocol in `iec.c` (slower or comparable to stock KERNAL; bounded line/bit
   timeouts, interruptible long line waits and byte-boundary `irq_window()`
   keep the 50 Hz music IRQ alive through reads and writes). Settings writes
-  are coalesced and flushed at idle/screen exits, so a burst of menu changes
-  causes one ~137-frame synchronous write rather than one per key press.
+  are coalesced and run as a background job at idle/screen exits, so a burst
+  of menu changes causes one transfer while the UI stays responsive; only the
+  short open/write/status chunks pause the main loop.
   It works with any device 8 (1541, SD2IEC, Ultimate virtual drives, VICE);
   the stock KERNAL is only used for the initial PRG/D64 LOAD at boot.
 * Ultimate hardware features (REU, turbo, stereo SID) are intentionally not

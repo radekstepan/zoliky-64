@@ -275,15 +275,15 @@ static void script(uint16_t f)
     }
     return;
 #elif SCRIPT_STEP == 23
-    /* failed settings write: title -> SETTINGS -> toggle SFX; the idle flush
-     * must fail and surface SAVE FAILED on the settings screen */
+    /* failed settings write: title -> SETTINGS -> toggle SFX; the background
+     * idle save job must fail and surface SAVE FAILED on the settings screen */
     switch (f) {
     case 40: input_inject(EV(IN_DOWN)); break;
     case 46: input_inject(EV(IN_DOWN)); break;
     case 52: input_inject(EV(IN_RIGHT)); break;
     case 58: input_inject(EV(IN_FIRE)); break;
     case 80: input_inject(EV(IN_FIRE)); break;
-    case 120:
+    case 420:
         if (storage_status() != STOR_FAILED) {
             gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
             for (;;) gfx_wait_frame();
@@ -440,12 +440,21 @@ int main(void)
     rng_seed((uint16_t)FIXED_SEED);
 #endif
     storage_defaults();
+#if SCRIPT_STEP == 99
+    /* read-wedge recovery exercises the real boot config/save probes */
     storage_load_settings();
     snd_sfx_on = cfg.sfx_on ? true : false;
     snd_music_on = cfg.music_on ? true : false;
+#else
+    /* scripted scenarios start from default settings and no save */
+    snd_sfx_on = true;
+    snd_music_on = true;
+#endif
     sound_init();
     input_init();
+#if SCRIPT_STEP == 99
     storage_probe_save();
+#endif
     ui_init();
 #if SCRIPT_STEP == 21
     /* real port-2 joystick lines are injected by the VICE I/O simulation

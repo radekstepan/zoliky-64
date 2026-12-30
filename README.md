@@ -81,9 +81,10 @@ x64sc -autostartprgmode 1 -autostart build/zoliky64.prg -8 build/zoliky64.d64
 High scores, settings and saved games are written to `ZOLIKY.CFG` /
 `ZOLIKY.SAV` inside the disk image attached on **drive 8**
 (`build/zoliky64.d64` when using `./zoliky64.sh` or `make run`). Settings
-changes are coalesced and flushed once at idle/screen exit; every IEC bus wait
-is bounded, and failed writes report `SAVE FAILED - CHECK DRIVE 8!` instead
-of looking accepted. If you start the bare PRG without a disk image on drive
+changes are coalesced and saved by a non-blocking background job at
+idle/screen exit (the UI, input and music keep running during the long drive
+waits); every IEC bus wait is bounded, and failed writes report
+`SAVE FAILED - CHECK DRIVE 8!` instead of looking accepted. If you start the bare PRG without a disk image on drive
 8, the game still runs, but those files cannot be written and scores/settings
 disappear when VICE exits.
 

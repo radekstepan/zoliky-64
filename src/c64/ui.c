@@ -73,6 +73,8 @@ void ui_temp_msg(const char *s, uint8_t color)
 bool disk_status_row(uint8_t row)
 {
     uint8_t st = storage_status();
+    ui_status_seen = st;
+    gfx_bar(0, row, 40, 1, COL_BLUE, COL_BLUE);
     if (st == STOR_FAILED) {
         gfx_text_center(row, disk_fail_msg, COL_LTRED, COL_BLUE);
     } else if (st == STOR_SAVING) {
@@ -125,8 +127,8 @@ void ui_frame(void)
     uint8_t st = storage_status();
     if (st != ui_status_seen) {
         ui_status_seen = st;
-        if (screen == SCR_SETTINGS) settings_draw();
-        else if (screen == SCR_OVER) over_draw();
+        if (screen == SCR_SETTINGS) settings_draw_status();
+        else if (screen == SCR_OVER) over_draw_status();
         else if (st == STOR_FAILED) {
             if (screen == SCR_TITLE) {
                 ui_temp_msg(disk_fail_msg, COL_LTRED);

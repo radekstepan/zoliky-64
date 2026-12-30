@@ -5,7 +5,7 @@ the actual C64 binary:
 
 | Layer | Command | What it proves |
 |---|---|---|
-| Map / stack layout check | every `make` and scripted build (`tools/check_map.py <map> <asm>`; also `make check-map`) | disjoint regions and exact music/bss bounds, packed `ro_gap_ai`/`ro_gap_hi` inside their regions, 298 B / 21 B free before the stack in production/tightest scripted build, 683 B soft stack (>= 683 B), worst dynamic stack path + 16 B margin fits the usable STACK section, no recursive call cycles, and all music sections stay inside `$BA00–$BFFF`, `$C622–$CBFF`, `$CC00–$CFFF` |
+| Map / stack layout check | every `make` and scripted build (`tools/check_map.py <map> <asm>`; also `make check-map`) | disjoint regions and exact music/bss bounds, packed `ro_gap_ai`/`ro_gap_hi` inside their regions, 167 B / 129 B free before the stack in production/tightest scripted build, 683 B soft stack (>= 683 B), worst dynamic stack path + 16 B margin fits the usable STACK section, no recursive call cycles, and all music sections stay inside `$BA00–$BFFF`, `$C622–$CBFF`, `$CC00–$CFFF` |
 | Host unit/integration tests | `make test` (runs `build/host_tests`) | `src/game/` rules engine, turn actions, Joker hunt, Jolly Hand, CPU split turn, AI sanity, work-budget fallback/difficulty caps, 120 random full games with full-state invariants, save-state validation/restore corpus |
 | UI string tests (ASan/UBSan) | `make test` (runs `build/ui_text_tests`) | bounded 48-byte `TextBuf` truncation, `text_copy()`/`text_trunc()`, `card_name()` for all 108 cards × 256 joker rep bytes and capacities 1–8, all six card-name caller shapes, max-length diagnostic strings |
 | Differential rules test | `make test` (runs `build/diff_rules tests/host/data/rules_cases.txt`) | C meld validation and organisation match the original zoliky-95 TypeScript engine on 1,500 exported melds |
@@ -236,21 +236,24 @@ before the tests above were added:
   `$B9F8`, `mus_r1` `$BA00–$C000`, `ro_gap_mid` `$C000–$C01D`,
   `ro_gap_hi`/`bss_high` `$C01D–$C622` with actual `bss_high` ending `$C617`,
   `mus_r2` `$C622–$CC00`, `mus_boot` `$CC00–$D000`). Production code is
-  37 067 B, data 2 028 B, empty `bss` and 298 B free before the stack; the
+  37 198 B, data 2 028 B, empty `bss` and 167 B free before the stack; the
   production build uses a 683 B soft stack (318 B STACK section
   `$A261–$A39F` with 316 B usable below the initial SP, 365 B compiler static
   frames `$A39F–$A50C` including the 224 B iterative `dp_solve` 14 × 16 B
   frame array, and an empty `sstack` marker at `$A50C`); `dp_solve` has no
   dynamic frames (worst dynamic path 0 B, margin 316 B). Scripted builds use
   the same 683 B soft stack (`$A261–$A50B`) and compact test-only hook/script
-  tables; the tightest hook/script build by bytes free (`30_wide_meld`,
-  step 27) totals 37 344 B code, 2 028 B data and 0 B BSS ending `$A24C` with
-  21 B free before the stack (STACK 316 B / 314 B usable); `31_title_music`
-  (step 28) totals 37 325 B code, 2 044 B data ending `$A249` with 24 B
-  free. Frame-budget/key-edge hooks (steps 25/26) end at `$A204`/`$A1DE`
-  with 93/131 B free (STACK 316 B / 314 B usable); `27_cpu_ai_budget`
-  (step 22) totals 37 287 B code, 2 041 B data ending `$A220` with 65 B free
-  (STACK 216 B / 214 B usable).
+  tables; non-wedge scripted builds start with default settings and no save
+  (skipping the boot disk probes), while `22_read_wedge` (step 99) keeps the
+  full boot probes. The tightest scripted build by bytes free is
+  `22_read_wedge`, totaling 37 236 B code, 2 028 B data and 0 B BSS ending at
+  `$A1E0` with 129 B free (STACK 316 B / 314 B usable); `30_wide_meld`
+  (step 27) totals 37 202 B code, 2 028 B data ending at `$A1BE` with 163 B
+  free (STACK 354 B / 352 B usable); `31_title_music` (step 28) totals
+  37 166 B code, 2 044 B data ending at `$A1AA` with 183 B free; frame-budget
+  (step 25) ends at `$A159` (264 B free) and key-edge (step 26) at `$A12D`
+  (308 B free); `27_cpu_ai_budget` (step 22) totals 37 122 B code, 2 041 B
+  data ending at `$A17B` with 230 B free (STACK 253 B / 251 B usable).
   `tests/vice/build_script.sh` runs `tools/check_map.py <prg>.map <prg>.asm`
   after every compile and deletes the PRG/key on failure; `tools/check_map.py`
   validates the packed `ro_gap_ai`/`ro_gap_hi` sections inside their regions,
@@ -288,27 +291,30 @@ before the tests above were added:
   executes `reset 8` at that point, stalling the emulated 1541 mid-byte. The
   bounded 250-iteration per-bit timeout resets the bus with `iec_init()` and
   the test still boots to the title (the monitor log must record the reset).
-  `23_disk_fail` toggles a setting with no drive and requires status
-  `STOR_FAILED` plus the red `SAVE FAILED - CHECK DRIVE 8!` line.
+  `23_disk_fail` toggles a setting with no drive and requires the background
+  save job (started after the 30-frame idle delay) to reach status
+  `STOR_FAILED` by frame 420, showing the red `SAVE FAILED - CHECK DRIVE 8!`
+  line.
   `24_disk_full` fills a D64 to 0 free blocks and requires the write to be
   rejected via the DOS status/error path (no `ZOLIKY.CFG` on disk).
   `25_dos_status` explicitly OPENs a missing file and calls
   `iec_disk_status_ok()`; the resulting `62, FILE NOT FOUND` status must be
   rejected (failure blanks the screen). `26_cfg_coalesce` toggles five
-  settings quickly and uses a monitor `trace exec` on `iec_disk_write` to
-  require exactly one `ZOLIKY.CFG` write with the final bytes.
+  settings quickly and uses a monitor `trace exec` on `iec_disk_write_end`
+  (the background writer's data transfer) to require exactly one
+  `ZOLIKY.CFG` write with the final bytes.
   `27_cpu_ai_budget` (step 22, `-DVICE_HOOKS`, `-drive8type 0`) runs
   `ui_hook_cpu_budget_test()` around a Hard 13-card four-joker hand and
   requires `ai_budget_hits > 0` plus a legal discard (failure blanks the
   screen); monitor `trace store cff0` records the `$11`/`$22` marker stores
-  and enforces `$22-$11 <= 50 × 19,656 = 982,800` cycles (measured 961,200
+  and enforces `$22-$11 <= 50 × 19,656 = 982,800` cycles (measured 960,302
   cycles, ~48.9 PAL frames), with no drive attached so disk boot timing does
   not affect the marker window.
   `28_frame_budget` (step 25, `-DVICE_HOOKS`, `-drive8type 0`) sets up the
   worst-case game state (13 overlapping hand cards plus a 13-card table run),
   runs all 75 dirty-scheduler jobs between `$CFF0`/`$CFF1` marker stores and
-  enforces every component delta at most 19,656 cycles (measured worst 17,890
-  cycles, min 478). `29_key_edge_redraw` (step 26, `-DVICE_HOOKS`,
+  enforces every component delta at most 19,656 cycles (measured worst 17,865
+  cycles, min 509). `29_key_edge_redraw` (step 26, `-DVICE_HOOKS`,
   `-drive8type 0`, VICE joyport I/O) releases port 2 at boot, sets up the same
   heavy state, injects a hardware joystick FIRE edge on the `$CFF0` marker
   store and verifies the raster IRQ-latched edge selects the focused card
@@ -384,30 +390,61 @@ stale bytes.
 | `12_meld_add` | step 13, freeze 168 | real inputs select 8♣ and add it to the table set of 8s – "CARD ADDED TO THE MELD", set now 4 cards |
 | `13_meld_swap` | step 14, freeze 84 | opened position: real inputs select 6♥ and swap the joker out of the 5-joker-7♥ run – run becomes 5-6-7♥, joker enters hand, "JOKER SWAPPED - MELD IT THIS TURN!" |
 | `14_hand_wrap` | step 15, freeze 130 | new game starts on card 0; Left wraps the hand focus to the last card (arrow over the rightmost card) |
-| `15_pause_resume` | step 16, freeze 260 (`-DVICE_HOOKS`), own D64 | pause → SETTINGS → toggle TABLE → BACK → RESUME returns to the game (hook checks `SCR_GAME`) with the blue felt; `ZOLIKY.CFG` exists and its first 7 bytes are `5a 36 01 01 01 01 01` (magic, version, NORMAL, SFX on, music on, table blue) |
+| `15_pause_resume` | step 16, freeze 450 (`-DVICE_HOOKS`), own D64 | pause → SETTINGS → toggle TABLE → BACK → RESUME returns to the game (hook checks `SCR_GAME`) with the blue felt; `ZOLIKY.CFG` exists and its first 7 bytes are `5a 36 01 01 01 01 01` (magic, version, NORMAL, SFX on, music on, table blue) |
 | `16_pause_resume_direct` | step 17, freeze 160 (`-DVICE_HOOKS`) | direct pause → RESUME returns to the game screen (not the title); hook checks `SCR_GAME` |
-| `17_sound_irq_io` | step 18, freeze 60 (`-DVICE_HOOKS`), own D64 | `storage_save_settings()` writes `ZOLIKY.CFG` through the interrupt-friendly IEC layer while the raster sound IRQ increments a tick counter; the check requires at least 64 ticks during the ~137-frame disk write and fails (blank screen) if music stalls during I/O |
-| `06_settings` | step 3, freeze 170, own D64 | settings toggled in the UI; the dirty flag coalesces five toggles into one idle flush; `ZOLIKY.CFG` exists on the D64 and its first 7 bytes are `5a 36 01 01 01 00 01` (magic, version, NORMAL, SFX on, music off, table blue, no HOF yet) |
-| `07_round_over` | step 11, freeze 180 (`-DVICE_HOOKS`), own D64 | round-over win screen with multicolour confetti drawn, high score inserted and dirty-flagged after drawing; the idle flush writes `ZOLIKY.CFG` to the D64 |
+| `17_sound_irq_io` | step 18, freeze 60 (`-DVICE_HOOKS`), own D64 | `storage_save_settings()` writes `ZOLIKY.CFG` through the interrupt-friendly IEC layer while the raster sound IRQ increments a tick counter; the check requires at least 64 ticks during the ~180-frame disk write and fails (blank screen) if music stalls during I/O |
+| `06_settings` | step 3, freeze 400, own D64 | settings toggled in the UI; the dirty flag coalesces five toggles into one background idle save job; `ZOLIKY.CFG` exists on the D64 and its first 7 bytes are `5a 36 01 01 01 00 01` (magic, version, NORMAL, SFX on, music off, table blue, no HOF yet) |
+| `07_round_over` | step 11, freeze 400 (`-DVICE_HOOKS`), own D64 | round-over win screen with multicolour confetti drawn, high score inserted and dirty-flagged after drawing; the background idle save job writes `ZOLIKY.CFG` to the D64 |
 | `08_saved_game` | step 4, freeze 600, own D64 | play, SAVE GAME, quit to title, CONTINUE: `ZOLIKY.SAV` exists on the D64 and the reloaded game screen is shown |
-| `18_music_toggle` | step 19, freeze 270, own D64 | Settings MUSIC OFF → wait → ON (two `ZOLIKY.CFG` disk writes), then BACK to the title; `ZOLIKY.CFG` exists with first 7 bytes `5a 36 01 01 01 01 00` (music back on) |
+| `18_music_toggle` | step 19, freeze 650, own D64 | Settings MUSIC OFF → wait → ON (the coalesced background save keeps the latest setting), then BACK to the title; `ZOLIKY.CFG` exists with first 7 bytes `5a 36 01 01 01 01 00` (music back on) |
 | `19_cpu_ai_hard` | step 20, freeze 620 (`-DVICE_HOOKS`) | round-3 hard CPU turn with a 13-card hand: the real AI loop must find the 9-10-J-Q-K♣ pure run, meld it, discard and return to the human at round 4 with 7 CPU cards (`hasOpenedCpu`, `meldCount == 1`); failure blanks the screen. Regression for deep DP stack use (the solver is now iterative with fixed static frames; the earlier recursive `dp_solve` overflowed the soft stack into `bss`/game state, the `JAM at $8CC0` freeze) |
 | `20_joystick_port2` | step 21, 25 M cycles, VICE joyport I/O simulation (`-controlport2device 37`) | actual port-2 lines are stepped through `$1E/$1D/$1B/$17/$0F/$00/$1F` (up, down, left, right, fire, all, release); the test program requires exact raw PRA values, correct held/edge actions, no hotkey ghosts and all 8 masked keyboard columns `$FF`; the monitor log must contain 7 conditional `@io:$dc02 == $e0` `$DC00` reads |
 | `21_no_drive` | production PRG, `-drive8type 0`, 6.5 M cycles | absent drive fails the boot config/save probes quickly; the full title screenshot must be present |
 | `22_read_wedge` | step 99, freeze 20, `-DVICE_IEC_HOOK`, own D64, reset monitor command | a marker write inside `iec_read()`'s bit loop triggers monitor `reset 8`, wedging the drive mid-byte; the bounded per-bit timeout must reset the bus and recover to the title (monitor log records the reset) |
-| `23_disk_fail` | step 23, freeze 140, `-drive8type 0` | settings toggle with no drive must end in `STOR_FAILED` (the test blanks the screen otherwise) and show `SAVE FAILED - CHECK DRIVE 8!` |
-| `24_disk_full` | step 23, freeze 140, own full D64 (0 blocks free) | full-disk write must be rejected (non-00 DOS status/error path) and no `ZOLIKY.CFG` appears on disk |
+| `23_disk_fail` | step 23, freeze 450, `-drive8type 0` | settings toggle with no drive; the background save job must end in `STOR_FAILED` by frame 420 (the test blanks the screen otherwise) and show `SAVE FAILED - CHECK DRIVE 8!` |
+| `24_disk_full` | step 23, freeze 450, own full D64 (0 blocks free) | full-disk write must be rejected (non-00 DOS status/error path) and no `ZOLIKY.CFG` appears on disk |
 | `25_dos_status` | step 24, freeze 60, own D64 with CFG/SAV | missing-file OPEN leaves DOS status `62`; `iec_disk_status_ok()` must reject it (failure blanks the screen) |
-| `26_cfg_coalesce` | step 3, freeze 170, own D64, monitor `trace exec iec_disk_write` | five quick settings toggles produce exactly one `ZOLIKY.CFG` write with the final bytes `5a360101010001` |
-| `27_cpu_ai_budget` | step 22, no drive, monitor `trace store cff0` | Hard four-joker hand trips the AI work budget and still discards a legal card (hook otherwise blanks the screen); `$22-$11` marker-store delta must be at most 50 PAL frames = 982,800 cycles (measured 961,200 cycles, ~48.9 frames) |
-| `28_frame_budget` | step 25, `-DVICE_HOOKS`, no drive, monitor `trace store cff0/cff1` | worst-case 13-card hand + 13-card table run runs all 75 dirty-scheduler jobs; every single job delta must be at most one PAL frame (19,656 cycles; measured worst 17,890, min 478) and the screenshot must be non-blank |
+| `26_cfg_coalesce` | step 3, freeze 430, own D64, monitor `trace exec iec_disk_write_end` | five quick settings toggles produce exactly one `ZOLIKY.CFG` write with the final bytes `5a360101010001` |
+| `27_cpu_ai_budget` | step 22, no drive, monitor `trace store cff0` | Hard four-joker hand trips the AI work budget and still discards a legal card (hook otherwise blanks the screen); `$22-$11` marker-store delta must be at most 50 PAL frames = 982,800 cycles (measured 960,302 cycles, ~48.9 frames) |
+| `28_frame_budget` | step 25, `-DVICE_HOOKS`, no drive, monitor `trace store cff0/cff1` | worst-case 13-card hand + 13-card table run runs all 75 dirty-scheduler jobs; every single job delta must be at most one PAL frame (19,656 cycles; measured worst 17,865, min 509) and the screenshot must be non-blank |
 | `29_key_edge_redraw` | step 26, `-DVICE_HOOKS`, no drive, VICE joyport `jpdb` | joystick released at boot then FIRE injected during the 75-frame heavy redraw; the raster IRQ input latch must preserve the edge and select the focused hand card after the busy scheduler finishes (hook blanks on failure; monitor log must record the injection) |
 | `30_wide_meld` | step 27, `-DVICE_HOOKS`, freeze 120, no drive | legal 14-card run (13 natural hearts + joker) draws inside the 29-column meld area (last card clipped at col 39, header `+` marker); stock-column cells a column-40 wrap would overwrite are sentinel-checked during an isolated meld repaint (hook blanks on spillover), then the full game screen is repainted for a non-blank screenshot |
 | `31_title_music` | step 28, `-DVICE_HOOKS`, freeze 210, no drive | after round over the title music must restart when enabled (music tick counter advances and state is on), and after toggling MUSIC OFF in Settings the title stays silent across a second finished game (state off, no ticks); failure blanks the screen |
 
-Latest full run: **40 checks, 0 failures** (0.1.34; the dump/screenshot
+Latest full run: **40 checks, 0 failures** (0.1.35; the dump/screenshot
 outputs are in `build/vice/` and `make shots` copies curated screenshots to
-`build/shots/`). 0.1.34 polishes the game table and round-over screen: the
+`build/shots/`). 0.1.35 removes UI freezes and double flashes around
+background settings/high-score writes: `storage_settings_touch()` still
+raises the coalesced dirty flag, but `storage_tick()` drives a non-blocking
+IEC job (`iec_disk_atn_begin()`, `iec_disk_write_end()`,
+`iec_disk_close_begin()`, `iec_disk_unlisten_end()`) that polls the two long
+1541 busy waits (data-channel LISTEN and close unlisten) once per main-loop
+frame via `iec_data_ready()`, while the short open, data-byte and status
+chunks run synchronously; save/load drain any pending job before touching the
+bus. `disk_status_row()` clears and records `ui_status_seen`, and `ui_frame()`
+updates only the status row through `settings_draw_status()` /
+`over_draw_status()`, removing the second full-screen draw after settings
+toggles and win-screen saves. Hand focus wrap (`mark_hand_focus()`) queues
+the old card in `g_handPendL` and redraws disjoint old/new 4-column ranges
+over four frames instead of scanning all 40 columns. Scripted test boot skips
+the boot config/save probes except the read-wedge step.
+Production map: code 37 198 B, data 2 028 B, BSS 0 B, 683 B stack (318 B
+STACK `$A261–$A39F` / 316 B usable, 365 B static frames including 224 B
+`dp_solve` 14 × 16 B frames, empty `sstack` marker), 167 B free before the
+stack at `$A261`; PRG 51 201 B. Tightest scripted build (`22_read_wedge`,
+step 99) totals 37 236 B code + 2 028 B data + 0 B BSS ending `$A1E0` (129 B
+free, STACK 316 B / 314 B usable); `30_wide_meld` (step 27) totals 37 202 B
+code + 2 028 B data ending `$A1BE` (163 B free, STACK 354 B / 352 B usable);
+`31_title_music` (step 28) totals 37 166 B code + 2 044 B data ending `$A1AA`
+(183 B free); `27_cpu_ai_budget` (step 22) ends `$A17B` (230 B free, STACK
+253 B / 251 B usable), frame-budget (step 25) at `$A159` (264 B free), and
+key-edge (step 26) at `$A12D` (308 B free). The same run executed 50 engine
+tests + 4 UI text tests + the 1,500-case rules and 401-case AI
+differentials; `28_frame_budget` measured worst 17,865 cycles (min 509),
+`29_key_edge_redraw` passed, `27_cpu_ai_budget` measured 960,302 cycles
+(~48.9 PAL frames, <= 982,800), and `30_wide_meld`/`31_title_music` passed.
+
+0.1.34 polishes the game table and round-over screen: the
 `STOCK` header is a packed 4-cell strip (`stock_hdr_cells`, 6px glyph pitch)
 above the stock deck, the remaining deck count and `JOLLY` label are gone,
 the Jolly Card sits at row 8 peeking out from under the stock pile

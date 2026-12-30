@@ -18,6 +18,7 @@ bool save_exists;
 static uint8_t cfg_dirty;
 static uint8_t cfg_status;
 static uint8_t cfg_idle;
+static uint8_t cfg_job;
 #pragma bss(bss)
 
 static const char *cfg_w_name = "@0:ZOLIKY.CFG,P,W";
@@ -38,14 +39,12 @@ static void kernal_leave(void)
 
 static bool stor_write(const char *name, const void *data, uint16_t len)
 {
-    int w;
     bool ok;
     kernal_enter();
     if (!iec_disk_open(name)) { kernal_leave(); return false; }
-    w = iec_disk_write(data, len);
-    ok = iec_disk_close();
-    if (ok && w == (int)len) ok = iec_disk_status_ok();
-    else ok = false;
+    ok = iec_disk_write(data, len);
+    if (!iec_disk_close()) ok = false;
+    if (ok && !iec_disk_status_ok()) ok = false;
     kernal_leave();
     return ok;
 }
@@ -73,7 +72,7 @@ void storage_defaults(void)
     save_exists = false;
     cfg_dirty = 0;
     cfg_status = STOR_IDLE;
-    cfg_idle = 0;
+    cfg_job = 0;
 }
 
 bool storage_load_settings(void)
@@ -101,33 +100,95 @@ void storage_settings_touch(void)
     cfg_status = STOR_SAVING;
 }
 
-/* Coalesce settings edits behind a dirty flag; flush after a short idle
- * period or explicitly when leaving a screen. */
+/* Coalesce settings edits behind a dirty flag; start a non-blocking IEC job
+ * after an idle period or immediately when leaving a screen. */
 #define SAVE_IDLE_FRAMES 30
+
+#define CFG_WAIT_TICKS 200u
+
+static void cfg_job_start(void)
+{
+    cfg_dirty = 0;
+    cfg_status = STOR_SAVING;
+    cfg_job = 1;
+}
+
+/* Phases: 1 open + LISTEN ATN, 2 wait data ready then write+close ATN,
+ * 3 wait close ready then unlisten + DOS status. */
+static uint8_t cfg_job_step(void)
+{
+    uint8_t r = 0;
+    kernal_enter();
+    switch (cfg_job) {
+    case 1:
+        if (!iec_disk_open(cfg_w_name) || !iec_disk_atn_begin()) r = 2;
+        else { cfg_idle = CFG_WAIT_TICKS; cfg_job = 2; }
+        break;
+    case 2:
+        if (!iec_data_ready()) {
+            if (--cfg_idle == 0) r = 2;
+        } else if (!iec_disk_write_end(&cfg, (uint16_t)sizeof(cfg)) ||
+                   !iec_disk_close_begin()) {
+            r = 2;
+        } else {
+            cfg_idle = CFG_WAIT_TICKS;
+            cfg_job = 3;
+        }
+        break;
+    default:
+        if (!iec_data_ready()) {
+            if (--cfg_idle == 0) r = 2;
+        } else if (!iec_disk_unlisten_end() || !iec_disk_status_ok()) {
+            r = 2;
+        } else {
+            r = 1;
+        }
+        break;
+    }
+    kernal_leave();
+    if (r == 2) iec_init();
+    return r;
+}
+
+static void cfg_job_advance(void)
+{
+    uint8_t r = cfg_job_step();
+    if (r == 1) {
+        cfg_job = 0;
+        if (cfg_dirty) cfg_job_start();
+        else cfg_status = STOR_SAVED;
+    } else if (r == 2) {
+        cfg_job = 0;
+        cfg_dirty = 0;
+        cfg_status = STOR_FAILED;
+    }
+}
+
+/* finish a pending background settings write before another disk transfer */
+static void cfg_job_drain(void)
+{
+    while (cfg_job) cfg_job_advance();
+}
 
 void storage_tick(void)
 {
+    if (cfg_job) {
+        cfg_job_advance();
+        return;
+    }
     if (!cfg_dirty) {
         cfg_idle = 0;
         return;
     }
-    if (++cfg_idle >= SAVE_IDLE_FRAMES) {
-        cfg_idle = 0;
-        storage_flush_settings();
-    }
+    if (++cfg_idle >= SAVE_IDLE_FRAMES) cfg_job_start();
 }
 
 bool storage_flush_settings(void)
 {
+    if (cfg_job) return true;
     if (!cfg_dirty) return cfg_status != STOR_FAILED;
-    cfg_dirty = 0;
-    cfg_idle = 0;
-    if (stor_write(cfg_w_name, &cfg, (uint16_t)sizeof(cfg))) {
-        cfg_status = STOR_SAVED;
-        return true;
-    }
-    cfg_status = STOR_FAILED;
-    return false;
+    cfg_job_start();
+    return true;
 }
 
 uint8_t storage_status(void)
@@ -137,8 +198,14 @@ uint8_t storage_status(void)
 
 bool storage_save_settings(void)
 {
+    bool ok;
+    cfg_job_drain();
     storage_settings_touch();
-    return storage_flush_settings();
+    cfg_dirty = 0;
+    cfg_idle = 0;
+    ok = stor_write(cfg_w_name, &cfg, (uint16_t)sizeof(cfg));
+    cfg_status = ok ? STOR_SAVED : STOR_FAILED;
+    return ok;
 }
 
 bool storage_probe_save(void)
@@ -184,19 +251,16 @@ bool storage_save_game(const void *state, uint16_t len)
 {
     SaveHeader h;
     bool ok;
-    int w;
 
     h.m0 = 'Z'; h.m1 = 'S'; h.ver = 1;
     h.len = len;
     h.sum = checksum((const uint8_t *)state, len);
 
+    cfg_job_drain();
     kernal_enter();
     if (!iec_disk_open(sav_w_name)) { kernal_leave(); return false; }
-    ok = iec_disk_write(&h, (uint16_t)sizeof(h)) == (int)sizeof(h);
-    if (ok) {
-        w = iec_disk_write(state, len);
-        ok = (w == (int)len);
-    }
+    ok = iec_disk_write(&h, (uint16_t)sizeof(h));
+    if (ok) ok = iec_disk_write(state, len);
     if (!iec_disk_close()) ok = false;
     if (ok && !iec_disk_status_ok()) ok = false;
     kernal_leave();
@@ -213,6 +277,7 @@ bool storage_load_game(GameState *state)
     int r;
     bool ok;
 
+    cfg_job_drain();
     kernal_enter();
     if (!iec_disk_open(sav_r_name)) { kernal_leave(); return false; }
     r = iec_disk_read(&h, (uint16_t)sizeof(h));

@@ -137,6 +137,7 @@ void menu_draw(void);
 void ui_enter_settings(uint8_t from);
 void ui_settings_frame(void);
 void settings_draw(void);
+void settings_draw_status(void);
 
 void ui_enter_hof(void);
 void ui_hof_frame(void);
@@ -147,6 +148,7 @@ void ui_diag_frame(void);
 void ui_enter_over(void);
 void ui_over_frame(void);
 void over_draw(void);
+void over_draw_status(void);
 
 void ui_enter_game_loaded(void);
 void game_start_new(void);

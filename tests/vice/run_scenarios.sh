@@ -201,7 +201,7 @@ shot 12_meld_add   13 168 "$BOOT" "-DVICE_HOOKS"
 shot 13_meld_swap  14 84  "$BOOT" "-DVICE_HOOKS"
 shot 14_hand_wrap  15 130
 if should_run 15_pause_resume; then mkd64 "$VICE/menu.d64"; fi
-if shot 15_pause_resume 16 260 "$VICE/menu.d64" "-DVICE_HOOKS" 60000000; then
+if shot 15_pause_resume 16 450 "$VICE/menu.d64" "-DVICE_HOOKS" 60000000; then
     if d64_has "$VICE/menu.d64" "zoliky.cfg"; then pass "pause resume: ZOLIKY.CFG on disk"; else fail "pause resume: ZOLIKY.CFG missing"; fi
     "$C1541" "$VICE/menu.d64" -read zoliky.cfg "$VICE/menu.cfg" >/dev/null 2>&1
     hex=$(od -An -tx1 -N7 "$VICE/menu.cfg" 2>/dev/null | tr -d ' \n')
@@ -214,7 +214,7 @@ shot 17_sound_irq_io 18 60 "$VICE/tick.d64" "-DVICE_HOOKS"
 # 3. settings are written to ZOLIKY.CFG on the disk image (step 3 toggles:
 #    SFX off/on, MUSIC off, TABLE blue)
 if should_run 06_settings; then mkd64 "$VICE/set.d64"; fi
-if shot 06_settings 3 170 "$VICE/set.d64" "" 40000000; then
+if shot 06_settings 3 400 "$VICE/set.d64" "" 40000000; then
     if d64_has "$VICE/set.d64" "zoliky.cfg"; then pass "settings: ZOLIKY.CFG on disk"; else fail "settings: ZOLIKY.CFG missing"; fi
     "$C1541" "$VICE/set.d64" -read zoliky.cfg "$VICE/set.cfg" >/dev/null 2>&1
     hex=$(od -An -tx1 -N7 "$VICE/set.cfg" 2>/dev/null | tr -d ' \n')
@@ -223,7 +223,7 @@ fi
 
 # 4. round-over screen inserts a high score and saves ZOLIKY.CFG (VICE hook)
 if should_run 07_round_over; then mkd64 "$VICE/over.d64"; fi
-if shot 07_round_over 11 180 "$VICE/over.d64" "-DVICE_HOOKS" 60000000; then
+if shot 07_round_over 11 400 "$VICE/over.d64" "-DVICE_HOOKS" 60000000; then
     if d64_has "$VICE/over.d64" "zoliky.cfg"; then pass "high score: ZOLIKY.CFG on disk"; else fail "high score: ZOLIKY.CFG missing"; fi
 fi
 
@@ -236,7 +236,7 @@ fi
 # 6. MUSIC OFF -> ON via settings (two config writes while the IRQ ticks,
 #    music restarts from the beginning and the overlay returns to the title)
 if should_run 18_music_toggle; then mkd64 "$VICE/music.d64"; fi
-if shot 18_music_toggle 19 270 "$VICE/music.d64" "" 65000000; then
+if shot 18_music_toggle 19 650 "$VICE/music.d64" "" 65000000; then
     if d64_has "$VICE/music.d64" "zoliky.cfg"; then pass "music toggle: ZOLIKY.CFG on disk"; else fail "music toggle: ZOLIKY.CFG missing"; fi
     "$C1541" "$VICE/music.d64" -read zoliky.cfg "$VICE/music.cfg" >/dev/null 2>&1
     hex=$(od -An -tx1 -N7 "$VICE/music.cfg" 2>/dev/null | tr -d ' \n')
@@ -329,7 +329,7 @@ fi
 if scenario_selected 23_disk_fail 10000000; then
     name=23_disk_fail
     prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
-    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 23 140 >/dev/null 2>&1
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 23 450 >/dev/null 2>&1
     if [ ! -f "$prg" ]; then fail "build $name"; else
         run_shot "$raw" "$out" 10000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg"
@@ -347,7 +347,7 @@ if scenario_selected 24_disk_full 40000000; then
     mkd64 "$img"
     dd if=/dev/zero of="$VICE/fill.bin" bs=500 count=337 >/dev/null 2>&1
     "$C1541" "$img" -write "$VICE/fill.bin" fill.bin >/dev/null 2>&1 || true
-    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 23 140 >/dev/null 2>&1
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 23 450 >/dev/null 2>&1
     if [ ! -f "$prg" ]; then fail "build $name"; else
         run_shot "$raw" "$out" 40000000 -sounddev dummy \
             -autostartprgmode 1 -autostart "$prg" -8 "$img"
@@ -386,9 +386,9 @@ if scenario_selected 26_cfg_coalesce 40000000; then
     prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
     img="$VICE/coalesce.d64" mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
     mkd64 "$img"
-    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 3 170 >/dev/null 2>&1
+    SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 3 430 >/dev/null 2>&1
     if [ ! -f "$prg" ]; then fail "build $name"; else
-        waddr=$(awk '$0 ~ /: iec_disk_write, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        waddr=$(awk '$0 ~ /: iec_disk_write_end, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
         printf 'trace exec %s\n' "$waddr" > "$mon"
         rm -f "$monlog"
         run_shot "$raw" "$out" 40000000 -sounddev dummy \

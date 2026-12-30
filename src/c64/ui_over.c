@@ -62,6 +62,11 @@ static void big_text(uint8_t col, uint8_t row, const char *s, uint8_t top, uint8
     }
 }
 
+void over_draw_status(void)
+{
+    disk_status_row(18);
+}
+
 void over_draw(void)
 {
     uint8_t k;
@@ -97,7 +102,7 @@ void over_draw(void)
     text_app(&sbuf, diff_names[cfg.difficulty]);
     gfx_text_center(11, sbuf.data, COL_LTBLUE, COL_BLUE);
 
-    disk_status_row(18);
+    over_draw_status();
     if (over_rank > 0) {
         text_reset(&sbuf);
         text_app(&sbuf, "NEW HIGH SCORE!  RANK #");

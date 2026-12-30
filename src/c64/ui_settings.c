@@ -16,14 +16,19 @@
 static uint8_t s_sel;
 #pragma bss( bss )
 
+void settings_draw_status(void)
+{
+    if (!disk_status_row(4))
+        gfx_text_center(4, "CHANGES SAVE TO DISK AUTOMATICALLY", COL_CYAN, COL_BLUE);
+}
+
 void settings_draw(void)
 {
     uint8_t i;
     gfx_box(0, 0, 40, 25, COL_BLUE, COL_CYAN);
     gfx_text_center(1, settings_msg, COL_YELLOW, COL_BLUE);
     hline(2, line_bot);
-    if (!disk_status_row(4))
-        gfx_text_center(4, "CHANGES SAVE TO DISK AUTOMATICALLY", COL_CYAN, COL_BLUE);
+    settings_draw_status();
 
     for (i = 0; i < SET_ITEMS; i++) {
         uint8_t row = (uint8_t)(7 + i * 2);

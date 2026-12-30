@@ -158,7 +158,7 @@ Ported from `zoliky-95/src/core/ai.ts` (`src/game/ai.c`):
   expose this. All 401 checked-in differential cases stay under budget (max
   2,089 units, 0 hits) with 0 mismatches; the concurrent full 2,822-case
   development fixture also stays exact (0 mismatches, 0 hits, max 2,890 units
-  on case 2698). The worst-case Hard hook in VICE finishes in 961,200 cycles
+  on case 2698). The worst-case Hard hook in VICE finishes in 960,302 cycles
   (~48.9 PAL frames), under the 50-frame (982,800-cycle) test ceiling;
 * if unopened, only plays when the opening requirement (36+ points and a pure
   run) is met; then discards the least useful remaining card using a
