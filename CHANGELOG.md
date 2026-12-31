@@ -4,6 +4,55 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.44 — 2026-12-31
+
+### Patch changes
+
+- Hand sorting: `sort_hand()` now orders present suits so red and black
+  alternate where possible. With all four suits the order remains hearts,
+  spades, diamonds, clubs (H-S-D-C); a hand without spades sorts H-C-D
+  instead of H-D-C, and a hand without diamonds sorts S-H-C instead of H-S-C.
+  Same-colour pairs keep canonical order; jokers stay first, ranks ascend
+  within each suit, and equal cards keep their relative order (stable). A
+  packed suit/rank key and compact pointer insertion sort save 8 B of code.
+- IEC save reliability: `iec_writeb()` now updates DATA branchlessly so 0 and
+  1 bits take identical cycles; the old if/else made 1-bits one cycle shorter
+  and, once the sort change altered the corrupt-save test's checksum to
+  `0x0464`, the 1541 failed the ACK after byte `0x64` and truncated
+  `ZOLIKY.SAV` at 6 bytes. The branchless update costs 5 B, so production code
+  is 3 B smaller than 0.1.43 overall (37,318 B).
+- AI/tests: the shared sort order only changes deterministic tie-breaking for
+  those three-suit hands; Hard AI logic is unchanged. `diff_ai` stays at 0
+  legal/card/opening regressions (213 positions play more cards, 188 tie);
+  10,000 Hard-vs-Hard battle games passed with 0 stalls, invariant or engine
+  errors, average 10.0 rounds; Hard beat Normal 718–282 and Easy 943–57 over
+  1,000 games each. New host test `hand_sort_alternates_suit_colors` (57 engine
+  tests total) and VICE scenario `45_sort_alt` (real SORT input on a crafted
+  hearts/clubs/diamonds hand checks the alternating H-C-D result; 56/56 VICE
+  scenarios). `make`, `make test` (57 engine + 4 ASan UI text tests, 1,500
+  rules, 401 AI baseline, 200-game battle), `make d64` and the full
+  `make vice-test` pass. `28_frame_budget` 57 jobs worst 19,406 cycles
+  (min 530); `27_cpu_ai_budget` 2,658,417 cycles;
+  `38_meld_focus_redraw` 7 jobs; `42_intro_slide` 10 felt strips -> stock ->
+  33 card draws; `43_confetti_fall` 141 increasing Y updates with X
+  `$30`..`$3E` and `$D010 = $C0`; `44_joker_add` returns the joker with the
+  must-meld obligation; `45_sort_alt` returns H-C-D with the joker first;
+  `37_corrupt_save` wrote the full 1,180 B save.
+- Memory/layout: production code 37,318 B, data 2,006 B, BSS 0 B, 69 B free
+  before the stack at `$A261`; stack 683 B (267 B STACK `$A261–$A36C` / 265 B
+  usable, 407 B static frames, 9 B `sstack`, worst dynamic 0 B, margin 265 B);
+  `ro_gap_ai` 130 B + `bss_ai` 2,166 B + `ai_code` 3,052 B end `$B9FF` (1 B
+  before `mus_r1`); `bss_high` ends `$C61F`; PRG 51,201 B. Tightest scripted
+  build `38_meld_focus_redraw` (step 33) ends `$A256` (11 B free; 37,376 B
+  code + 2,006 B data; STACK 302 B usable), `22_read_wedge` ends `$A248`
+  (25 B free; 37,362 B code + 2,006 B data; STACK 263 B usable),
+  `44_joker_add` ends `$A249` (24 B free; 37,344 B code + 2,025 B data;
+  STACK 301 B usable), `45_sort_alt` ends `$A1BD` (164 B free; 37,207 B code +
+  2,022 B data; STACK 301 B usable), `30_wide_meld` ends `$A225` (60 B free),
+  `31_title_music` ends `$A20E` (83 B free), `27_cpu_ai_budget` ends `$A1D9`
+  (136 B free), `19_cpu_ai_hard` ends `$A1BB` (166 B free). Changeset:
+  [`0045-alternate-suit-sort.md`](.changeset/0045-alternate-suit-sort.md)
+
 ## 0.1.43 — 2026-12-30
 
 ### Patch changes

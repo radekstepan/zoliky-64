@@ -56,7 +56,9 @@ uint8_t card_order(const Card *c);          /* rank index, joker = 99 */
 uint8_t card_value(uint8_t id);             /* static value used by discard heuristic */
 uint8_t rank_value(uint8_t rank, bool ace_low);
 
-/* Hand sorting as zoliky-95 sortHandLogic(): suit (H,S,D,C, joker first), then rank */
+/* Hand sorting: jokers first, present suits alternate red/black where
+ * possible (H,S,D,C; H,C,D without spades; S,H,C without diamonds), then rank.
+ * Stable; returns nonzero when the hand changed. */
 uint8_t sort_hand(Card *hand, uint8_t n);
 
 /* Fisher-Yates shuffle using rng_next() */

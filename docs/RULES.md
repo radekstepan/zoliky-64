@@ -137,6 +137,17 @@ completes the opening in the same turn.
     discard-take swap keeps `discardCardUsed` set because that card stays on
     the table.
 
+### Hand sorting
+
+`sort_hand()` places jokers first, then natural cards by rank ascending
+within each suit. Suit blocks alternate red and black colours wherever the
+present suits allow it: all four suits keep hearts, spades, diamonds, clubs
+(H-S-D-C, red-black-red-black); without spades H-D-C becomes H-C-D and
+without diamonds H-S-C becomes S-H-C, so the remaining suits still alternate.
+Two suits of the same colour (or a single suit) keep their canonical order
+because no colour alternation is possible. Equal cards keep their relative
+order (stable sort). Sorting is disabled during the Jolly turn.
+
 ### Jolly Hand (face-up Jolly Card)
 
 From round 3, an unopened player whose hand has exactly **12 cards** in the
@@ -320,6 +331,6 @@ compiles unchanged on a host with any C99 compiler.
   conservation, `game_state_valid()`, every table meld and engine return code
   after every action. Verified externally with 10,000 Hard-vs-Hard games: 0
   stalls, 0 invariant errors, 0 engine errors, average 10.0 rounds, max 40
-  rounds, 94,247 CPU turns, 6,629 discard pickups, 166 Jolly takes and 689
-  swaps; Hard beat Normal 715–285 and Easy 946–54 over 1,000 games each. A
+  rounds, 94,352 CPU turns, 6,636 discard pickups, 165 Jolly takes and 687
+  swaps; Hard beat Normal 718–282 and Easy 943–57 over 1,000 games each. A
   200-game smoke run is part of `make test`.

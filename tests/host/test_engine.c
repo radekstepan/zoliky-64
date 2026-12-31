@@ -1467,6 +1467,41 @@ TEST(cards_model_and_sorting)
     }
 }
 
+TEST(hand_sort_alternates_suit_colors)
+{
+    /* All four suits keep red/black alternation H,S,D,C; when one suit is
+     * missing, swap the adjacent same-colour pair so the present suits still
+     * alternate: H,D,C -> H,C,D and H,S,C -> S,H,C. Jokers stay first. */
+    {
+        Card h[] = { C(SUIT_DIAMONDS, 11, 0), C(SUIT_HEARTS, RANK_TWO, 0),
+                     C(SUIT_CLUBS, 7, 0), C(SUIT_HEARTS, RANK_ACE, 0),
+                     C(SUIT_DIAMONDS, 3, 0), C(SUIT_CLUBS, RANK_TWO, 0),
+                     C(SUIT_CLUBS, RANK_ACE, 0) };
+        static const uint8_t want[7] = { 0, 12, 39, 46, 51, 29, 37 };
+        uint8_t k;
+        CHECK(sort_hand(h, 7) == 1);
+        for (k = 0; k < 7; k++) CHECK(h[k].id == want[k]);
+        CHECK(sort_hand(h, 7) == 0);
+    }
+    {
+        Card h[] = { C(SUIT_CLUBS, 4, 0), C(SUIT_SPADES, 8, 0),
+                     C(SUIT_HEARTS, 2, 0), C(SUIT_SPADES, 0, 0),
+                     C(SUIT_CLUBS, 0, 0), C(SUIT_HEARTS, 11, 0) };
+        static const uint8_t want[6] = { 13, 21, 2, 11, 39, 43 };
+        uint8_t k;
+        sort_hand(h, 6);
+        for (k = 0; k < 6; k++) CHECK(h[k].id == want[k]);
+    }
+    {
+        Card h[] = { C(SUIT_DIAMONDS, 5, 0), JKR(0, 0), C(SUIT_DIAMONDS, 1, 0),
+                     JKR(1, 0), C(SUIT_HEARTS, 4, 0), C(SUIT_HEARTS, 0, 0) };
+        static const uint8_t want[6] = { 52, 106, 0, 4, 27, 31 };
+        uint8_t k;
+        sort_hand(h, 6);
+        for (k = 0; k < 6; k++) CHECK(h[k].id == want[k]);
+    }
+}
+
 TEST(init_defaults_and_joker_hunt)
 {
     GameState g;
@@ -3016,6 +3051,7 @@ int main(void)
     ok &= run_test(ai_opening_constraints, "ai_opening_constraints");
     ok &= run_test(ai_easy_limits, "ai_easy_limits");
     ok &= run_test(cards_model_and_sorting, "cards_model_and_sorting");
+    ok &= run_test(hand_sort_alternates_suit_colors, "hand_sort_alternates_suit_colors");
     ok &= run_test(init_defaults_and_joker_hunt, "init_defaults_and_joker_hunt");
     ok &= run_test(rules_edge_cases, "rules_edge_cases");
     ok &= run_test(rules_fourteen_card_run, "rules_fourteen_card_run");

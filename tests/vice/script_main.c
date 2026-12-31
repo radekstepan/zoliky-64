@@ -62,6 +62,8 @@ extern void input_inject(uint16_t ev);
 extern void ui_hook_game_over(uint8_t won, int8_t score);
 extern void ui_hook_meld_demo(uint8_t opened);
 extern uint8_t ui_hook_joker_add_ok(void);
+extern void ui_hook_sort_demo(void);
+extern uint8_t ui_hook_sort_ok(void);
 extern uint8_t ui_hook_screen(void);
 extern uint16_t sound_hook_get_ticks(void);
 extern void ui_hook_cpu_ai_setup(void);
@@ -454,6 +456,20 @@ static void script(uint16_t f)
     case 40: input_inject(EV(IN_DOWN)); break;
     case 46: input_inject(EV(IN_DOWN)); break;
     case 52: input_inject(EV(IN_RIGHT)); break;
+    default: break;
+    }
+    return;
+#elif SCRIPT_STEP == 45
+    /* sorting H,D,C must alternate colours as H,C,D with jokers first */
+    switch (f) {
+    case 40: ui_hook_sort_demo(); break;
+    case 60: input_inject(EV(IN_SORT)); break;
+    case 110:
+        if (!ui_hook_sort_ok()) {
+            gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+            for (;;) gfx_wait_frame();
+        }
+        break;
     default: break;
     }
     return;

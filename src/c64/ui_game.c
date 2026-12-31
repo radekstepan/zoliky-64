@@ -829,6 +829,34 @@ uint8_t ui_hook_joker_add_ok(void)
 }
 #endif
 
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 45)
+/* sort scenario: hand has hearts, clubs and diamonds (no spades); pressing
+ * SORT must alternate red/black as H,C,D with jokers first and ranks ascending */
+void ui_hook_sort_demo(void)
+{
+    static const uint8_t setup[8] = { 37, 0, 52, 46, 12, 29, 39, 51 };
+    uint8_t i;
+    game_init(&game);
+    game.round = 3;
+    game.hasBottom = false;
+    game.pCount = 8;
+    for (i = 0; i < 8; i++) {
+        game.pHand[i].id = setup[i];
+        game.pHand[i].rep = NO_REP;
+    }
+    ui_enter_game_loaded();
+}
+
+uint8_t ui_hook_sort_ok(void)
+{
+    static const uint8_t want[8] = { 52, 0, 12, 39, 46, 51, 29, 37 };
+    uint8_t i;
+    for (i = 0; i < 8; i++)
+        if (game.pHand[i].id != want[i]) return 0;
+    return 1;
+}
+#endif
+
 #if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 22)
 /* worst-case CPU AI budget regression: a Hard hand with four jokers must
  * trip the per-turn budget, still keep a legal discard and record the

@@ -156,7 +156,8 @@ static bool iec_eoib(void)
  * timing and ACK check; only the initial wait_line() poll is interruptible. */
 static bool iec_writeb(uint8_t b);
 /* 64-byte alignment keeps the bit-loop BNE within one 6502 page so its
- * taken-branch timing never gains the page-cross penalty (1541 serial timing). */
+ * taken-branch timing never gains the page-cross penalty (1541 serial timing).
+ * The DATA update below is branchless so 0 and 1 bits take identical cycles. */
 #pragma align(iec_writeb, 64)
 static bool iec_writeb(uint8_t b)
 {
@@ -168,8 +169,13 @@ static bool iec_writeb(uint8_t b)
     for (i = 0; i < 8; i++) {
         clock_false();
         delay(5);
-        if (b & 1) data_true();
-        else data_false();
+        /* Branchless DATA update: an if/else here saved one cycle on 1-bits
+         * and shifted the bit clock for patterns such as 0x64, breaking the
+         * 1541 ACK on some saves. */
+        {
+            uint8_t bit = (uint8_t)((~b & 1u) << 5);
+            cia2.pra = (uint8_t)((cia2.pra & (uint8_t)~DATAOUT) | bit);
+        }
         clock_true();
         b >>= 1;
         delay(5);

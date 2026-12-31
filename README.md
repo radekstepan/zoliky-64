@@ -27,7 +27,7 @@ Ultimate-specific hardware or APIs.
   opening protection) and an improved discard heuristic. A fast host battle
   suite (`make ai-battle`) plays full games through the real engine; 10,000
   seeded Hard-vs-Hard games were clean (0 stalls, 0 invariant/engine errors,
-  avg 10.0 rounds), and Hard beat Normal 715–285 and Easy 946–54. The 401-case
+  avg 10.0 rounds), and Hard beat Normal 718–282 and Easy 943–57. The 401-case
   zoliky-95 fixture now checks legality and baseline dominance (0 legal, card
   or opening regressions; 213 cases play more cards). Rules validation and
   meld organisation are still checked against the TypeScript engine on 1,500
@@ -129,7 +129,11 @@ yellow; a selected focused card keeps its yellow outline), Up enters the
 action bar, Down from the table returns. `X` immediately discards the single
 selected card, or the focused hand card when nothing is selected. In the
 table zone Left/Right cycles stock → pile → jolly → melds and Fire acts on
-the focused target. See
+the focused target. `S` sorts jokers first, then suits in alternating
+red/black colour order (hearts, spades, diamonds, clubs when all four are
+present; the remaining suits still alternate where possible, e.g. H-D-C
+becomes H-C-D and H-S-C becomes S-H-C), with ranks ascending inside each
+suit. See
 [docs/CONTROLLER_MAPPING.md](docs/CONTROLLER_MAPPING.md) for the
 screen-by-screen map and the Xbox-vs-DB9 discussion.
 
@@ -147,9 +151,9 @@ make            # build build/zoliky64.prg; runs tools/check_map.py on the map/a
 make check-map  # re-check production regions, music bounds and stack margin
 make check-parity # verify production/scripted region, stack, source and flag parity
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # map/parity + 56 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
+make test       # map/parity + 57 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
 make ai-battle  # fast host AI battle suite; BATTLE_GAMES=10000 make ai-battle for a long run
-make vice-test  # 55 scripted VICE integration checks (x64sc + c1541)
+make vice-test  # 56 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots

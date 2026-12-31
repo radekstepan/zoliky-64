@@ -103,7 +103,7 @@ action is reached in Zoliky/64:
 | X | Draw card | Key `D` |
 | Y | Discard focused/selected card | Key `X` |
 | LB / RB | Previous / next meld | Stick/cursor Left/Right while in the table zone |
-| LT / RT | Sort hand (rank / suit) | Key `S` (single sort as in zoliky-95) |
+| LT / RT | Sort hand (alternating suit colours, rank inside suit) | Key `S` (single colour-alternating sort) |
 | Start | Pause / game menu | Key `RUN/STOP` or `Q` |
 | Back | Rules / help | Key `H` or `F1` |
 

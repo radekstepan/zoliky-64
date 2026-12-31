@@ -71,30 +71,40 @@ uint8_t rank_value(uint8_t rank, bool ace_low)
     return (uint8_t)(rank + 2);
 }
 
-/* suit sort key: SUITS.indexOf(): hearts 0, spades 1, diamonds 2, clubs 3, joker -1 */
-static int8_t sort_suit_key(const Card *c)
+/* Packed sort key: joker 0, natural ((colour-alternating suit + 1) << 4) |
+ * rank. Presence masks 0x0B (H,S,C) and 0x0D (H,D,C) swap the one adjacent
+ * same-colour pair; 0x0B + (s & 2) selects 0x0B for H/S and 0x0D for D/C. */
+static uint8_t sort_key(const Card *c, uint8_t mask)
 {
-    if (card_is_joker(c)) return -1;
-    return (int8_t)card_suit(c);
+    uint8_t s;
+    if (card_is_joker(c)) return 0;
+    s = card_suit(c);
+    if (mask == (uint8_t)(0x0B + (s & 2))) s ^= 1;
+    return (uint8_t)(((s + 1u) << 4) | card_rank(c));
 }
 
+/* Stable insertion sort: jokers first, present suits alternate red/black
+ * where possible (H-S-D-C normally; H-C-D without spades; S-H-C without
+ * diamonds), ranks ascending within each suit. Returns 1 if reordered. */
 uint8_t sort_hand(Card *hand, uint8_t n)
 {
-    uint8_t i, j, moved = 0;
-    for (i = 1; i < n; i++) {
-        Card key = hand[i];
-        int8_t ks = sort_suit_key(&key);
-        uint8_t ko = card_order(&key);
-        j = i;
-        while (j > 0) {
-            int8_t ps = sort_suit_key(&hand[j - 1]);
-            uint8_t po = card_order(&hand[j - 1]);
-            if (ps < ks || (ps == ks && po <= ko)) break;
-            hand[j] = hand[j - 1];
+    uint8_t i, kk, moved = 0, mask = 0;
+    Card key, *p, *q;
+    for (i = n, p = hand; i > 0; i--, p++) {
+        if (!card_is_joker(p))
+            mask |= (uint8_t)(1u << card_suit(p));
+    }
+    for (i = n, p = hand + 1; i > 1; i--, p++) {
+        key = *p;
+        kk = sort_key(p, mask);
+        q = p;
+        while (q != hand) {
+            if (sort_key(q - 1, mask) <= kk) break;
+            *q = *(q - 1);
             moved = 1;
-            j--;
+            q--;
         }
-        hand[j] = key;
+        *q = key;
     }
     return moved;
 }

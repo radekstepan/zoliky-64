@@ -151,12 +151,12 @@ at `$CC00`, game state and engine/rules scratch in `bss_high` (`$C084–$C61F`,
 1 435 B) with 29 B `ro_gap_mid` at `$C000–$C01D` and 103 B `ro_gap_hi` at
 `$C01D–$C084` before it and 3 B free before `mus_r2` at `$C622`; the
 AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
-`ai_ram`), the `ai_code` helper-code section (3 050 B) and 130 B `ro_gap_ai`
-occupy `$A51B–$B9FD` (3 B free before `mus_r1` at `$BA00`); the 15 B
+`ai_ram`), the `ai_code` helper-code section (3 052 B) and 130 B `ro_gap_ai`
+occupy `$A51B–$B9FE` (1 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A21F` (code 37 321 B, data 2 006 B, empty `bss`, 683 B soft stack,
-66 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A21C` (code 37 318 B, data 2 006 B, empty `bss`, 683 B soft stack,
+69 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -305,7 +305,7 @@ compiled map/assembly pair. Details in [TESTING.md](TESTING.md).
 src/
   main.c                 entry point, memory regions, banking setup, main loop
   game/                  portable C rules engine + AI (host-testable, no C64 headers)
-    cards.h/.c           card model, deck, sort, shuffle
+    cards.h/.c           card model, deck, colour-alternating stable sort, shuffle
     text.h/.c            bounded UI string builder + card name formatting
     rules.h/.c           meld validation and organisation (sets, runs, jokers)
     engine.h/.c          GameState + all turn actions, scoring, CPU glue
@@ -525,7 +525,11 @@ The human turn is driven by `game_handle_input()` using logical actions:
 hotkeys (`D`, `P`, `M`, `X`, `J`, `U`, `S`, `H`, `Q`, `DEL`, fire) or zones
 navigated with the joystick/cursor keys. Actions call `do_draw`,
 `do_meld`, `do_add_to_meld`, `do_discard`, `do_jolly`, `do_undo`, `do_sort`,
-play the matching SFX and set a status message; invalid actions call
+play the matching SFX and set a status message; `do_sort()` uses
+`sort_hand()`'s packed suit/rank key to put jokers first and order present
+suits in alternating red/black blocks where possible (H-S-D-C normally,
+H-C-D when spades are absent, S-H-C when diamonds are absent), ranks
+ascending and equal cards stable. Invalid actions call
 `res_text(r)` for a human-readable reason. Adding one natural card that takes
 a table joker's represented place delegates to `game_attempt_joker_swap()`
 (the human swap gate uses `game_is_opening_met()`, so it also works on the
@@ -610,10 +614,12 @@ tick can interrupt disk I/O). `sound_init()` resets SID and the player;
 The IEC byte sender (`iec_writeb()`) waits for the listener's DATA release and
 then holds the bus for `delay(15)` before clocking the eight data bits; this
 settle gap keeps the cycle-exact 1541 handshake deterministic after code
-timing shifts (including large `ZOLIKY.SAV` writes). `iec_writeb()` is
-64-byte aligned with `#pragma align` so its bit-loop branch never crosses a
-6502 page boundary (which would add one cycle per taken iteration and shift
-the serial bit clock). `ui_enter_title()` calls `music_start()`, so returning to the title after the
+timing shifts (including large `ZOLIKY.SAV` writes). The DATA bit itself is
+written branchlessly so 0 and 1 bits take identical cycles (an if/else saved
+one cycle on 1-bits and broke the 1541 ACK for byte patterns such as `0x64`),
+and `iec_writeb()` is 64-byte aligned with `#pragma align` so its bit-loop
+branch never crosses a 6502 page boundary (which would add one cycle per
+taken iteration and shift the serial bit clock). `ui_enter_title()` calls `music_start()`, so returning to the title after the
 round-over screen (which calls `music_stop()`) or from the pause menu
 restarts the theme when MUSIC is ON and stays silent when it is OFF. MUSIC
 OFF/ON in Settings therefore yields clean silence and a clean restart; the
@@ -769,24 +775,24 @@ rebuilding it), so high scores and settings survive emulator restarts.
   relocated UI/config/input/storage state. Because the new engine's code would
   not fit the `main` region, the hot AI helpers and `ai_cpu_move` support
   functions are placed in an `ai_code` section inside the same `$A51B–$BA00`
-  region after `bss_ai` (`ai_code` ends `$B9FD`, leaving 3 B free before
+  region after `bss_ai` (`ai_code` ends `$B9FE`, leaving 1 B free before
   `mus_r1`; the UI `action_recolor()` and `diag_draw_joy()` helpers share the
   section; `dead_code()` and `pos_pts()` live in `main`; `$A000–$BFFF` is RAM
   in both `$35` and `$36`). `ai_scratch()` still returns the start of `ai_ram` for save
   staging; the code section is after all BSS and never overwritten by the
   loader. `check_map.py` includes `ai_code` code objects in its
   call-graph/stack analysis and validates the section inside the `bss_ai`
-  region; production `main` code+data is 39 327 B (code 37 321 B, data
-  2 006 B, empty BSS) with 66 B free before the stack at `$A261`; dynamic
+  region; production `main` code+data is 39 324 B (code 37 318 B, data
+  2 006 B, empty BSS) with 69 B free before the stack at `$A261`; dynamic
   STACK usable is 265 B (worst path 0 B, margin 265 B), PRG 51 201 B.
-* **Verification**: `make test` runs 56 engine tests (including complete
-  generation, lay-offs, discard pickup, Jolly, swap obligations), a 401-case
-  legality/baseline-dominance check over the original zoliky-95 AI positions
-  (0 legal/card/opening regressions, 213 cases play more cards), and a
-  200-game `ai_battle` smoke test. `make ai-battle BATTLE_GAMES=N` runs the
-  full-game battle harness; 10,000 Hard-vs-Hard games passed with 0 stalls,
-  0 invariant/engine errors, average 10.0 rounds; Hard beat Normal 715–285 and
-  Easy 946–54.
+* **Verification**: `make test` runs 57 engine tests (including complete
+  generation, lay-offs, discard pickup, Jolly, swap obligations and
+  alternating-colour hand sorting), a 401-case legality/baseline-dominance
+  check over the original zoliky-95 AI positions (0 legal/card/opening
+  regressions, 213 cases play more cards), and a 200-game `ai_battle` smoke
+  test. `make ai-battle BATTLE_GAMES=N` runs the full-game battle harness;
+  10,000 Hard-vs-Hard games passed with 0 stalls, 0 invariant/engine errors,
+  average 10.0 rounds; Hard beat Normal 718–282 and Easy 943–57.
 ## 4. Deliberate limitations and possible extensions
 
 * One human vs one CPU opponent labelled CPU (zoliky-95 scope); the rules
