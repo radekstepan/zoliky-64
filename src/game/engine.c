@@ -512,6 +512,14 @@ uint8_t game_add_to_meld(GameState *g, uint8_t meldIndex, const uint8_t *ids, ui
     if (g->phase != PHASE_ACTION) return RES_ERR_PHASE;
     if (meldIndex >= g->meldCount) return RES_ERR_MELD_INDEX;
 
+    /* a single natural card that takes a joker's represented place is a swap,
+     * returning the joker to hand with the must-meld-this-turn obligation */
+    if (n == 1) {
+        r = game_attempt_joker_swap(g, meldIndex, ids[0]);
+        if (r == RES_OK) return RES_OK;
+        if (r == RES_ERR_TABLE_FULL) return r;
+    }
+
     created = game_is_created_this_turn(g, meldIndex);
     if (!created && !g->hasOpenedHuman) {
         if (g->turnPoints < 36) return RES_ERR_NEED_36;
@@ -575,7 +583,8 @@ uint8_t game_attempt_joker_swap(GameState *g, uint8_t meldIndex, uint8_t handCar
     MeldInfo cur;
 
     if (g->phase != PHASE_ACTION) return RES_ERR_PHASE;
-    if (g->turn == TURN_HUMAN ? !g->hasOpenedHuman : !g->hasOpenedCpu) return RES_ERR_MUST_OPEN_SWAP;
+    if (g->turn == TURN_HUMAN ? !game_is_opening_met(g) : !g->hasOpenedCpu)
+        return RES_ERR_MUST_OPEN_SWAP;
     if (meldIndex >= g->meldCount) return RES_ERR_MELD_INDEX;
 
     m = g->meldLen[meldIndex];

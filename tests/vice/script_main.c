@@ -61,6 +61,7 @@ extern void input_inject(uint16_t ev);
 #ifdef VICE_HOOKS
 extern void ui_hook_game_over(uint8_t won, int8_t score);
 extern void ui_hook_meld_demo(uint8_t opened);
+extern uint8_t ui_hook_joker_add_ok(void);
 extern uint8_t ui_hook_screen(void);
 extern uint16_t sound_hook_get_ticks(void);
 extern void ui_hook_cpu_ai_setup(void);
@@ -453,6 +454,25 @@ static void script(uint16_t f)
     case 40: input_inject(EV(IN_DOWN)); break;
     case 46: input_inject(EV(IN_DOWN)); break;
     case 52: input_inject(EV(IN_RIGHT)); break;
+    default: break;
+    }
+    return;
+#elif SCRIPT_STEP == 44
+    /* adding the card represented by a table joker during the unopened
+     * opening turn returns the joker to hand with the must-meld obligation */
+    switch (f) {
+    case 40: ui_hook_meld_demo(2); break;
+    case 60: input_inject(EV(IN_FIRE)); break;  /* select 6H */
+    case 64: input_inject(EV(IN_UP)); break;    /* hand -> actions */
+    case 68: input_inject(EV(IN_UP)); break;    /* actions -> table (meld 0) */
+    case 72: input_inject(EV(IN_RIGHT)); break; /* meld 1 (joker run) */
+    case 76: input_inject(EV(IN_FIRE)); break;  /* add 6H, returns joker */
+    case 110:
+        if (!ui_hook_joker_add_ok()) {
+            gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+            for (;;) gfx_wait_frame();
+        }
+        break;
     default: break;
     }
     return;

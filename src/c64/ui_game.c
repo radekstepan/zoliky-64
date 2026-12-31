@@ -17,7 +17,7 @@
 #pragma data( data )
 static const char *const take_round_msg = "TAKE PILE FROM ROUND 3 ON";
 #pragma data( ro_gap_ai )
-static const char already_drew_msg[] = "ALREADY DREW - MELD OR DISCARD";
+static const char already_drew_msg[] = "YOU DREW";
 #pragma data( ro_gap_hi )
 const char cpu_thinking_msg[] = "CPU IS THINKING...";
 #pragma data( ro_gap_hi )
@@ -322,7 +322,7 @@ static void do_add_to_meld(uint8_t mi)
         if (r == RES_OK) {
             sel_clear();
             sfx_play(SFX_MOVE);
-            g_set_msg("JOKER SWAPPED - MELD IT THIS TURN!", COL_YELLOW, 70);
+            g_set_msg(res_text(RES_ERR_MUST_MELD_JOKER), COL_YELLOW, 70);
             clamp_hand_focus();
             mark_hand_tail(si);
             mark_melds_full();
@@ -339,7 +339,7 @@ static void do_add_to_meld(uint8_t mi)
             return;
         }
         sfx_play(SFX_MOVE);
-        g_set_msg("CARD ADDED TO THE MELD", COL_LTGREEN, 45);
+        g_set_msg("CARD ADDED", COL_LTGREEN, 45);
         clamp_hand_focus();
         mark_hand_full();
         mark_melds_full();
@@ -770,12 +770,14 @@ void ui_hook_game_over(uint8_t won, int8_t score)
 }
 #endif
 
-#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 13 || SCRIPT_STEP == 14)
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 13 || SCRIPT_STEP == 14 || SCRIPT_STEP == 44)
 /* crafted mid-game position for testing the melding UI with real inputs:
  * round 3, human action phase, unopened; hand has the pure run 9-10-J-Q-K of
  * clubs (49 pts, opens), 8 of clubs (adds to the table set of 8s) and 6 of
  * hearts (swaps the joker in the table run 5-joker-7 of hearts). Natural
- * cards' rep is ignored by the UI and engine, so only ids are set. */
+ * cards' rep is ignored by the UI and engine, so only ids are set.
+ * opened == 2 leaves the player unopened but opening-met via a pure run meld
+ * so adding 6H to the joker run must return the joker during the opening turn. */
 void ui_hook_meld_demo(uint8_t opened)
 {
     static const uint8_t setup[19] = {
@@ -787,7 +789,7 @@ void ui_hook_meld_demo(uint8_t opened)
     game_init(&game);
     game.round = 3;
     game.hasBottom = false;
-    game.hasOpenedHuman = opened;
+    game.hasOpenedHuman = opened == 1;
 
     for (i = 0; i < 13; i++) game.pHand[i].id = setup[i];
 
@@ -801,7 +803,29 @@ void ui_hook_meld_demo(uint8_t opened)
     game.meldLen[1] = 3;
     game.melds[1][1].rep = 4;          /* joker stands in for 6 of hearts (code 4) */
 
+    if (opened == 2) {
+        game.meldCount = 3;
+        game.meldLen[2] = 4;
+        for (i = 0; i < 4; i++) game.melds[2][i].id = (uint8_t)(46 + i);
+        game.turnMeldCount = 1;
+        game.turnMelds[0] = 2;
+        game.turnPoints = 40;          /* pure 10-J-Q-K clubs, opening met */
+    }
     ui_enter_game_loaded();
+}
+#endif
+
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 44)
+uint8_t ui_hook_joker_add_ok(void)
+{
+    uint8_t i;
+    if (game.meldLen[1] != 3 || game.swappedJokerCount != 1 ||
+        game.swappedJokerIds[0] != 52) return 0;
+    for (i = 0; i < 3; i++)
+        if (game.melds[1][i].id != (uint8_t)(3 + i)) return 0;
+    if (game_find_in_hand(game.pHand, game.pCount, 52) == NO_CARD) return 0;
+    if (game_attempt_discard(&game, 0) != RES_ERR_MUST_MELD_JOKER) return 0;
+    return 1;
 }
 #endif
 

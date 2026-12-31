@@ -810,6 +810,86 @@ TEST(joker_swaps)
     CHECK(game_attempt_discard(&g, C(3, 8, 0).id) == RES_ERR_MUST_MELD_JOKER);
 }
 
+TEST(add_returns_replaced_joker)
+{
+    GameState g, before;
+    Card table[] = { C(0, 6, 0), C(0, 7, 0), JKR(0, 0) };       /* 8H 9H JK(10H) */
+    Card openRun[] = { C(0, 10, 0), C(0, 11, 0), C(0, 12, 0) }; /* QH KH AH = 30 */
+    Card openSet[] = { C(1, 0, 0), C(2, 0, 0), C(3, 0, 0) };    /* 2S 2D 2C = 6 */
+    Card tenH = C(0, 8, 0);
+    Card eightC = C(3, 6, 0);
+    Card nineC = C(3, 7, 0);
+    Card junk = C(3, 3, 0);
+    Card set3[] = { C(0, 2, 0), C(2, 2, 0), JKR(0, 0) };         /* 4H 4D JK(4C) */
+    Card fourC = C(3, 2, 0);
+    uint8_t ids[4], one, i, jidx;
+
+    /* Adding the natural card that a table joker represents returns the joker
+     * to hand with the same-turn must-meld obligation, even before the opening
+     * discard commits hasOpenedHuman (opening conditions already met). */
+    blank_state(&g);
+    add_table_meld(&g, table, 3, true);
+    CHECK(g.meldLen[0] == 3 && g.melds[0][2].id == 52 &&
+          g.melds[0][2].rep == suit_rank_code(SUIT_HEARTS, RANK_TEN));
+    add_hand(&g, tenH); add_hand(&g, eightC); add_hand(&g, nineC); add_hand(&g, junk);
+    for (i = 0; i < 3; i++) add_hand(&g, openRun[i]);
+    for (i = 0; i < 3; i++) add_hand(&g, openSet[i]);
+    CHECK(game_attempt_meld(&g, ids_from(openRun, 3, ids), 3) == RES_OK);
+    CHECK(game_attempt_meld(&g, ids_from(openSet, 3, ids), 3) == RES_OK);
+    CHECK(g.turnPoints == 36 && !g.hasOpenedHuman && game_is_opening_met(&g));
+    one = tenH.id;
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_OK);
+    CHECK(g.meldLen[0] == 3 && g.melds[0][0].id == table[0].id &&
+          g.melds[0][1].id == table[1].id && g.melds[0][2].id == tenH.id);
+    for (i = 0; i < 3; i++) CHECK(!card_is_joker(&g.melds[0][i]));
+    jidx = game_find_in_hand(g.pHand, g.pCount, 52);
+    CHECK(jidx != NO_CARD && g.pHand[jidx].rep == NO_REP);
+    CHECK(g.swappedJokerCount == 1 && g.swappedJokerIds[0] == 52);
+    before = g;
+    CHECK(game_attempt_discard(&g, junk.id) == RES_ERR_MUST_MELD_JOKER);
+    CHECK(same_game_state(&g, &before));
+    CHECK(game_attempt_discard(&g, 52) == RES_ERR_CANNOT_DISCARD_JOKER);
+    CHECK(same_game_state(&g, &before));
+
+    /* Meld the returned joker this turn: the obligation clears and the last
+     * discard opens and wins. */
+    ids[0] = eightC.id; ids[1] = nineC.id; ids[2] = 52;
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(g.swappedJokerCount == 0);
+    CHECK(game_attempt_discard(&g, junk.id) == RES_OK);
+    CHECK(g.lastWinner == WIN_HUMAN);
+
+    /* Opened single-card add goes through the same replacement path. */
+    blank_state(&g);
+    add_table_meld(&g, table, 3, true);
+    g.hasOpenedHuman = true;
+    add_hand(&g, tenH); add_hand(&g, junk);
+    one = tenH.id;
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_OK);
+    CHECK(g.meldLen[0] == 3 && g.melds[0][2].id == tenH.id &&
+          game_find_in_hand(g.pHand, g.pCount, 52) != NO_CARD &&
+          g.swappedJokerCount == 1);
+    CHECK(game_attempt_discard(&g, junk.id) == RES_ERR_MUST_MELD_JOKER);
+
+    /* A 3-card set still needs four cards to swap: adding the matching card
+     * keeps the joker on the table as the missing fourth suit. */
+    blank_state(&g);
+    add_table_meld(&g, set3, 3, true);
+    g.hasOpenedHuman = true;
+    add_hand(&g, fourC); add_hand(&g, junk);
+    one = fourC.id;
+    CHECK(game_add_to_meld(&g, 0, &one, 1) == RES_OK);
+    CHECK(g.meldLen[0] == 4 && g.swappedJokerCount == 0 &&
+          game_find_in_hand(g.pHand, g.pCount, 52) == NO_CARD);
+    for (i = 0; i < g.meldLen[0]; i++) {
+        if (card_is_joker(&g.melds[0][i])) {
+            CHECK(g.melds[0][i].rep == suit_rank_code(SUIT_SPADES, 2));
+            break;
+        }
+    }
+    CHECK(i < g.meldLen[0]);
+}
+
 TEST(win_conditions)
 {
     GameState g;
@@ -2921,6 +3001,7 @@ int main(void)
     ok &= run_test(opening_then_add_same_turn, "opening_then_add_same_turn");
     ok &= run_test(meld_add_and_validation, "meld_add_and_validation");
     ok &= run_test(joker_swaps, "joker_swaps");
+    ok &= run_test(add_returns_replaced_joker, "add_returns_replaced_joker");
     ok &= run_test(win_conditions, "win_conditions");
     ok &= run_test(jolly_hand, "jolly_hand");
     ok &= run_test(draw_and_discard_pile, "draw_and_discard_pile");

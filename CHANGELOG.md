@@ -4,6 +4,56 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.43 — 2026-12-30
+
+### Patch changes
+
+- Meld extension: adding a single natural card that takes a table joker's
+  represented place now returns the joker to hand instead of leaving it on
+  the table and re-ranking it to J. The card takes the joker's slot (runs
+  and 4-card sets), `swappedJokerCount`/`swappedJokerIds` record the
+  same-turn obligation, and `RES_ERR_MUST_MELD_JOKER` /
+  `RES_ERR_CANNOT_DISCARD_JOKER` prevent discarding until the joker is
+  melded. A full swap table propagates `RES_ERR_TABLE_FULL`; 3-card sets
+  still need four cards to swap. The human swap gate now uses
+  `game_is_opening_met()`, so it works during the opening turn once 36+
+  points and a pure run are on the table.
+- AI safety: planned new melds are organized so joker representations are
+  known; `can_add_to_meld()` rejects a lay-off matching a joker's represented
+  card and caps joker-containing melds at one planned lay-off, and marks
+  planned joker lay-offs, preventing implicit joker swaps in CPU and
+  human-proxy plans. `diff_ai` stays at 0 regressions (213 cases play more
+  cards) and 10,000 Hard-vs-Hard battle games pass with 0 stalls/errors.
+- UI messages use shared strings to stay within the memory budget:
+  joker swaps show the shared `RES_ERR_MUST_MELD_JOKER` text "MELD THE
+  SWAPPED JOKER FIRST"; add/draw messages are shortened to "CARD ADDED" and
+  "YOU DREW".
+- Tests: new host test `add_returns_replaced_joker` (56 engine tests total)
+  and new VICE scenario `44_joker_add` (real UI input adds 6♥ to the table
+  5-joker(6)-7♥ run during an unopened opening-met turn), total 55/55 VICE
+  scenarios. `make`, `make test` (56 engine + 4 ASan UI text tests, 1,500
+  rules, 401 AI baseline, 200-game battle), `make d64` and full
+  `make vice-test` pass. `28_frame_budget` 57 jobs worst 19,406 cycles
+  (min 530); `27_cpu_ai_budget` 2,658,780 cycles; `38_meld_focus_redraw`
+  passed in 7 jobs; `42_intro_slide` 10 felt strips -> stock -> 33 card
+  draws; `43_confetti_fall` 141 increasing Y updates with X `$30`..`$3E`
+  and `$D010 = $C0`; `44_joker_add` returns the joker with the must-meld
+  obligation; `37_corrupt_save` wrote the full 1,180 B save.
+- Memory/layout: production code 37,321 B, data 2,006 B, BSS 0 B, 66 B free
+  before the stack at `$A261`; stack 683 B (267 B STACK `$A261–$A36C` / 265 B
+  usable, 407 B static frames, 9 B `sstack`, worst dynamic 0 B, margin
+  265 B); `ro_gap_ai` 130 B + `bss_ai` 2,166 B + `ai_code` 3,050 B end
+  `$B9FD` (3 B before `mus_r1`); `bss_high` ends `$C61F`; PRG 51,201 B.
+  Tightest scripted build `38_meld_focus_redraw` (step 33) ends `$A259`
+  (8 B free; 37,379 B code + 2,006 B data; STACK 302 B usable),
+  `44_joker_add` ends `$A24F` (18 B free; 37,350 B code + 2,025 B data;
+  STACK 301 B usable), `22_read_wedge` ends `$A24B` (22 B free; 37,365 B
+  code + 2,006 B data; STACK 263 B usable), `30_wide_meld` ends `$A22B`
+  (54 B free), `31_title_music` ends `$A211` (80 B free),
+  `27_cpu_ai_budget` ends `$A1D9` (136 B free), `19_cpu_ai_hard` ends
+  `$A1BE` (163 B free). Changeset:
+  [`0044-joker-add-return.md`](.changeset/0044-joker-add-return.md)
+
 ## 0.1.42 — 2026-12-30
 
 ### Patch changes

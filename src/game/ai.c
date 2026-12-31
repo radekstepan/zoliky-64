@@ -91,13 +91,11 @@ static uint8_t rank_pts(uint8_t rank)
     return (rank >= 8) ? 10 : (uint8_t)(rank + 2);
 }
 
-#pragma code( ai_code )
 static uint8_t pos_pts(int8_t p, bool ace_low)
 {
     if (p < 0) return 1;
     return rank_value((uint8_t)p, ace_low);
 }
-#pragma code( code )
 
 #pragma code( ai_code )
 static void hand_attrs(const Card *hand, uint8_t n, uint8_t *r, uint8_t *s)
@@ -382,6 +380,7 @@ static void decode_candidate(const uint16_t cm, Card *out, uint8_t *outLen)
             len++;
         }
     }
+    rules_organize(out, len);
     *outLen = len;
 }
 
@@ -520,7 +519,7 @@ static bool can_add_to_meld(const GameState *g, const AiMove *plan, uint8_t mi,
                             uint8_t cardId, uint8_t pure_protect)
 {
     Card tmp[MAX_MELD_CARDS];
-    uint8_t len, q;
+    uint8_t len, q, had = 0;
 
     if (mi < g->meldCount) {
         if (mi == ai_ram.over_idx) {
@@ -544,10 +543,16 @@ static bool can_add_to_meld(const GameState *g, const AiMove *plan, uint8_t mi,
         if (plan->addMeld[q] != mi) continue;
         if (len >= MAX_MELD_CARDS) return false;
         tmp[len].id = plan->addCard[q];
-        tmp[len].rep = NO_REP;
+        tmp[len].rep = card_id_is_joker(plan->addCard[q]) ? 0xFE : NO_REP;
         len++;
+        had = 1;
     }
     if (len >= MAX_MELD_CARDS) return false;
+    {
+        uint8_t code = card_code_of_id(cardId);
+        for (q = len; q > 0; q--)
+            if (tmp[q - 1].rep != NO_REP && (had || tmp[q - 1].rep == code)) return false;
+    }
     if (ai_spend(12)) return false;
     if (!ai_has_opened && mi >= g->meldCount) {
         MeldInfo before = rules_validate(tmp, len);
@@ -645,12 +650,10 @@ static bool observed_bit(const GameState *g, uint8_t id)
     return ((g->observed[id >> 3] >> (id & 7)) & 1) != 0;
 }
 
-#pragma code( ai_code )
 static bool dead_code(uint8_t code)
 {
     return (ai_ram.dead[code >> 3] & (uint8_t)(1u << (code & 7))) != 0;
 }
-#pragma code( code )
 
 #pragma code( ai_code )
 static void mark_visible(uint8_t id)

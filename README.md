@@ -16,8 +16,9 @@ Ultimate-specific hardware or APIs.
 * **Faithful zoliky-95 rules** (ported from the sibling web project): 2 decks
   + 4 jokers = 108 cards, 13/12 cards, Joker hunt, face-up Jolly Card, rounds
   1–2 without melding, opening with 36+ points **and** a pure run, runs and
-  sets, adding to melds, joker swaps, the Jolly Hand, undo, going out, ±cards
-  scoring and a 5-entry Hall of Fame.
+  sets, adding to melds (including returning a table joker to hand when the
+  added card takes its represented place), joker swaps, the Jolly Hand, undo,
+  going out, ±cards scoring and a 5-entry Hall of Fame.
 * **Strong hard AI engine** with Easy / Normal / Hard personalities: complete
   set/run generation (ace-low, duplicate cards, joker gaps/ends, multi-joker
   sets), a bounded beam planner (width 16, 3,200-unit work budget and legal
@@ -26,9 +27,9 @@ Ultimate-specific hardware or APIs.
   opening protection) and an improved discard heuristic. A fast host battle
   suite (`make ai-battle`) plays full games through the real engine; 10,000
   seeded Hard-vs-Hard games were clean (0 stalls, 0 invariant/engine errors,
-  avg 9.9 rounds), and Hard beat Normal 731–269 and Easy 950–50. The 401-case
+  avg 10.0 rounds), and Hard beat Normal 715–285 and Easy 946–54. The 401-case
   zoliky-95 fixture now checks legality and baseline dominance (0 legal, card
-  or opening regressions; 217 cases play more cards). Rules validation and
+  or opening regressions; 213 cases play more cards). Rules validation and
   meld organisation are still checked against the TypeScript engine on 1,500
   exported cases (0 mismatches).
 * **Hires bitmap card table** (320×200, 2 colours per cell): custom 80-glyph
@@ -146,9 +147,9 @@ make            # build build/zoliky64.prg; runs tools/check_map.py on the map/a
 make check-map  # re-check production regions, music bounds and stack margin
 make check-parity # verify production/scripted region, stack, source and flag parity
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # map/parity + 55 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
+make test       # map/parity + 56 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
 make ai-battle  # fast host AI battle suite; BATTLE_GAMES=10000 make ai-battle for a long run
-make vice-test  # 54 scripted VICE integration checks (x64sc + c1541)
+make vice-test  # 55 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots

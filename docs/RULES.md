@@ -93,15 +93,23 @@ completes the opening in the same turn.
   (covered by `discard_draw_card_zero_requirement`).
 * **Action phase** (after drawing):
   * meld any selection of cards into a new meld (`game_attempt_meld`),
-  * add selected cards to an existing meld (`game_add_to_meld`),
+  * add selected cards to an existing meld (`game_add_to_meld`). A single
+    natural card that takes a table joker's represented place is resolved as
+    a joker swap: the card takes the joker's slot, the joker returns to the
+    hand and must be melded before discarding (`RES_ERR_MUST_MELD_JOKER`).
+    Runs always allow this replacement; sets need four cards to swap, so
+    adding the matching fourth card to a 3-card set instead reassigns the
+    joker to the missing suit. A full swap table (`RES_ERR_TABLE_FULL`)
+    leaves the state unchanged,
   * swap a joker from a table meld (`game_attempt_joker_swap`): requires the
-    player to be opened, the meld to contain a joker with a known represented
-    card, the matching natural card in hand (same card code); sets must have
-    4 cards to swap. The joker goes into the hand and the swapped-in card takes
-    its place; the joker must then be melded before discarding
-    (`RES_ERR_MUST_MELD_JOKER`). At most `MAX_SWAPS` (4) joker swaps can be
-    recorded per turn; a further swap is rejected with `RES_ERR_TABLE_FULL`
-    without changing the state.
+    player to be opened or to have met the opening conditions in the current
+    turn (`game_is_opening_met()`), the meld to contain a joker with a known
+    represented card, the matching natural card in hand (same card code);
+    sets must have 4 cards to swap. The joker goes into the hand and the
+    swapped-in card takes its place; the joker must then be melded before
+    discarding (`RES_ERR_MUST_MELD_JOKER`). At most `MAX_SWAPS` (4) joker
+    swaps can be recorded per turn; a further swap is rejected with
+    `RES_ERR_TABLE_FULL` without changing the state.
   * discard exactly one selected card (`game_attempt_discard`). Every
     precondition (phase, Jolly Hand, opening, discard-take and swapped-joker
     obligations, card in hand, unopened go-out) is checked before any state is
@@ -174,10 +182,15 @@ skip).
     and putting the joker into a trial hand; the acquired joker must be used
     by the plan, and a swap is chosen only when it improves the plan;
   * after playing new melds, lays off leftover cards onto any table/new meld
-    where the addition is valid, iterating to a fixed point. While unopened
-    it protects the pure-run opening and refuses additions that would reduce a
-    new meld's points or destroy its purity; obligations for a taken discard
-    or swapped joker are enforced before the discard;
+    where the addition is valid, iterating to a fixed point. New melds are
+    organized with their joker representations while planning; lay-offs skip
+    melds containing a joker once that meld already has a planned addition,
+    and reject a card that matches a joker's represented card, so joker
+    replacements stay in the explicit swap planner instead of becoming
+    implicit obligations. While unopened it protects the pure-run opening and
+    refuses additions that would reduce a new meld's points or destroy its
+    purity; obligations for a taken discard or swapped joker are enforced
+    before the discard;
   * discards from the remaining hand using rank/suit presence masks,
     duplicate-card penalties, visible dead-card bitsets built from table and
     discard piles, avoidance of cards that fit table melds (stronger when the
@@ -254,7 +267,7 @@ The table below lists every parameter that a different variant would touch.
 | Opening pure-run requirement | required | `game_has_pure_run_this_turn`, `game_is_opening_met`, AI `play` condition |
 | Set size | 3–4, unique suits | `rules_validate()` in `rules.c` |
 | Run length | 3–14, ace low or high (15+ rejected) | `rules_validate()` / `try_sequence()` |
-| Joker swap rules | opened player, 4-card sets only, matching natural card | `game_attempt_joker_swap()` in `engine.c` |
+| Joker swap rules | opened or opening met this turn, 4-card sets only, matching natural card; single-card add delegates to swap | `game_attempt_joker_swap()`, `game_add_to_meld()` in `engine.c` |
 | Jolly Hand | round ≥ 3, unopened, 12 cards | `game_can_take_jolly()`, `game_attempt_jolly()` in `engine.c` |
 | Card values | 2–10 face, J/Q/K 10, A 10 (1 low) | `rank_value()` / `card_value()` in `cards.c` |
 | Win/loss score | ± cards left in the losing hand | `game_attempt_discard()`, `game_cpu_discard()` in `engine.c` |
@@ -273,14 +286,16 @@ compiles unchanged on a host with any C99 compiler.
 
 ## Fidelity verification
 
-* `tests/host/test_engine.c` – **55** unit/integration tests covering the card
+* `tests/host/test_engine.c` – **56** unit/integration tests covering the card
   model and hand sorting, deck creation, deterministic Joker hunt, set/run
   validation and joker organisation (including the 14-card run legality pin,
   duplicate-Ace joker rep and 15-card rejection through `rules_validate()`,
   `rules_organize()` and `game_add_to_meld()`), opening checks (including
   additions to old and newly created melds), drawing from stock/discard and
-  undo, the card id 0 fix, joker swaps and obligations, the discard-take +
-  joker-swap regression, Jolly Hand errors/win/undo/edge guards, max-hand
+  undo, the card id 0 fix, joker swaps and obligations (including adding the
+  represented natural card to a run or 4-card set and taking the joker back
+  with its same-turn obligation), the discard-take + joker-swap regression,
+  Jolly Hand errors/win/undo/edge guards, max-hand
   guards, going out, scoring, CPU draw sources, split CPU turn, complete meld
   generation (duplicate ranks, ace-low with extra suit cards, two-joker sets,
   joker-extended runs), Hard lay-off wins, useful discard pickup, CPU Jolly
@@ -295,8 +310,8 @@ compiles unchanged on a host with any C99 compiler.
   (valid unique melds/lay-offs, legal swap with the acquired joker used, legal
   discard, opening rule when unopened), removes at least as many cards as the
   old TypeScript plan and opens whenever the old plan opened. Current result:
-  `legal_failures=0 card_regressions=0 open_regressions=0` with 217 positions
-  playing more cards and 184 tied (one tied position has lower points, which
+  `legal_failures=0 card_regressions=0 open_regressions=0` with 213 positions
+  playing more cards and 188 tied (one tied position has lower points, which
   does not affect rounds or opening). The new Hard engine deliberately
   diverges from the old exact fixture (it finds more melds, lay-offs, pickups
   and useful swaps).
@@ -304,7 +319,7 @@ compiles unchanged on a host with any C99 compiler.
   plays full games through the real engine and human action API, checking card
   conservation, `game_state_valid()`, every table meld and engine return code
   after every action. Verified externally with 10,000 Hard-vs-Hard games: 0
-  stalls, 0 invariant errors, 0 engine errors, average 9.9 rounds, max 40
-  rounds, 93,273 CPU turns, 6,517 discard pickups, 173 Jolly takes and 472
-  swaps; Hard beat Normal 731–269 and Easy 950–50 over 1,000 games each. A
+  stalls, 0 invariant errors, 0 engine errors, average 10.0 rounds, max 40
+  rounds, 94,247 CPU turns, 6,629 discard pickups, 166 Jolly takes and 689
+  swaps; Hard beat Normal 715–285 and Easy 946–54 over 1,000 games each. A
   200-game smoke run is part of `make test`.

@@ -151,12 +151,12 @@ at `$CC00`, game state and engine/rules scratch in `bss_high` (`$C084–$C61F`,
 1 435 B) with 29 B `ro_gap_mid` at `$C000–$C01D` and 103 B `ro_gap_hi` at
 `$C01D–$C084` before it and 3 B free before `mus_r2` at `$C622`; the
 AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
-`ai_ram`), the `ai_code` helper-code section (3 026 B) and 152 B `ro_gap_ai`
-occupy `$A51B–$B9FB` (5 B free before `mus_r1` at `$BA00`); the 15 B
+`ai_ram`), the `ai_code` helper-code section (3 050 B) and 130 B `ro_gap_ai`
+occupy `$A51B–$B9FD` (3 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A1E9` (code 37 267 B, data 2 006 B, empty `bss`, 683 B soft stack,
-120 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A21F` (code 37 321 B, data 2 006 B, empty `bss`, 683 B soft stack,
+66 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -237,12 +237,12 @@ masks) cheap on a 1 MHz 6502.
   while a VIC raster IRQ at line 250 calls `sound_frame()` and
   `input_irq_sample()` once per PAL frame independently of how long
   `ui_frame` takes. `ui_busy()` is true while the game dirty scheduler has
-  pending work, so input edges during a 62-step full redraw are latched by
+  pending work, so input edges during a 57-step full redraw are latched by
   the IRQ and drained when the redraw completes.
 * Drawing is byte-per-cell and only dirty regions are repainted one bounded
-  component per frame. VICE scenario `28_frame_budget` runs all 62 scheduler
+  component per frame. VICE scenario `28_frame_budget` runs all 57 scheduler
   jobs for a worst-case state (13 overlapping hand cards plus a 13-card
-  table run) between monitor markers: the worst single job measured 17,880
+  table run) between monitor markers: the worst single job measured 19,406
   cycles including a raster-IRQ window, under the 19,656-cycle PAL frame
   budget. `29_key_edge_redraw` injects a hardware joystick fire edge with
   VICE `jpdb` during that same multi-frame redraw and verifies the latched
@@ -333,7 +333,7 @@ src/
     ui_diag.c            input diagnostic screen
     ui_over.c            round-over screen
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests (55)
+  host/test_engine.c     unit + integration + random-simulation tests (56)
   host/test_ui_text.c    ASan/UBSan bounded UI string + card name tests (4)
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         legality/baseline-dominance test over exported zoliky-95 results
@@ -526,7 +526,13 @@ hotkeys (`D`, `P`, `M`, `X`, `J`, `U`, `S`, `H`, `Q`, `DEL`, fire) or zones
 navigated with the joystick/cursor keys. Actions call `do_draw`,
 `do_meld`, `do_add_to_meld`, `do_discard`, `do_jolly`, `do_undo`, `do_sort`,
 play the matching SFX and set a status message; invalid actions call
-`res_text(r)` for a human-readable reason. Undo eligibility and dispatch are
+`res_text(r)` for a human-readable reason. Adding one natural card that takes
+a table joker's represented place delegates to `game_attempt_joker_swap()`
+(the human swap gate uses `game_is_opening_met()`, so it also works on the
+opening turn once 36+ points and a pure run are on the table); the joker enters
+hand and the yellow status reuses the shared `RES_ERR_MUST_MELD_JOKER` message
+("MELD THE SWAPPED JOKER FIRST"). `do_add_to_meld` repaints the hand tail only
+on an explicit swap and the full hand after other additions. Undo eligibility and dispatch are
 engine-owned via `game_undo_kind()`/`game_undo()`: the UI no longer has a
 `can_undo()` rule copy. `game_undo_kind()` classifies the turn
 (`GAME_UNDO_DRAW`, `GAME_UNDO_JOLLY`, `GAME_UNDO_MELDS` or `GAME_UNDO_NONE`),
@@ -735,7 +741,12 @@ rebuilding it), so high scores and settings survive emulator restarts.
     is accepted only when it improves the plan score;
   * after melds, `plan_layoffs()` greedily adds leftover cards to table or
     newly created melds until a fixed point, validating each addition with
-    `rules_validate()`; while unopened it protects the pure-run opening and
+    `rules_validate()`. `decode_candidate()` organizes planned melds so
+    jokers carry their represented card codes; `can_add_to_meld()` rejects a
+    card matching a joker's represented card and allows at most one lay-off
+    onto any meld containing a joker, so lay-offs cannot trigger an implicit
+    joker replacement with a same-turn obligation (Hard AI swaps stay in the
+    explicit swap planner). While unopened it protects the pure-run opening and
     refuses additions to new melds that would reduce points or lose purity,
     and all candidate/table layouts respect the table slot limit;
   * `must_id`/`must_joker` checks enforce the discard-take and swapped-joker
@@ -758,24 +769,24 @@ rebuilding it), so high scores and settings survive emulator restarts.
   relocated UI/config/input/storage state. Because the new engine's code would
   not fit the `main` region, the hot AI helpers and `ai_cpu_move` support
   functions are placed in an `ai_code` section inside the same `$A51B–$BA00`
-  region after `bss_ai` (`ai_code` ends `$B9FB`, leaving 5 B free before
+  region after `bss_ai` (`ai_code` ends `$B9FD`, leaving 3 B free before
   `mus_r1`; the UI `action_recolor()` and `diag_draw_joy()` helpers share the
-  section; `$A000–$BFFF` is RAM in both `$35` and `$36`). `ai_scratch()` still
-  returns the start of `ai_ram` for save staging; the code section is after
-  all BSS and never overwritten by the loader. `check_map.py` includes
-  `ai_code` code objects in its call-graph/stack analysis and validates the
-  section inside the `bss_ai` region; production `main` code+data is 39 273 B
-  (code 37 267 B, data 2 006 B, empty BSS) with 120 B free before the stack
-  at `$A261`; dynamic STACK usable is 271 B (worst path 0 B, margin 271 B),
-  PRG 51 201 B.
-* **Verification**: `make test` runs 55 engine tests (including complete
+  section; `dead_code()` and `pos_pts()` live in `main`; `$A000–$BFFF` is RAM
+  in both `$35` and `$36`). `ai_scratch()` still returns the start of `ai_ram` for save
+  staging; the code section is after all BSS and never overwritten by the
+  loader. `check_map.py` includes `ai_code` code objects in its
+  call-graph/stack analysis and validates the section inside the `bss_ai`
+  region; production `main` code+data is 39 327 B (code 37 321 B, data
+  2 006 B, empty BSS) with 66 B free before the stack at `$A261`; dynamic
+  STACK usable is 265 B (worst path 0 B, margin 265 B), PRG 51 201 B.
+* **Verification**: `make test` runs 56 engine tests (including complete
   generation, lay-offs, discard pickup, Jolly, swap obligations), a 401-case
   legality/baseline-dominance check over the original zoliky-95 AI positions
-  (0 legal/card/opening regressions, 217 cases play more cards), and a
+  (0 legal/card/opening regressions, 213 cases play more cards), and a
   200-game `ai_battle` smoke test. `make ai-battle BATTLE_GAMES=N` runs the
   full-game battle harness; 10,000 Hard-vs-Hard games passed with 0 stalls,
-  0 invariant/engine errors, average 9.9 rounds; Hard beat Normal 731–269 and
-  Easy 950–50.
+  0 invariant/engine errors, average 10.0 rounds; Hard beat Normal 715–285 and
+  Easy 946–54.
 ## 4. Deliberate limitations and possible extensions
 
 * One human vs one CPU opponent labelled CPU (zoliky-95 scope); the rules
