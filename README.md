@@ -37,8 +37,8 @@ Ultimate-specific hardware or APIs.
   compact 4-cell `STOCK` header, Jolly Card peeking from under the stock pile,
   framed selection/highlight, felt dither, a horizontal felt slide-in/deal
   animation when a new game starts and animated hardware-sprite confetti
-  falling top-to-bottom on the win screen, hardware sprite arrow over the
-  focused card, separate title, help,
+  falling top-to-bottom across the full win screen, hardware sprite arrow over
+  the focused card, separate title, help,
   pause, settings, Hall of Fame, input-test and round-over screens.
 * **SID sound**: the exact BAL8TRO soundtrack by Jammer ported intact as a
   25-register, three-voice SID snapshot player (fast pulse arpeggios/chords,

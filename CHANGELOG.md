@@ -4,6 +4,33 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.42 — 2026-12-30
+
+### Patch changes
+
+- Win-screen confetti: place the seven falling hardware sprites at VIC X
+  registers 48, 93, 138, 183, 228, 273 and 318 (screen pixels 24–294 after
+  the VIC's 24 px X offset, `$D010 = $C0` for sprites 6–7) so the pieces span
+  the full 320 px width instead of stopping about 20% short on the right.
+- Disk status row: `disk_status_row()` clears only the 38-column box interior
+  (columns 1–38) instead of all 40 columns, keeping the cyan left/right border
+  intact while showing `SAVING TO DISK...`, `SAVE FAILED` or saved/settings
+  status text.
+- Tests: `43_confetti_fall` now also checks the sprite X registers (`$30` to
+  `$3E`) and `$D010 = $C0`; full `make test`, `make d64` and 54/54
+  `make vice-test` pass. `28_frame_budget` runs 57 jobs with worst 19,354
+  cycles (min 573); `27_cpu_ai_budget` measured 2,663,632 cycles.
+- Memory/layout: code 37,267 B, data 2,006 B, BSS 0 B, 120 B free before the
+  stack at `$A261`; stack 683 B (273 B STACK / 271 B usable, 401 B static
+  frames, 9 B `sstack`, worst dynamic 0 B, margin 271 B); `bss_ai`/`ai_code`
+  end `$B9FB` (5 B before `mus_r1`), `bss_high` ends `$C61F`, PRG 51,201 B.
+  Tightest scripted builds `38_meld_focus_redraw` (step 33) and
+  `22_read_wedge` (step 99) end `$A220` / `$A215` with 65 B / 76 B free
+  (37,322 B / 37,311 B code + 2,006 B data; STACK 308 B / 269 B usable);
+  `30_wide_meld` step 27 `$A1EF` (114 B free), `31_title_music` step 28
+  `$A1DB` (134 B free). Changeset:
+  [`0043-confetti-spread-border.md`](.changeset/0043-confetti-spread-border.md)
+
 ## 0.1.41 — 2026-12-30
 
 ### Patch changes

@@ -74,7 +74,8 @@ bool disk_status_row(uint8_t row)
 {
     uint8_t st = storage_status();
     ui_status_seen = st;
-    gfx_bar(0, row, 40, 1, COL_BLUE, COL_BLUE);
+    /* clear only the box interior so the left/right borders stay intact */
+    gfx_bar(1, row, 38, 1, COL_BLUE, COL_BLUE);
     if (st == STOR_FAILED) {
         gfx_text_center(row, disk_fail_msg, COL_LTRED, COL_BLUE);
     } else if (st == STOR_SAVING) {

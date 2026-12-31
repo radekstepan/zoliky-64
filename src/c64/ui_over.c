@@ -34,7 +34,9 @@ static void over_confetti_init(void)
     volatile uint8_t *yreg = (volatile uint8_t *)0xD003u;
     volatile uint8_t *creg = (volatile uint8_t *)0xD028u;
     uint8_t *st = (uint8_t *)tm_msg;
-    uint8_t x = 25, y = 46, i;
+    /* VIC sprite X = 24 is screen pixel 0; 48, 93, ... 318 cover the full
+     * width (visible 24..294), with sprites 6-7 in the +256 MSB range. */
+    uint8_t x = 48, y = 46, i;
     for (i = 0; i < 4; i++) pat[i * 3] = 0xF0;
     for (i = 0; i < 7; i++) {
         sptr[i] = 0xFE;
@@ -42,10 +44,10 @@ static void over_confetti_init(void)
         st[i] = y;
         xreg[i * 2] = x;
         yreg[i * 2] = y;
-        x = (uint8_t)(x + 43);
+        x = (uint8_t)(x + 45);
         y = (uint8_t)(y + 8);
     }
-    *((volatile uint8_t *)0xD010u) = 0x80;   /* sprite 7 x MSB */
+    *((volatile uint8_t *)0xD010u) = 0xC0;   /* sprites 6-7 x MSB */
     *((volatile uint8_t *)0xD015u) = 0xFE;   /* enable sprites 1-7 */
 }
 

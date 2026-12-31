@@ -155,8 +155,8 @@ AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
 occupy `$A51B–$B9FB` (5 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A203` (code 37 293 B, data 2 006 B, empty `bss`, 683 B soft stack,
-94 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A1E9` (code 37 267 B, data 2 006 B, empty `bss`, 683 B soft stack,
+120 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -420,8 +420,9 @@ hides sprites where irrelevant, draws the static screen and calls
 `over_score`, `over_rounds`, `over_rank`); `handle_game_over()` fills them
 before `ui_enter_over()` initializes the round-over screen (selection, music
 stop, sprites, static draw and input flush). Storage status changes never
-repaint a whole screen: `disk_status_row()` clears and draws only its status
-row and records `ui_status_seen`, while `ui_frame()` calls
+repaint a whole screen: `disk_status_row()` clears only the 38-column box
+interior (columns 1–38, keeping the cyan border in columns 0 and 39 intact),
+draws its status text and records `ui_status_seen`, while `ui_frame()` calls
 `settings_draw_status()` / `over_draw_status()` for settings/round-over
 status changes. Toggling SFX/music or entering the win screen therefore draws
 once, and the saving-to-saved transition only refreshes the status row. The game module's
@@ -507,8 +508,11 @@ stock column of the next row.
 The round-over screen (`ui_over.c`) draws the blue framed result box and, on
 a win only, sets up seven falling confetti pieces on hardware sprites 1–7:
 `over_confetti_init()` writes a 4×4 block pattern to `$FF80` (block `$FE`),
-sets sprite pointers/colours/X positions, seeds each sprite Y near the top
-(46–94) and enables sprites 1–7 (`$D015 = $FE`, sprite 7 X MSB in `$D010`).
+sets sprite pointers/colours, places the pieces at X registers 48, 93, 138,
+183, 228, 273, 318 (screen pixels 24–294 after the VIC's 24 px X offset, so
+they span the full width), seeds each sprite Y near the top (46–94) and
+enables sprites 1–7 (`$D015 = $FE`, `$D010 = $C0` for sprites 6–7's +256 X
+MSB).
 `over_confetti_step()` runs once per over-screen frame, advancing each
 sprite's stored Y (kept in the unused `tm_msg` scratch) by alternating 1/2 px
 per frame and wrapping from the bottom (`>= 250`) back to the top (`- 200`);
@@ -760,8 +764,8 @@ rebuilding it), so high scores and settings survive emulator restarts.
   returns the start of `ai_ram` for save staging; the code section is after
   all BSS and never overwritten by the loader. `check_map.py` includes
   `ai_code` code objects in its call-graph/stack analysis and validates the
-  section inside the `bss_ai` region; production `main` code+data is 39 299 B
-  (code 37 293 B, data 2 006 B, empty BSS) with 94 B free before the stack
+  section inside the `bss_ai` region; production `main` code+data is 39 273 B
+  (code 37 267 B, data 2 006 B, empty BSS) with 120 B free before the stack
   at `$A261`; dynamic STACK usable is 271 B (worst path 0 B, margin 271 B),
   PRG 51 201 B.
 * **Verification**: `make test` runs 55 engine tests (including complete

@@ -828,13 +828,16 @@ if scenario_selected 43_confetti_fall 20000000; then
     mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
     SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 11 260 >/dev/null 2>&1
     if [ ! -f "$prg" ]; then fail "build $name"; else
-        printf 'trace store d015\ntrace store d003\n' > "$mon"
+        printf 'trace store d015\ntrace store d003\ntrace store d010\ntrace store d002\ntrace store d00e\n' > "$mon"
         rm -f "$monlog"
         run_shot "$raw" "$out" 20000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
         size=$(wc -c < "$out" | tr -d ' ')
         en=$(grep -c 'STA \$D015.*A:FE' "$monlog" 2>/dev/null || true)
+        msb=$(grep -c 'STA \$D010.*A:C0' "$monlog" 2>/dev/null || true)
+        xl=$(grep -c 'STA \$D002,X.*A:30.*X:00' "$monlog" 2>/dev/null || true)
+        xr=$(grep -c 'STA \$D002,X.*A:3E.*X:0C' "$monlog" 2>/dev/null || true)
         ys=$(sed -n 's/.*STA \$D003,X.*A:\([0-9A-F][0-9A-F]\).*/\1/p' "$monlog" 2>/dev/null)
         prev=""; steps=0; bad=0
         for y in $ys; do
@@ -846,10 +849,11 @@ if scenario_selected 43_confetti_fall 20000000; then
             prev=$y
         done
         if [ "$size" -ge 10000 ] && [ "${en:-0}" -ge 1 ] && \
-           [ "$steps" -ge 80 ] && [ "$bad" -eq 0 ]; then
-            pass "$name sprites enabled, $steps falling y updates ($size bytes)"
+           [ "${steps:-0}" -ge 80 ] && [ "$bad" -eq 0 ] && \
+           [ "${msb:-0}" -ge 1 ] && [ "${xl:-0}" -ge 1 ] && [ "${xr:-0}" -ge 1 ]; then
+            pass "$name sprites enabled, $steps y updates, x 0x30..0x3E, msb C0 ($size bytes)"
         else
-            fail "$name enable=$en steps=$steps bad=$bad size=$size"
+            fail "$name enable=$en steps=$steps bad=$bad msb=$msb xl=$xl xr=$xr size=$size"
         fi
     fi
 fi
