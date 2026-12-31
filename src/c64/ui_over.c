@@ -131,25 +131,25 @@ void over_draw(void)
     text_reset(&sbuf);
     text_app(&sbuf, "SCORE  ");
     text_appi(&sbuf, sc);
-    gfx_text_center(9, sbuf.data, over_won ? COL_YELLOW : COL_LTRED, COL_BLUE);
+    gfx_text_center(10, sbuf.data, over_won ? COL_YELLOW : COL_LTRED, COL_BLUE);
 
     text_reset(&sbuf);
     text_app(&sbuf, "ROUNDS PLAYED: ");
     text_appu(&sbuf, over_rounds);
     text_app(&sbuf, "   LEVEL: ");
     text_app(&sbuf, diff_names[cfg.difficulty]);
-    gfx_text_center(11, sbuf.data, COL_LTBLUE, COL_BLUE);
+    gfx_text_center(12, sbuf.data, COL_LTBLUE, COL_BLUE);
 
     over_draw_status();
     if (over_rank > 0) {
         text_reset(&sbuf);
         text_app(&sbuf, "NEW HIGH SCORE!  RANK #");
         text_appu(&sbuf, over_rank);
-        gfx_text_center(13, sbuf.data, COL_LTGREEN, COL_BLUE);
+        gfx_text_center(14, sbuf.data, COL_LTGREEN, COL_BLUE);
     } else if (over_won) {
-        gfx_text_center(13, "WELL PLAYED!", COL_LTGREEN, COL_BLUE);
+        gfx_text_center(14, "WELL PLAYED!", COL_LTGREEN, COL_BLUE);
     } else {
-        gfx_text_center(13, "BETTER LUCK NEXT GAME!", COL_LTGREY, COL_BLUE);
+        gfx_text_center(14, "BETTER LUCK NEXT GAME!", COL_LTGREY, COL_BLUE);
     }
 
     over_draw_choice();

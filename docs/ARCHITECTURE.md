@@ -155,8 +155,8 @@ AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
 occupy `$A51B–$B9FE` (1 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A21C` (code 37 318 B, data 2 006 B, empty `bss`, 683 B soft stack,
-69 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A1F7` (code 37 281 B, data 2 006 B, empty `bss`, 683 B soft stack,
+106 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -242,7 +242,7 @@ masks) cheap on a 1 MHz 6502.
 * Drawing is byte-per-cell and only dirty regions are repainted one bounded
   component per frame. VICE scenario `28_frame_budget` runs all 57 scheduler
   jobs for a worst-case state (13 overlapping hand cards plus a 13-card
-  table run) between monitor markers: the worst single job measured 19,406
+  table run) between monitor markers: the worst single job measured 19,267
   cycles including a raster-IRQ window, under the 19,656-cycle PAL frame
   budget. `29_key_edge_redraw` injects a hardware joystick fire edge with
   VICE `jpdb` during that same multi-frame redraw and verifies the latched
@@ -503,7 +503,15 @@ meld's packed width to `MELD_AREA_W` (29 cells), `card_draw_front()` rejects
 columns past `clipR`, and `draw_meld_hdr()` appends `+` when any meld is
 clipped, so a 14-card run (13 natural + joker, the longest valid run) keeps
 its last card inside columns 37–39 instead of wrapping column 40 into the
-stock column of the next row.
+next row. Table mini cards overlap at a 2-column pitch, so every non-final
+card shows its left half (frame plus the rank/pip interior column). A ghost
+joker (`rep != NO_REP`) therefore draws its represented rank in the
+upper-left interior cell and its represented suit pip in the lower-left cell
+(mirrored in the right cell when the joker is the final, fully visible card),
+using the natural-card path in grey on a light-grey face. Plain jokers keep
+the four-star mini face; previously a ghost joker drew the star glyph in the
+visible lower-left cell and hid its actual suit pip in the covered right half,
+so the star below the rank read as a diamond suit.
 
 The round-over screen (`ui_over.c`) draws the blue framed result box and, on
 a win only, sets up seven falling confetti pieces on hardware sprites 1–7:
@@ -519,7 +527,10 @@ per frame and wrapping from the bottom (`>= 250`) back to the top (`- 200`);
 sprites are disabled on every other screen and on leaving the win screen.
 Win/loss share the `CPU HAD`/`YOU HAD`, cards-left and score formatting paths
 (`text_appi` prints the signed score), and both buttons use 14-cell
-backgrounds cleared in one loop.
+backgrounds cleared in one loop. Result rows use an even two-row rhythm:
+row 8 cards-left line (light blue), row 10 score (yellow on a win, light red
+on a loss, centred between the two blue lines), row 12 rounds/level (light
+blue), row 14 high-score or result line, and row 16 the two choice buttons.
 
 The human turn is driven by `game_handle_input()` using logical actions:
 hotkeys (`D`, `P`, `M`, `X`, `J`, `U`, `S`, `H`, `Q`, `DEL`, fire) or zones
@@ -782,8 +793,8 @@ rebuilding it), so high scores and settings survive emulator restarts.
   staging; the code section is after all BSS and never overwritten by the
   loader. `check_map.py` includes `ai_code` code objects in its
   call-graph/stack analysis and validates the section inside the `bss_ai`
-  region; production `main` code+data is 39 324 B (code 37 318 B, data
-  2 006 B, empty BSS) with 69 B free before the stack at `$A261`; dynamic
+  region; production `main` code+data is 39 287 B (code 37 281 B, data
+  2 006 B, empty BSS) with 106 B free before the stack at `$A261`; dynamic
   STACK usable is 265 B (worst path 0 B, margin 265 B), PRG 51 201 B.
 * **Verification**: `make test` runs 57 engine tests (including complete
   generation, lay-offs, discard pickup, Jolly, swap obligations and

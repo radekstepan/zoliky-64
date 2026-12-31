@@ -67,7 +67,7 @@ static void card_draw_front(uint8_t col, uint8_t row, const Card *c, uint8_t out
                             uint8_t visibleCols, uint8_t clipL, uint8_t clipR, uint8_t mini)
 {
     uint8_t white, ghost = 0, joker, suit = 0, rank = 0, ink = 0, ink2 = 0;
-    uint8_t gy, cx, x0, x1, lastRow = 4, rep_suit = 0, rep_rank = 0;
+    uint8_t gy, cx, x0, x1, lastRow = 4;
     uint16_t rowidx;
     const Card *card = c;
     const uint8_t *cpat;
@@ -95,9 +95,13 @@ static void card_draw_front(uint8_t col, uint8_t row, const Card *c, uint8_t out
     if (joker) {
         ink = ghost ? COL_GREY : COL_PURPLE;
         ink2 = ghost ? COL_GREY : COL_ORANGE;
+        /* table meld cards overlap by half a card: draw a ghost joker's
+         * represented rank/pip in the visible left half like a natural card,
+         * with the second pip filling the right half when it is the last card */
         if (ghost && mini) {
-            rep_suit = code_suit(card->rep);
-            rep_rank = code_rank(card->rep);
+            suit = code_suit(card->rep);
+            rank = code_rank(card->rep);
+            joker = 0;
         }
     } else {
         suit = card_suit(card);
@@ -128,13 +132,11 @@ static void card_draw_front(uint8_t col, uint8_t row, const Card *c, uint8_t out
                 if (gy == 1 && cx == 1) {
                     if (!joker) cpat = rank_cells[rank];
                     else if (!mini) cpat = star_cell;
-                    else if (ghost) cpat = rank_cells[rep_rank];
                     else cpat = font_glyphs[63 + CH_STAR];
                     ccb = (uint8_t)((ink << 4) | white);
                 } else if (gy == 1 && cx == 2) {
                     if (joker) {
                         if (!mini) { cpat = star_tall[0]; ccb = (uint8_t)((ink << 4) | white); }
-                        else if (ghost) { cpat = pip_small[rep_suit]; ccb = (uint8_t)((ink2 << 4) | white); }
                         else { cpat = font_glyphs[63 + CH_STAR]; ccb = (uint8_t)((ink2 << 4) | white); }
                     } else if (!mini) {
                         cpat = pip_tall[suit][0];

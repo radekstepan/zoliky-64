@@ -4,6 +4,53 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.45 — 2026-12-31
+
+### Patch changes
+
+- Ghost joker table cards: overlapped table mini cards only show their left
+  half, and a ghost joker (`rep != NO_REP`) previously put its represented
+  suit pip in the hidden right cell while the visible lower-left cell kept
+  the star glyph, which read as a diamond suit: a joker representing Q♥
+  beside Q♣ and Q♦ looked like Q♦, and a 10♥ joker added to J-Q-K-A♥ looked
+  like 10♦. Ghost mini jokers now draw through the natural mini-card path in
+  grey with the represented rank in the visible upper-left cell, the
+  represented suit pip in the visible lower-left cell, and the matching
+  second pip in the right cell when the joker is the final, fully visible
+  card. Plain jokers keep the four-star mini face. This also removes the
+  special rep branches and shrinks production code by 37 B.
+- Round-over layout: the golden `SCORE` line moved from row 9 to row 10 and
+  the lower blue `ROUNDS PLAYED … LEVEL` line moved from row 11 to row 12
+  (with the high-score/result line at row 14), so the score sits centred
+  between the two blue lines with an even two-row rhythm above the row-16
+  buttons.
+- Tests: new VICE scenario `46_ghost_suit` draws ghost Q♥/Q♠/Q♦/Q♣ mini
+  cards and checks the visible left-half bitmap cell matches each represented
+  suit's `pip_small` bytes; full `make vice-test` (57/57 scenarios),
+  `make test` (57 engine + 4 ASan UI text tests, 1,500 rules, 401 AI
+  baseline, 200-game battle), `make`, `make d64`, `make check-map` and
+  `make check-parity` pass. `28_frame_budget` 57 jobs worst 19,267
+  cycles (min 379); `27_cpu_ai_budget` 2,658,773 cycles;
+  `38_meld_focus_redraw` 7 jobs; `46_ghost_suit` verified all four ghost
+  suit pips.
+- Memory/layout: production code 37,281 B (−37), data 2,006 B, BSS 0 B,
+  106 B free before the stack at `$A261`; stack 683 B (267 B STACK
+  `$A261–$A36C` / 265 B usable, 407 B static frames, 9 B `sstack`, worst
+  dynamic 0 B, margin 265 B); `ro_gap_ai` 130 B + `bss_ai` 2,166 B +
+  `ai_code` 3,052 B end `$B9FF` (1 B before `mus_r1`); `bss_high` ends
+  `$C61F`; PRG 51,201 B. Tightest scripted build `38_meld_focus_redraw`
+  (step 33) ends `$A237` (42 B free; 37,345 B code + 2,006 B data; STACK
+  302 B usable), `22_read_wedge` ends `$A229` (56 B free; 37,331 B code +
+  2,006 B data; STACK 263 B usable), new `46_ghost_suit` ends `$A17E`
+  (227 B free; 37,156 B code + 2,010 B data; STACK 299 B usable),
+  `44_joker_add` ends `$A22C` (53 B free; 37,315 B code + 2,025 B data;
+  STACK 301 B usable), `45_sort_alt` ends `$A19D` (196 B free; 37,175 B code
+  + 2,022 B data; STACK 301 B usable), `30_wide_meld` ends `$A205` (92 B
+  free), `31_title_music` ends `$A1EE` (115 B free), `27_cpu_ai_budget` ends
+  `$A1B6` (171 B free), `19_cpu_ai_hard` ends `$A19B` (198 B free).
+  Changeset:
+  [`0046-ghost-joker-suit-round-over.md`](.changeset/0046-ghost-joker-suit-round-over.md)
+
 ## 0.1.44 — 2026-12-31
 
 ### Patch changes

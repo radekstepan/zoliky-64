@@ -64,6 +64,7 @@ extern void ui_hook_meld_demo(uint8_t opened);
 extern uint8_t ui_hook_joker_add_ok(void);
 extern void ui_hook_sort_demo(void);
 extern uint8_t ui_hook_sort_ok(void);
+extern uint8_t ui_hook_ghost_suit_ok(void);
 extern uint8_t ui_hook_screen(void);
 extern uint16_t sound_hook_get_ticks(void);
 extern void ui_hook_cpu_ai_setup(void);
@@ -471,6 +472,14 @@ static void script(uint16_t f)
         }
         break;
     default: break;
+    }
+    return;
+#elif SCRIPT_STEP == 46
+    /* ghost joker mini cards must show the represented suit in the visible
+     * left half of an overlapped table meld card */
+    if (f == 40 && !ui_hook_ghost_suit_ok()) {
+        gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+        for (;;) gfx_wait_frame();
     }
     return;
 #elif SCRIPT_STEP == 44

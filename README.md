@@ -153,7 +153,7 @@ make check-parity # verify production/scripted region, stack, source and flag pa
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
 make test       # map/parity + 57 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
 make ai-battle  # fast host AI battle suite; BATTLE_GAMES=10000 make ai-battle for a long run
-make vice-test  # 56 scripted VICE integration checks (x64sc + c1541)
+make vice-test  # 57 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots

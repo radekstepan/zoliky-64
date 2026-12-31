@@ -1053,3 +1053,24 @@ uint8_t ui_hook_meld_focus_test(void)
     return 1;
 }
 #endif
+
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 46)
+/* regression: overlapped table meld mini cards show rank and suit in their
+ * visible left half; a ghost joker must render its represented suit pip in
+ * that cell (not the star glyph that looked like a diamond) */
+uint8_t ui_hook_ghost_suit_ok(void)
+{
+    static const uint8_t suits[4] = { SUIT_HEARTS, SUIT_SPADES, SUIT_DIAMONDS, SUIT_CLUBS };
+    volatile uint8_t *bm = (volatile uint8_t *)0xE000u;
+    Card c;
+    uint8_t i, j;
+    c.id = 52;
+    for (i = 0; i < 4; i++) {
+        c.rep = suit_rank_code(suits[i], RANK_QUEEN);
+        card_draw_mini(0, 0, &c, COL_BLACK);
+        for (j = 0; j < 8; j++)
+            if (bm[(2 * 40 + 1) * 8 + j] != pip_small[suits[i]][j]) return 0;
+    }
+    return 1;
+}
+#endif
