@@ -285,8 +285,8 @@ The table below lists every parameter that a different variant would touch.
 | Hand / meld table limits | 16 cards, 16 melds, 16 meld cards, 16 additions, 4 swapped-joker slots | `MAX_HAND`, `MAX_MELDS`, `MAX_MELD_CARDS`, `MAX_ADDS`, `MAX_SWAPS` in `engine.h` |
 | AI candidate / beam limits | difficulty caps 64/160/392, 16-state beam, 4 selected melds, 13-card hand | `AI_CAND_*`, `AI_BEAM_WIDTH`, `MAX_CAND`, `MAX_AI_HAND`, `MAX_AI_MELDS` in `ai.h` / `ai.c` |
 | AI per-turn work budget | 3,200 units; generation 4, beam state 1, lay-off/fit check 12; overflow keeps best legal partial plan/discard | `AI_WORK_LIMIT` in `ai.h`, `ai_spend()` in `ai.c` |
-| CPU pacing in the UI | 14/42/10 frame delays | `cpu_tick()` in `src/c64/ui.c` |
-| CPU label | `CPU` | `banner_text()` and strings in `src/c64/ui.c` |
+| CPU pacing in the UI | 14/42/10 frame delays | `cpu_tick()` in `src/c64/ui_game.c` |
+| CPU label | `CPU` | top bar in `src/c64/ui_game_render.c` and message strings in `src/c64/ui_game.c` |
 | Hall of Fame size | 5 | `HOF_MAX` in `src/c64/storage.h` |
 
 Changing any rule that affects decisions or validation must be mirrored in
@@ -297,8 +297,8 @@ compiles unchanged on a host with any C99 compiler.
 
 ## Fidelity verification
 
-* `tests/host/test_engine.c` – **56** unit/integration tests covering the card
-  model and hand sorting, deck creation, deterministic Joker hunt, set/run
+* `tests/host/test_engine.c` – **57** unit/integration tests covering the card
+  model and colour-alternating hand sorting, deck creation, deterministic Joker hunt, set/run
   validation and joker organisation (including the 14-card run legality pin,
   duplicate-Ace joker rep and 15-card rejection through `rules_validate()`,
   `rules_organize()` and `game_add_to_meld()`), opening checks (including

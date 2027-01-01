@@ -27,13 +27,14 @@ optimisation + outliner + zero-page placement + extended zero page):
 * `-O2` inlines too aggressively and the program no longer fits; `-O2 -Oo`
   trips an optimizer assertion in v1.32.273. `-Os -Oo` is reliable and roughly
   5 KB smaller; `-Oz -xz` lets Oscar64 place small globals/arrays in the
-  124 B of usable extended zero page and saves additional code/data bytes.
+  extended zero page (`$0080–$00F6`, 119 B used in production) and saves
+  additional code/data bytes.
 * `size_t` is not defined in the C64 target; code uses `uint8_t` / `uint16_t`
   / `int` explicitly.
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (75 bytes after the title-rounding/selection polish).
+  head-room now free in `main` (106 B in the current production build).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -333,7 +334,7 @@ src/
     ui_diag.c            input diagnostic screen
     ui_over.c            round-over screen
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests (56)
+  host/test_engine.c     unit + integration + random-simulation tests (57)
   host/test_ui_text.c    ASan/UBSan bounded UI string + card name tests (4)
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         legality/baseline-dominance test over exported zoliky-95 results
@@ -349,6 +350,7 @@ tools/
   art/                   Python font/asset generator and mock-up renderers
   music/bal8tro_music.bin exact $B000-$BF50 BAL8TRO music image (by Jammer)
   music/gen_music.py     relocates it into src/c64/music_blob.c/.h
+  check_map.py           memory-region/music-bound/dynamic-stack map checker
   check_parity.py        compares production/scripted regions, stack, sources and flags
   export_ai_cases.ts     exporter that produced the differential cases from zoliky-95
   export_rules_cases.ts  exporter for the differential rules/organisation fixture
@@ -786,8 +788,8 @@ rebuilding it), so high scores and settings survive emulator restarts.
   relocated UI/config/input/storage state. Because the new engine's code would
   not fit the `main` region, the hot AI helpers and `ai_cpu_move` support
   functions are placed in an `ai_code` section inside the same `$A51B–$BA00`
-  region after `bss_ai` (`ai_code` ends `$B9FE`, leaving 1 B free before
-  `mus_r1`; the UI `action_recolor()` and `diag_draw_joy()` helpers share the
+  region after `bss_ai` (`ai_code` occupies `$AE13–$B9FE`, leaving `$B9FF`
+  free before `mus_r1`; the UI `action_recolor()` and `diag_draw_joy()` helpers share the
   section; `dead_code()` and `pos_pts()` live in `main`; `$A000–$BFFF` is RAM
   in both `$35` and `$36`). `ai_scratch()` still returns the start of `ai_ram` for save
   staging; the code section is after all BSS and never overwritten by the

@@ -1,19 +1,19 @@
 # Testing
 
-Seven layers of automated checks cover the rules, the AI, the memory layout,
+Eight layers of automated checks cover the rules, the AI, the memory layout,
 production-vs-scripted build parity, fast full-game battle testing and the
 actual C64 binary:
 
 | Layer | Command | What it proves |
 |---|---|---|
-| Map / stack layout check | every `make` and scripted build (`tools/check_map.py <map> <asm>`; also `make check-map`) | disjoint regions and exact music/bss bounds, packed `ro_gap_ai`/`ro_gap_hi` and the `ai_code` section inside their regions, 106 B / 48 B free before the stack in production/tightest scripted build, 683 B soft stack (>= 683 B), worst dynamic stack path + 16 B margin fits the usable STACK section (production 265 B usable, 0 B worst), no recursive call cycles, and all music sections stay inside `$BA00–$BFFF`, `$C622–$CBFF`, `$CC00–$CFFF` |
+| Map / stack layout check | every `make` and scripted build (`tools/check_map.py <map> <asm>`; also `make check-map`) | disjoint regions and exact music/bss bounds, packed `ro_gap_ai`/`ro_gap_hi` and the `ai_code` section inside their regions, 106 B / 42 B free before the stack in production/tightest scripted build, 683 B soft stack (>= 683 B), worst dynamic stack path + 16 B margin fits the usable STACK section (production 265 B usable, 0 B worst), no recursive call cycles, and all music sections stay inside `$BA00–$BFFF`, `$C622–$CBFF`, `$CC00–$CFFF` |
 | Production/scripted parity check | `make test` (`tools/check_parity.py`; also `make check-parity`) | `src/main.c` and `tests/vice/script_main.c` declare identical 8 regions (bounds and section sets), the same 683 B soft stack and zero heap, matching the `tools/check_map.py` expectations; the scripted source list (25 shared sources plus script main) and `-tm=c64 -Os -Oo -Oz -xz` flags match the production Makefile |
 | Host unit/integration tests | `make test` (runs `build/host_tests`) | 57 tests: rules engine, turn actions, Joker hunt, Jolly Hand, CPU split turn, complete meld generation, Hard lay-offs/discard pickup/Jolly/swap obligations, work-budget fallback/difficulty caps, 120 random full games with full-state invariants, save-state validation/restore corpus |
 | Fast AI battle suite | `make ai-battle`; 200-game smoke in `make test` (`build/ai_battle`) | full games through the real engine/CPU pacing, checking card conservation, `game_state_valid()`, every table meld and every action return code; reports wins, stalls, invariant/engine errors, pickups, Jollys, swaps, average/max rounds and work-budget usage; supports `--games`, `--cpu`/`--human hard|medium|easy`, `--seed` |
 | UI string tests (ASan/UBSan) | `make test` (runs `build/ui_text_tests`) | bounded 48-byte `TextBuf` truncation, `text_copy()`/`text_trunc()`, `card_name()` for all 108 cards × 256 joker rep bytes and capacities 1–8, all six card-name caller shapes, max-length diagnostic strings |
 | Differential rules test | `make test` (runs `build/diff_rules tests/host/data/rules_cases.txt`) | C meld validation and organisation match the original zoliky-95 TypeScript engine on 1,500 exported melds |
 | AI baseline regression | `make test` (runs `build/diff_ai tests/host/data/ai_cases.txt`) | on 401 exported zoliky-95 positions the Hard engine produces legal unique melds/lay-offs/swaps/discards, opens whenever the old AI opened and removes at least as many cards (0 legal/card/opening regressions; 213 positions play more cards) |
-| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O, a MUSIC OFF/ON round-trip, title music restarting after a finished game (and staying silent with MUSIC OFF), real port-2 joystick line levels through VICE joyport I/O simulation, absent-drive fast boot, mid-read wedge recovery, DOS status-channel and failed-write UI checks, settings-write coalescing, a worst-case Hard CPU AI turn capped at 150 PAL frames by the work budget, a worst-case 57-job dirty-render pass under one 19,656-cycle PAL frame, a hardware joystick edge surviving that heaviest redraw, a 14-card run clipped inside the meld area with no spillover, real-input meld-all win over, background-save UI responsiveness, 4-job hand-wrap redraw, meld-focus 7-job old/new-only redraw, title-menu/menu/help/settings/over old/new-only redraw traces, the new-game slide/stock/card intro trace, full-width animated falling win-confetti sprite updates (X/MSB checks), adding a card that takes a table joker's represented place during the unopened opening turn returning the joker with its must-meld obligation, real-input colour-alternating hand sorting, and transactional invalid-save rejection with a 1,180 B save file |
+| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O, a MUSIC OFF/ON round-trip, title music restarting after a finished game (and staying silent with MUSIC OFF), real port-2 joystick line levels through VICE joyport I/O simulation, absent-drive fast boot, mid-read wedge recovery, DOS status-channel and failed-write UI checks, settings-write coalescing, a worst-case Hard CPU AI turn capped at 150 PAL frames by the work budget, a worst-case 57-job dirty-render pass under one 19,656-cycle PAL frame, a hardware joystick edge surviving that heaviest redraw, a 14-card run clipped inside the meld area with no spillover, real-input meld-all win over, background-save UI responsiveness, 4-job hand-wrap redraw, meld-focus 7-job old/new-only redraw, title-menu/menu/help/settings/over old/new-only redraw traces, the new-game slide/stock/card intro trace, full-width animated falling win-confetti sprite updates (X/MSB checks), adding a card that takes a table joker's represented place during the unopened opening turn returning the joker with its must-meld obligation, real-input colour-alternating hand sorting, ghost table-joker suit-pip rendering for all four represented suits, and transactional invalid-save rejection with a 1,180 B save file |
 
 `make shots` runs the same VICE scenarios and keeps named 640×400 screenshots
 in `build/shots/`.
@@ -388,15 +388,16 @@ unopened lay-offs could reduce a new meld's points or destroy its pure run
   dirty-hand job to finish in exactly four `game_render_next()` calls (old
   code scanned all 40 columns over 20 frames), then schedules the full screen
   for the screenshot. `35_settings_redraw` (step 3, own D64, freeze 400,
-  monitor `trace exec settings_draw/settings_draw_status`) requires exactly 7
-  full `settings_draw` calls (enter + two toggles + two DOWN selection changes
-  + two more toggles) and at least 8 `settings_draw_status` calls, proving the
+  monitor `trace exec settings_draw_item/settings_draw_status`) requires
+  exactly 12 `settings_draw_item` calls and at least 2 `settings_draw_status`
+  calls, proving toggles/selection moves repaint only item strips and the
   `STOR_SAVED` transition redraws only the status row.
   `36_over_redraw` (step 11, `-DVICE_HOOKS`, own D64, freeze 400, monitor
-  `trace exec over_draw/disk_status_row`) requires `over_draw` exactly once
-  and `disk_status_row` at least twice (initial row + background high-score
-  save completion), with `ZOLIKY.CFG` written — no second full win-screen
-  flash. `37_corrupt_save` (step 32, `-DVICE_HOOKS`, own D64, freeze 140)
+  `trace exec over_draw_choice/hline/disk_status_row`) requires
+  `over_draw_choice` exactly 3 times (enter + two choice moves), `hline` once
+  (one full frame), and `disk_status_row` at least twice (initial row +
+  background high-score save completion), with `ZOLIKY.CFG` written — no
+  second full win-screen flash. `37_corrupt_save` (step 32, `-DVICE_HOOKS`, own D64, freeze 140)
   saves a semantically invalid `GameState` (`pCount = 17`) with a valid
   header and checksum through `storage_save_game()`, then loads it back into
   the live `game` through `storage_load_game()`; the staged validator must
@@ -418,7 +419,8 @@ unopened lay-offs could reduce a new meld's points or destroy its pure run
   `'1*_meld*'`); scenario ids are `title`, `d64boot`, and the backticked names
   in the table below. `SKIP_SLOW=1` skips `d64boot` and every scenario above
   50M emulated cycles (`15_pause_resume`, `07_round_over`, `08_saved_game`,
-  `18_music_toggle`). `X64SC=x64` selects the faster non-cycle-exact emulator
+  `18_music_toggle`, `36_over_redraw`, `37_corrupt_save`). `X64SC=x64`
+  selects the faster non-cycle-exact emulator
   for iteration; frame-exact freezes may shift, and the screenshot checks only
   assert non-blank size. True Drive Emulation must stay enabled: the game
   bit-bangs IEC with its own routines, so virtual-device mode breaks the
@@ -444,6 +446,9 @@ in ~50 K cycles and the title is complete by 6 M cycles. VICE's
 `run_shot()` retries the same run up to three times, and the D64 boot test
 rebuilds `build/zoliky64.d64` from the current PRG first so it never tests
 stale bytes.
+
+The suite defines **47 scenarios** (`title`, `d64boot` and 45 numbered
+scenarios) that emit **57 pass/fail checks** on a full run.
 
 ### Scenarios in `make vice-test`
 
@@ -496,6 +501,19 @@ stale bytes.
 | `44_joker_add` | step 44, freeze 115 (`-DVICE_HOOKS`) | crafted unopened opening-met position (table run 5-joker(6)-7♥, clean 8-set and pure 10-J-Q-K♣ opening meld); real inputs select 6♥ and add it to the joker run – run becomes 5-6-7♥, joker enters hand, `swappedJokerCount=1`, `RES_ERR_MUST_MELD_JOKER` blocks another discard, and joker id 52 stays in hand; failure blanks the screen |
 | `45_sort_alt` | step 45, freeze 115 (`-DVICE_HOOKS`) | crafted 8-card hand with hearts, clubs, diamonds and a joker (no spades); real `SORT` input must reorder it to the joker first, then alternating H-C-D suit blocks (red-black-red) with ranks ascending; the hook checks the exact resulting ids and blanks the screen on failure |
 | `46_ghost_suit` | step 46, freeze 115 (`-DVICE_HOOKS`) | ghost table jokers with represented Q♥/Q♠/Q♦/Q♣: drawing each mini card must place the represented suit pip in the visible left-half cell (`row 2, col 1` of the card bitmap, not the star glyph) for all four suits; the hook blanks the screen on failure |
+
+0.1.46 documentation audit verification: `make`, `make check-map`,
+`make check-parity`, `make test` (57 engine + 4 ASan UI text tests, 1,500
+rules, 401 AI baseline, 200-game battle) and `make d64` passed with the
+production layout unchanged from 0.1.45. The audit corrected stale docs (57
+engine tests in RULES/ARCHITECTURE, eight automation layers, 42 B tightest
+scripted headroom, 82 B startup / 119 B zero page / 263-215-302 B scripted
+stack numbers, current `35_settings_redraw` and `36_over_redraw` traces,
+47 scenarios / 57 checks, complete `SKIP_SLOW` list, source paths and a
+duplicated layout item) and refreshed the committed `docs/screenshots/`
+captures from the current 0.1.45 VICE run (including the ghost-joker table
+card and the centred round-over score row). No production code or layout
+changed.
 
 0.1.44 alternate suit sort verification (full VICE suite rerun):
 `make`, `make test` (map/parity, 57 engine + 4 ASan UI text tests, 1,500
@@ -1018,16 +1036,16 @@ a small Python script for these checks:
   silently.
 
 Step 13 also contains an invalid-meld attempt (selecting 2♦, 3♠, 4♠ and
-pressing M, frozen at frame 80 in the `shots` output list below) that shows
-the red `INVALID MELD - CHECK CARDS` message, and step 4 exercises the pause
-menu, save, quit, continue and load paths.
+pressing M, frozen at frame 80 in the shots run) that shows the red
+`INVALID MELD - CHECK CARDS` message, and step 4 exercises the pause menu,
+save, quit, continue and load paths.
 
 ### Additional manual/exploratory runs done during development
 
 * Long autoplay runs (step 10: draw, discard, 200-frame cycle) reached round
   34 with `CPU ... OPENED`, a 1-meld table and the CPU flashing its new
-  meld, proving the exact-DP AI works on the real 6502 build (not just the
-  host).
+  meld, proving the then-current AI works on the real 6502 build (not just
+  the host).
 * Step 3 settings run, step 4 save/load, step 5 input test and HOF, step 11
   round over with a win and high-score save were visually inspected frame by
   frame.

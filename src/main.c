@@ -6,7 +6,7 @@
  * Game mechanics follow the sibling "zoliky-95" rules engine (see src/game/).
  *
  * Memory map (see docs/MEMORY.md; enforced per build by tools/check_map.py):
- *   $0801-$087F  BASIC stub + Oscar64 startup
+ *   $0801-$0852  BASIC stub + Oscar64 startup (82 B; $0853-$087F unused)
  *   $0880-$9A20  program code (37,281 B in the production build)
  *   $9A21-$A1F6  read-only data (2,006 B)
  *   $A1F7-$A260  free padding before the soft stack (106 B)
@@ -54,7 +54,7 @@
 #include "c64/storage.h"
 #include "c64/ui.h"
 
-/* no heap; 683 B soft stack (iterative dp_solve uses static frames) */
+/* no heap; 683 B soft stack (beam planner scratch lives in ai_ram) */
 #pragma heapsize(0)
 #pragma stacksize(683)
 

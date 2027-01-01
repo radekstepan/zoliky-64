@@ -4,6 +4,41 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.46 — 2026-12-31
+
+### Patch changes
+
+- Documentation audit: correct stale facts across the docs and source-map
+  comments. `docs/RULES.md` and the `docs/ARCHITECTURE.md` source layout now
+  list 57 engine tests (not 56), eight automated test layers (not seven), the
+  current `cpu_tick()` / CPU-label source modules, the 82 B startup section at
+  `$0801–$0852` (with the unused `$0853–$087F` gap), 119 B of used extended
+  zero page at `$0080–$00F6`, and the current scripted STACK usable sizes
+  (263 B / 215 B / 302 B for steps 99 / 22 / 33). `docs/TESTING.md` now records
+  42 B / 106 B free in the tightest scripted / production builds, the actual
+  `35_settings_redraw` traces (`settings_draw_item=12`,
+  `settings_draw_status>=2`) and `36_over_redraw` traces (`over_draw_choice=3`,
+  `hline=1`, `disk_status_row>=2`), clarifies that the suite defines 47
+  scenarios emitting 57 pass/fail checks, adds `36_over_redraw` and
+  `37_corrupt_save` to the `SKIP_SLOW=1` list, documents `46_ghost_suit` in
+  the VICE coverage summary, and fixes stale wording. `docs/MEMORY.md` drops a
+  duplicated layout item and corrects the zero-page/stack numbers; the source
+  layout gains the missing `tools/check_map.py` entry; `src/main.c` header
+  comments now match the map (`$0801–$0852` startup and the beam-planner stack
+  note).
+- Refresh the committed `docs/screenshots/*.png` captures from the current
+  VICE scenarios so the README and round-over table show the ghost-joker
+  represented suit pip (`11_meld_open`) and the centred round-over score row
+  with falling confetti (`07_round_over`).
+- No production code or memory layout change: code 37,281 B, data 2,006 B,
+  BSS 0 B, 106 B free before the 683 B soft stack (267 B STACK / 265 B
+  usable, 407 B static frames, 9 B `sstack`), `ai_code`/`bss_ai` ending
+  `$B9FF`, `bss_high` ending `$C61F`, PRG 51,201 B. Verified `make`,
+  `make check-map`, `make check-parity`, `make test` (57 engine + 4 ASan UI
+  text tests, 1,500 rules, 401 AI baseline, 200-game battle) and `make d64`
+  pass. Changeset:
+  [`0047-documentation-audit.md`](.changeset/0047-documentation-audit.md)
+
 ## 0.1.45 — 2026-12-31
 
 ### Patch changes
