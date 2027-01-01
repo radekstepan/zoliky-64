@@ -4,6 +4,35 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.54 — 2027-01-01
+
+### Patch changes
+
+- Repaint the top-right `ROUND N` counter when the round advances:
+  `game_cpu_discard()` increments `game.round` each time the CPU returns the
+  turn, but the game screen only marked CPU info, banner and status dirty;
+  `DIRTY_TOP0` (which draws the `ROUND N` label) was set only by a
+  full-screen schedule, leaving the corner stuck at `ROUND 1`. `cpu_tick()`
+  now also sets `DIRTY_TOP0` after the CPU discard that advances the round,
+  so `draw_top0()` repaints the counter on the next scheduler job.
+- Tests: new VICE scenario `49_round_counter` (step 49) plays a new game with
+  real inputs through two CPU discards and checks the rendered compact digit
+  cell (row 0 col 38 bitmap and colour) for `1`, `2` and `3`, blanking the
+  screen on failure; it fails against the previous code.
+- Layout: production is unchanged (dirty mask is still one immediate `ORA`,
+  binary differs only by that immediate byte), preserving code 37,419 B (+0),
+  data 1,894 B, BSS 0 B, 39,313 B code+data, 80 B free before the 683 B soft
+  stack at `$A261`, `ai_code` 3,009 B ending `$B9D4` (44 B before `mus_r1`),
+  `wait_line_t`/`iec_writeb()` IEC timing placement, PRG 51,201 B. New
+  scripted step 49 ends at `$A20C` with 85 B free (37,414 B code + 1,894 B
+  data, STACK 285 B usable). Verified `make`, `make check-map`,
+  `make check-parity`, `make core-test`, `make test` (62 engine + 6 ASan core
+  + 4 ASan UI text tests, 1,500 rules, 401 AI baseline, 200-game battle),
+  `make d64` and full `make vice-test` (50 scenarios, 60/60 checks);
+  `27_cpu_ai_budget` measured 2,718,408 cycles <= 2,948,400 and
+  `28_frame_budget` ran 57 jobs with worst 19,297 cycles <= 19,656 (min 379).
+  Changeset: [`0055-round-counter-redraw.md`](.changeset/0055-round-counter-redraw.md)
+
 ## 0.1.53 — 2027-01-01
 
 ### Patch changes

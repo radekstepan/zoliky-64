@@ -124,7 +124,10 @@ cell.** Reasons:
   layouts still fall back to a full meld redraw so the visible band scrolls.
   `D2_FLASH` remains for CPU green-flash cleanup, recolouring one meld's
   borders per frame (with the same multi-band fallback), and a full-screen
-  schedule clears `D2_FLASH` so it does not queue a redundant meld pass. On the title screen, moving focus
+  schedule clears `D2_FLASH` so it does not queue a redundant meld pass.
+  When the CPU's discard advances `game.round`, `cpu_tick()` also marks
+  `DIRTY_TOP0` so the top-bar `ROUND N` label is repainted instead of staying
+  on `ROUND 1`. On the title screen, moving focus
   between menu items repaints only the old and new items (restoring the
   dotted background under a lost highlight bar) and refreshes the hint row
   only when it clears a message, instead of clearing and redrawing all menu
@@ -165,7 +168,9 @@ is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself i
 in `$0880–$A210` (code 37 419 B, data 1 894 B, empty `bss`, 683 B soft stack,
 80 B free before the stack at `$A261`); the tightest scripted build
 `38_meld_focus_redraw` ends at `$A25E` with 3 B free (code 37 496 B, data
-1 894 B, 285 B dynamic STACK usable). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+1 894 B, 285 B dynamic STACK usable); the `49_round_counter` step ends at
+`$A20C` with 85 B free (code 37 414 B, data 1 894 B, 285 B dynamic STACK
+usable). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -251,7 +256,7 @@ masks) cheap on a 1 MHz 6502.
 * Drawing is byte-per-cell and only dirty regions are repainted one bounded
   component per frame. VICE scenario `28_frame_budget` runs all 57 scheduler
   jobs for a worst-case state (13 overlapping hand cards plus a 13-card
-  table run) between monitor markers: the worst single job measured 19,305
+  table run) between monitor markers: the worst single job measured 19,297
   cycles including a raster-IRQ window, under the 19,656-cycle PAL frame
   budget. `29_key_edge_redraw` injects a hardware joystick fire edge with
   VICE `jpdb` during that same multi-frame redraw and verifies the latched
@@ -272,7 +277,10 @@ masks) cheap on a 1 MHz 6502.
   remains untouched, so the card face is never cleared/repainted during the
   toggle. `48_focus_add_jump` selects 7♥ with real inputs and checks that Up
   from the action bar lands on meld 1 (the first run that accepts it,
-  skipping a non-matching set) so Fire adds the card there. There is no
+  skipping a non-matching set) so Fire adds the card there. `49_round_counter`
+  drives a new game through two real CPU discards and checks the compact
+  top-right digit glyph/colour for rounds 1, 2 and 3, catching a stale top
+  bar that only full-screen schedules used to repaint. There is no
   measurable flicker in captured VICE frames.
 * The expensive step is the CPU AI (`ai_cpu_move`): the bounded 16-state
   beam over up to 392 generated meld candidates averages ~300 work units and

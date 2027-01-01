@@ -42,6 +42,7 @@ Ultimate-specific hardware or APIs.
   compact 4-cell `STOCK` header, Jolly Card peeking from under the stock pile,
   framed selection/highlight with instant outline/mark recolour (hand
   selection and table meld borders update without card-face repaint flash),
+  top-bar `ROUND N` counter repainting as the CPU advances the round,
   meld organisation that recomputes joker faces from natural cards (no stale
   ghost ranks after a set/run reinterpretation), table focus that jumps to
   the first meld accepting a single selected card
@@ -165,7 +166,7 @@ make d64        # create build/zoliky64.d64 (needs VICE's c1541)
 make core-test  # fastest host-C core checks (62 engine + 6 ASan property tests; <1 s, no UI/VICE)
 make test       # map/parity + 62 engine + 6 core property + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
 make ai-battle  # fast host AI battle suite; BATTLE_GAMES=10000 make ai-battle for a long run
-make vice-test  # 59 scripted VICE integration checks (x64sc + c1541)
+make vice-test  # 60 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots

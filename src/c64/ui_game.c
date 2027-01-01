@@ -600,7 +600,7 @@ static void cpu_tick(void)
         }
         g_cpuState = 3;
         g_cpuTimer = 10;
-        g_dirty |= DIRTY_CPUINFO | DIRTY_BANNER | DIRTY_STATUS;
+        g_dirty |= DIRTY_CPUINFO | DIRTY_BANNER | DIRTY_STATUS | DIRTY_TOP0;
         g_dirty2 |= D2_DISC;
         break;
     }

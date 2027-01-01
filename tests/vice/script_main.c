@@ -9,6 +9,7 @@
 #include <c64/sid.h>
 
 #include "../../src/game/cards.h"
+#include "../../src/c64/assets.h"
 #include "../../src/c64/gfx.h"
 #include "../../src/c64/input.h"
 #include "../../src/c64/sound.h"
@@ -88,6 +89,21 @@ extern uint8_t sound_hook_music_ticks_get(void);
 #endif
 
 static uint8_t rti_opcode = 0x40;
+
+#if SCRIPT_STEP == 49
+/* the top-right ROUND counter's one-digit cell (row 0 col 38, compact glyph) */
+static uint8_t script49_digit_ok(uint8_t digit)
+{
+    volatile uint8_t *scr = (volatile uint8_t *)0xCC00u;
+    volatile uint8_t *cell = (volatile uint8_t *)0xE000u + (uint16_t)(38u * 8u);
+    const uint8_t *g = font_glyphs[digit - 32];
+    if (scr[38] != (uint8_t)((COL_YELLOW << 4) | COL_BLUE)) return 0;
+    if (cell[0] != 0 || cell[1] != g[0] || cell[2] != g[1] ||
+        cell[3] != g[2] || cell[4] != g[3] || cell[5] != g[4] ||
+        cell[6] != g[6] || cell[7] != 0) return 0;
+    return 1;
+}
+#endif
 
 #if SCRIPT_STEP == 28
 static void script28_fail(void)
@@ -534,6 +550,26 @@ fail47:
     }
     return;
 fail48:
+    gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+    for (;;) gfx_wait_frame();
+#elif SCRIPT_STEP == 49
+    /* the top-right ROUND counter must repaint when the CPU discards and
+     * advances the round: play through rounds 1 -> 2 -> 3 via real inputs
+     * (same timings as scenario 06; fail by blanking the screen) */
+    switch (f) {
+    case 40:  input_inject(EV(IN_FIRE)); break;    /* new game */
+    case 100: if (!script49_digit_ok('1')) goto fail49; break;
+    case 120: input_inject(EV(IN_FIRE)); break;    /* select card 0 */
+    case 130: input_inject(EV(IN_DISCARD)); break; /* CPU -> round 2 */
+    case 260: if (!script49_digit_ok('2')) goto fail49; break;
+    case 270: input_inject(EV(IN_DRAW)); break;    /* round 2 draw */
+    case 292: input_inject(EV(IN_FIRE)); break;    /* select drawn card */
+    case 300: input_inject(EV(IN_DISCARD)); break; /* CPU -> round 3 */
+    case 440: if (!script49_digit_ok('3')) goto fail49; break;
+    default: return;
+    }
+    return;
+fail49:
     gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
     for (;;) gfx_wait_frame();
 #endif
