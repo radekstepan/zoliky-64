@@ -66,6 +66,8 @@ extern void ui_hook_sort_demo(void);
 extern uint8_t ui_hook_sort_ok(void);
 extern uint8_t ui_hook_ghost_suit_ok(void);
 extern uint8_t ui_hook_select_step(uint8_t phase);
+extern void ui_hook_focus_jump_demo(void);
+extern uint8_t ui_hook_focus_jump_ok(uint8_t phase);
 extern void game_start_new(void);
 extern uint8_t ui_hook_screen(void);
 extern uint16_t sound_hook_get_ticks(void);
@@ -171,8 +173,7 @@ static void script(uint16_t f)
     case 40:  ui_hook_meld_demo(1); break;
     case 60:  input_inject(EV(IN_FIRE)); break;       /* select 6h */
     case 64:  input_inject(EV(IN_UP)); break;         /* hand -> actions */
-    case 68:  input_inject(EV(IN_UP)); break;         /* actions -> table (meld 0) */
-    case 72:  input_inject(EV(IN_RIGHT)); break;      /* meld 1 (joker run) */
+    case 68:  input_inject(EV(IN_UP)); break;         /* actions -> table (jumps to meld 1) */
     case 76:  input_inject(EV(IN_FIRE)); break;       /* swap joker out */
     case 100: input_inject(EV(IN_MELD)); break;       /* try to meld the loose joker alone: invalid */
     default: break;
@@ -491,8 +492,7 @@ static void script(uint16_t f)
     case 40: ui_hook_meld_demo(2); break;
     case 60: input_inject(EV(IN_FIRE)); break;  /* select 6H */
     case 64: input_inject(EV(IN_UP)); break;    /* hand -> actions */
-    case 68: input_inject(EV(IN_UP)); break;    /* actions -> table (meld 0) */
-    case 72: input_inject(EV(IN_RIGHT)); break; /* meld 1 (joker run) */
+    case 68: input_inject(EV(IN_UP)); break;    /* actions -> table (jumps to meld 1) */
     case 76: input_inject(EV(IN_FIRE)); break;  /* add 6H, returns joker */
     case 110:
         if (!ui_hook_joker_add_ok()) {
@@ -517,6 +517,23 @@ static void script(uint16_t f)
     }
     return;
 fail47:
+    gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+    for (;;) gfx_wait_frame();
+#elif SCRIPT_STEP == 48
+    /* selecting 7H and navigating up from the action bar must focus the
+     * first meld that can take it (meld 1, skipping the set of 8s) */
+    switch (f) {
+    case 40: ui_hook_focus_jump_demo(); break;
+    case 60: input_inject(EV(IN_FIRE)); break;  /* select 7H */
+    case 64: input_inject(EV(IN_UP)); break;    /* hand -> actions */
+    case 68: input_inject(EV(IN_UP)); break;    /* actions -> table -> meld 1 */
+    case 80: if (!ui_hook_focus_jump_ok(0)) goto fail48; break;
+    case 90: input_inject(EV(IN_FIRE)); break;  /* add 7H to meld 1 */
+    case 120: if (!ui_hook_focus_jump_ok(1)) goto fail48; break;
+    default: return;
+    }
+    return;
+fail48:
     gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
     for (;;) gfx_wait_frame();
 #endif

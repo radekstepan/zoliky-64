@@ -34,7 +34,7 @@ optimisation + outliner + zero-page placement + extended zero page):
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (74 B in the current production build).
+  head-room now free in `main` (87 B in the current production build).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -125,9 +125,11 @@ cell.** Reasons:
   dotted background under a lost highlight bar) and refreshes the hint row
   only when it clears a message, instead of clearing and redrawing all menu
   rows. Repeated card cell
-  corner rank and joker-star cells are cached left-aligned (`rank_cells`,
-  `star_cell`; corner suit pips reuse `pip_small`), and the 2x title-card/big
-  text nibble expansion shares `expand_nibble`.
+  corner rank and joker-star cells are left-aligned font glyphs selected via
+  `rank_glyph()` / `CH_STAR` (the old 104 B `rank_cells` and 8 B `star_cell`
+  copies were removed as duplicates of `font_glyphs`; corner suit pips reuse
+  `pip_small`), and the 2x title-card/big text nibble expansion shares
+  `expand_nibble`.
   The diagnostic screen redraws its dynamic panel only when the sampled
   joystick/key matrix changes, and `gfx_clear()` was removed from navigation
   and the shipped code entirely. Card corner and compiled assets are
@@ -156,8 +158,8 @@ AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
 occupy `$A51B–$B9FE` (1 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A217` (code 37 313 B, data 2 006 B, empty `bss`, 683 B soft stack,
-74 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A209` (code 37 412 B, data 1 894 B, empty `bss`, 683 B soft stack,
+87 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -243,7 +245,7 @@ masks) cheap on a 1 MHz 6502.
 * Drawing is byte-per-cell and only dirty regions are repainted one bounded
   component per frame. VICE scenario `28_frame_budget` runs all 57 scheduler
   jobs for a worst-case state (13 overlapping hand cards plus a 13-card
-  table run) between monitor markers: the worst single job measured 19,266
+  table run) between monitor markers: the worst single job measured 19,271
   cycles including a raster-IRQ window, under the 19,656-cycle PAL frame
   budget. `29_key_edge_redraw` injects a hardware joystick fire edge with
   VICE `jpdb` during that same multi-frame redraw and verifies the latched
@@ -258,8 +260,10 @@ masks) cheap on a 1 MHz 6502.
   game. `47_select_toggle` verifies with real FIRE input that selecting and
   deselecting the focused hand card only recolours its outline and mark
   while a sentinel face-bitmap byte remains untouched, so the card face is
-  never cleared/repainted during the toggle. There is no measurable flicker
-  in captured VICE frames.
+  never cleared/repainted during the toggle. `48_focus_add_jump` selects 7♥
+  with real inputs and checks that Up from the action bar lands on meld 1
+  (the first run that accepts it, skipping a non-matching set) so Fire adds
+  the card there. There is no measurable flicker in captured VICE frames.
 * The expensive step is the CPU AI (`ai_cpu_move`): the bounded 16-state
   beam over up to 392 generated meld candidates averages ~300 work units and
   stays under the 3,200-unit budget on ordinary turns (the 4-joker worst case
@@ -338,7 +342,7 @@ src/
     ui_diag.c            input diagnostic screen
     ui_over.c            round-over screen
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests (57)
+  host/test_engine.c     unit + integration + random-simulation tests (59)
   host/test_ui_text.c    ASan/UBSan bounded UI string + card name tests (4)
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         legality/baseline-dominance test over exported zoliky-95 results
@@ -486,7 +490,11 @@ Layout constants at the top of `ui_game_render.c` mirror the reference mock-up:
   row with a yellow outline and tab (the focused card stays yellow when
   selected; unselected focus uses cyan); sprite 0 arrow above the focused
   card; zone focus (hand / actions / table) shown by the orange focus frames
-  on the stock, discard, jolly or focused meld. Selecting/deselecting the
+  on the stock, discard, jolly or focused meld. In the action phase with
+  exactly one selected hand card, Up from the action bar into the table zone
+  calls `game_find_add_meld()` and focuses the first meld that can accept the
+  card (respecting the opening/created-meld gate and combined-card
+  validation), falling back to the first meld when none fits. Selecting/deselecting the
   focused card calls `mark_hand_toggle()`: it rewrites only the 14 border
   colour-RAM bytes (white face with cyan/yellow outline) and the two yellow
   mark cells above the card, without touching the face bitmap or queueing a
@@ -546,7 +554,9 @@ The human turn is driven by `game_handle_input()` using logical actions:
 hotkeys (`D`, `P`, `M`, `X`, `J`, `U`, `S`, `H`, `Q`, `DEL`, fire) or zones
 navigated with the joystick/cursor keys. Actions call `do_draw`,
 `do_meld`, `do_add_to_meld`, `do_discard`, `do_jolly`, `do_undo`, `do_sort`,
-play the matching SFX and set a status message; `do_sort()` uses
+play the matching SFX and set a status message; `enter_table_zone()` uses
+`game_find_add_meld()` to jump to the first meld that can take the single
+selected card in the action phase; `do_sort()` uses
 `sort_hand()`'s packed suit/rank key to put jokers first and order present
 suits in alternating red/black blocks where possible (H-S-D-C normally,
 H-C-D when spades are absent, S-H-C when diamonds are absent), ranks
@@ -589,8 +599,9 @@ Hall of Fame columns are aligned under `RANK SCORE LEVEL ROUNDS RESULT`.
 `gfx_bar`, `gfx_box`, `gfx_felt`, `gfx_text`, `gfx_text_center`,
 `gfx_text_right`, sprite helpers). `cards_render.c` uses a shared
 `card_draw_front()` for full and mini cards with direct cell blits
-(`card_put`), left-aligned `rank_cells`/`star_cell` corner patterns (small
-corner pips reuse `pip_small`) and `expand_nibble` for title-card/big-text
+(`card_put`), left-aligned corner rank/star glyphs read from `font_glyphs`
+via `rank_glyph()`/`CH_STAR` (small corner pips reuse `pip_small`) and
+`expand_nibble` for title-card/big-text
 scaling; the old
 full-screen `gfx_clear()` was removed. Two details matter:
 
@@ -809,12 +820,13 @@ rebuilding it), so high scores and settings survive emulator restarts.
   staging; the code section is after all BSS and never overwritten by the
   loader. `check_map.py` includes `ai_code` code objects in its
   call-graph/stack analysis and validates the section inside the `bss_ai`
-  region; production `main` code+data is 39 319 B (code 37 313 B, data
-  2 006 B, empty BSS) with 74 B free before the stack at `$A261`; dynamic
-  STACK usable is 265 B (worst path 0 B, margin 265 B), PRG 51 201 B.
-* **Verification**: `make test` runs 58 engine tests (including complete
-  generation, lay-offs, discard pickup, Jolly, swap obligations and
-  alternating-colour hand sorting), a 401-case legality/baseline-dominance
+  region; production `main` code+data is 39 306 B (code 37 412 B, data
+  1 894 B, empty BSS) with 87 B free before the stack at `$A261`; dynamic
+  STACK usable is 249 B (worst path 0 B, margin 249 B), PRG 51 201 B.
+* **Verification**: `make test` runs 59 engine tests (including complete
+  generation, lay-offs, discard pickup, Jolly, swap obligations, the table
+  focus-jump target scan and alternating-colour hand sorting), a 401-case
+  legality/baseline-dominance
   check over the original zoliky-95 AI positions (0 legal/card/opening
   regressions, 213 cases play more cards), and a 200-game `ai_battle` smoke
   test. `make ai-battle BATTLE_GAMES=N` runs the full-game battle harness;

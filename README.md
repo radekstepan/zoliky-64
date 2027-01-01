@@ -36,8 +36,11 @@ Ultimate-specific hardware or APIs.
   font, card backs, narrow 4×5-cell full cards with full-width centre suit
   pips, 4×4-cell meld cards, rounded title cards, pips and suit symbols,
   compact 4-cell `STOCK` header, Jolly Card peeking from under the stock pile,
-  framed selection/highlight with instant outline/mark recolour (no card-face repaint flash), felt dither, a horizontal felt slide-in/deal
-  animation when a new game starts and animated hardware-sprite confetti
+  framed selection/highlight with instant outline/mark recolour (no card-face
+  repaint flash), table focus that jumps to the first meld accepting a single
+  selected card when navigating up, felt dither, a horizontal felt
+  slide-in/deal animation when a new game starts and animated hardware-sprite
+  confetti
   falling top-to-bottom across the full win screen, hardware sprite arrow over
   the focused card, separate title, help,
   pause, settings, Hall of Fame, input-test and round-over screens.
@@ -129,7 +132,9 @@ yellow; a selected focused card keeps its yellow outline), Up enters the
 action bar, Down from the table returns. `X` immediately discards the single
 selected card, or the focused hand card when nothing is selected. In the
 table zone Left/Right cycles stock → pile → jolly → melds and Fire acts on
-the focused target. `S` sorts jokers first, then suits in alternating
+the focused target; in the action phase with exactly one selected card, Up
+from the action bar jumps straight to the first meld that can take it (or
+stays on the first meld when none fits). `S` sorts jokers first, then suits in alternating
 red/black colour order (hearts, spades, diamonds, clubs when all four are
 present; the remaining suits still alternate where possible, e.g. H-D-C
 becomes H-C-D and H-S-C becomes S-H-C), with ranks ascending inside each
@@ -151,9 +156,9 @@ make            # build build/zoliky64.prg; runs tools/check_map.py on the map/a
 make check-map  # re-check production regions, music bounds and stack margin
 make check-parity # verify production/scripted region, stack, source and flag parity
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # map/parity + 58 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
+make test       # map/parity + 59 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
 make ai-battle  # fast host AI battle suite; BATTLE_GAMES=10000 make ai-battle for a long run
-make vice-test  # 58 scripted VICE integration checks (x64sc + c1541)
+make vice-test  # 59 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots

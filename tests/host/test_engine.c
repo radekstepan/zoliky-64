@@ -751,6 +751,68 @@ TEST(meld_add_and_validation)
     CHECK(g.pCount == 1);
 }
 
+TEST(find_add_meld_focus_target)
+{
+    GameState g, before;
+    Card set2s[] = { C(1, 0, 0), C(2, 0, 0), C(3, 0, 0) };    /* 2S 2D 2C */
+    Card set8s[] = { C(0, 6, 0), C(1, 6, 0), C(2, 6, 0) };    /* 8H 8S 8D */
+    Card run456[] = { C(0, 2, 0), C(0, 3, 0), C(0, 4, 0) };   /* 4H 5H 6H */
+    Card run8910[] = { C(0, 6, 0), C(0, 7, 0), C(0, 8, 0) };  /* 8H 9H 10H */
+    Card runJ[] = { C(0, 2, 0), C(0, 3, 0), JKR(0, 0) };      /* 4H 5H joker */
+    Card c2h = C(0, 0, 0);
+    Card c7h = C(0, 5, 0);
+    Card c8c = C(3, 6, 0);
+    Card c7s = C(1, 5, 0);
+    uint8_t ids[3];
+
+    blank_state(&g);
+    add_table_meld(&g, set2s, 3, true);
+    add_table_meld(&g, run456, 3, true);
+    add_table_meld(&g, run8910, 3, true);
+    g.hasOpenedHuman = true;
+    add_hand(&g, c2h);
+    add_hand(&g, c7h);
+    add_hand(&g, c7s);
+    before = g;
+
+    /* 7H fits both meld 1 (4-5-6H) and meld 2 (8-9-10H): the first wins */
+    CHECK(game_find_add_meld(&g, c7h.id) == 1);
+    /* 2H completes the meld-0 set of 2s */
+    CHECK(game_find_add_meld(&g, c2h.id) == 0);
+    /* 7S fits none of the melds */
+    CHECK(game_find_add_meld(&g, c7s.id) == NO_CARD);
+    CHECK(same_game_state(&g, &before));
+
+    /* a run whose joker fills the gap accepts the completing natural card */
+    blank_state(&g);
+    add_table_meld(&g, runJ, 3, true);
+    g.hasOpenedHuman = true;
+    CHECK(game_find_add_meld(&g, C(0, 4, 0).id) == 0);
+
+    /* unopened: old melds are skipped while melds created this turn still
+     * accept cards; once opened the old meld becomes a target again */
+    blank_state(&g);
+    add_table_meld(&g, set8s, 3, true);
+    add_hand(&g, c8c);
+    add_hand_id(&g, 0); add_hand_id(&g, 1); add_hand_id(&g, 2); /* 2H 3H 4H */
+    ids[0] = 0; ids[1] = 1; ids[2] = 2;
+    CHECK(game_attempt_meld(&g, ids, 3) == RES_OK);
+    CHECK(g.meldCount == 2 && g.meldLen[1] == 3 && g.turnPoints == 9);
+    CHECK(!game_is_opening_met(&g));
+    CHECK(game_find_add_meld(&g, c8c.id) == NO_CARD);
+    CHECK(game_find_add_meld(&g, 3) == 1);              /* 5H fits 2-3-4H */
+    g.hasOpenedHuman = true;
+    CHECK(game_find_add_meld(&g, c8c.id) == 0);
+
+    /* a full meld is skipped without writing past its cards */
+    blank_state(&g);
+    add_table_meld(&g, run456, 3, true);
+    g.meldLen[0] = MAX_MELD_CARDS;
+    add_table_meld(&g, run8910, 3, true);
+    g.hasOpenedHuman = true;
+    CHECK(game_find_add_meld(&g, c7h.id) == 1);
+}
+
 TEST(joker_swaps)
 {
     GameState g;
@@ -3078,6 +3140,7 @@ int main(void)
     ok &= run_test(opening_success_and_win, "opening_success_and_win");
     ok &= run_test(opening_then_add_same_turn, "opening_then_add_same_turn");
     ok &= run_test(meld_add_and_validation, "meld_add_and_validation");
+    ok &= run_test(find_add_meld_focus_target, "find_add_meld_focus_target");
     ok &= run_test(joker_swaps, "joker_swaps");
     ok &= run_test(add_returns_replaced_joker, "add_returns_replaced_joker");
     ok &= run_test(win_conditions, "win_conditions");

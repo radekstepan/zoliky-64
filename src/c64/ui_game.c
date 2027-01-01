@@ -460,7 +460,11 @@ static void enter_table_zone(void)
         else if (game.discardLen > 0 && game.round >= 3) g_tableFocus = 1;
         else g_tableFocus = 0;
     } else {
-        g_tableFocus = (game.meldCount > 0) ? meld_base_target() : 0;
+        uint8_t ids[MAX_HAND];
+        uint8_t mi = NO_CARD;
+        if (collect_selected(ids) == 1) mi = game_find_add_meld(&game, ids[0]);
+        if (mi != NO_CARD) g_tableFocus = (uint8_t)(meld_base_target() + mi);
+        else g_tableFocus = (game.meldCount > 0) ? meld_base_target() : 0;
     }
     if (g_tableFocus >= tc) g_tableFocus = (uint8_t)(tc - 1);
     sfx_play(SFX_SELECT);
@@ -942,6 +946,48 @@ uint8_t ui_hook_win_ok(void)
     return (screen == SCR_OVER && game.lastWinner == WIN_HUMAN &&
             over_won && over_score == -5 && game.pCount == 0 &&
             game.meldCount == 1) ? 1 : 0;
+}
+#endif
+
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 48)
+/* focus-jump demo: hand holds 7H selected; table meld 0 is a set of 8s,
+ * meld 1 is the 4-5-6H run (first fit), meld 2 is an 8-9-10H run (also fits);
+ * pressing up from the action bar must land on meld 1, then Fire adds 7H */
+void ui_hook_focus_jump_demo(void)
+{
+    static const uint8_t setup[11] = {
+        5, 39,             /* hand: 7H, 2C */
+        19, 32, 45,        /* meld 0: 8S 8D 8C */
+        2, 3, 4,           /* meld 1: 4H 5H 6H */
+        6, 7, 8            /* meld 2: 8H 9H 10H */
+    };
+    uint8_t i;
+
+    memset(&game, 0, sizeof(game));
+    game.turn = TURN_HUMAN;
+    game.phase = PHASE_ACTION;
+    game.round = 3;
+    game.hasOpenedHuman = 1;
+    game.pCount = 2;
+    game.pHand[0].id = setup[0];
+    game.pHand[1].id = setup[1];
+    game.meldCount = 3;
+    for (i = 0; i < 3; i++) {
+        game.meldLen[i] = 3;
+        game.melds[0][i].id = setup[2 + i];
+        game.melds[1][i].id = setup[5 + i];
+        game.melds[2][i].id = setup[8 + i];
+    }
+    ui_enter_game_loaded();
+}
+
+uint8_t ui_hook_focus_jump_ok(uint8_t phase)
+{
+    uint8_t want = (uint8_t)(meld_base_target() + 1);
+    if (g_zone != ZONE_TABLE || g_tableFocus != want) return 0;
+    if (phase == 0) return game.meldLen[1] == 3 ? 1 : 2;
+    return (game.meldLen[1] == 4 && game.pCount == 1 &&
+            game_find_in_hand(game.melds[1], 4, 5) != NO_CARD) ? 1 : 2;
 }
 #endif
 

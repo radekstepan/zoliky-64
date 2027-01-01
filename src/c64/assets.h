@@ -40,8 +40,6 @@ extern const uint8_t pip_big[4][4][8];       /* [suit][TL,TR,BL,BR] (title cards
 extern const uint8_t star_big[4][8];
 extern const uint8_t pip_tall[4][2][8];      /* full-card centre pip [suit][top,bottom] */
 extern const uint8_t star_tall[2][8];
-extern const uint8_t rank_cells[13][8];
-extern const uint8_t star_cell[8];
 extern const uint8_t expand_nibble[16];
 extern const uint8_t frame_cells[8][8];
 extern const uint8_t title_corner_cells[4][8];  /* TL, TR, BL, BR (white on blue) */

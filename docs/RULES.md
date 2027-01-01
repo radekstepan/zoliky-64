@@ -97,6 +97,12 @@ completes the opening in the same turn.
     natural card that takes a table joker's represented place is resolved as
     a joker swap: the card takes the joker's slot, the joker returns to the
     hand and must be melded before discarding (`RES_ERR_MUST_MELD_JOKER`).
+    In the UI, when exactly one card is selected during the action phase,
+    pressing Up from the action bar to the table focuses the first meld that
+    could accept it (`game_find_add_meld()`): melds are checked in table
+    order, using the same opening gate as adding (opened, opening conditions
+    met this turn, or created this turn) and combined-card validation; if no
+    meld fits, focus stays on the first meld.
     Runs always allow this replacement; sets need four cards to swap, so
     adding the matching fourth card to a 3-card set instead reassigns the
     joker to the missing suit. A full swap table (`RES_ERR_TABLE_FULL`)
@@ -300,11 +306,13 @@ compiles unchanged on a host with any C99 compiler.
 
 ## Fidelity verification
 
-* `tests/host/test_engine.c` – **58** unit/integration tests covering the card
+* `tests/host/test_engine.c` – **59** unit/integration tests covering the card
   model and colour-alternating hand sorting, deck creation, deterministic Joker hunt, set/run
   validation and joker organisation (including cancelling an added-card
-  sequence restoring the joker's original run representation and the 14-card
-  run legality pin,
+  sequence restoring the joker's original run representation, the UI
+  focus-jump target scan `game_find_add_meld()` (first matching meld, joker
+  run, opening/created-meld gate, full meld skip, no state mutation) and the
+  14-card run legality pin,
   duplicate-Ace joker rep and 15-card rejection through `rules_validate()`,
   `rules_organize()` and `game_add_to_meld()`), opening checks (including
   additions to old and newly created melds), drawing from stock/discard and

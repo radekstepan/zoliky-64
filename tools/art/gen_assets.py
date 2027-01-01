@@ -46,12 +46,6 @@ def main():
     lines.append("")
     lines.append(fmt_2d("stock_hdr_cells", tiles.STOCK_HDR, comment="STOCK header packed into the 4-cell stock-deck width (6px glyph pitch)"))
     lines.append("")
-    rank_idx = [18 + r for r in range(8)] + [64, 42, 49, 43, 33]
-    lines.append("/* card corner rank glyphs and joker star (left-aligned; corners reuse pip_small) */")
-    lines.append(fmt_2d("rank_cells", [font_rows[i] for i in rank_idx]))
-    lines.append("")
-    lines.append("const uint8_t star_cell[8] = { " + fmt_bytes(font_rows[63 + 10]) + " };")
-    lines.append("")
     lines.append("/* 4-bit nibble -> pixel-doubled byte (2x scale cards and big text) */")
     lines.append("#pragma data( ro_gap_ai )")
     lines.append("const uint8_t expand_nibble[16] = {")

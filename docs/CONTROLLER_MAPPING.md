@@ -128,6 +128,9 @@ the matching keys (e.g. `DRAW  TAKE PILE  JOLLY  MENU`).
   * `ACTIONS`: Left/Right chooses an enabled action (`DRAW`, `TAKE PILE`,
     `JOLLY`, `MELD`, `DISCARD`, `UNDO`, `SORT`, `MENU`), Fire executes it,
     Up goes to the table, Down returns to the hand. Disabled actions are grey.
+    In the action phase with exactly one selected hand card, Up jumps straight
+    to the first meld that can accept that card (falling back to the first
+    meld when none fits).
   * `TABLE`: Left/Right cycles `STOCK → PILE → JOLLY → MELDS…` (highlighted
     with a coloured frame), Fire draws/takes/tries a joker swap or adds the
     selected cards to the focused meld; Down goes to the action bar.

@@ -148,6 +148,7 @@ uint8_t game_draw_card(GameState *g, bool fromDiscard);     /* sets drawnCardId;
 uint8_t game_undo_draw(GameState *g);
 uint8_t game_attempt_meld(GameState *g, const uint8_t *ids, uint8_t n);
 uint8_t game_add_to_meld(GameState *g, uint8_t meldIndex, const uint8_t *ids, uint8_t n);
+uint8_t game_find_add_meld(const GameState *g, uint8_t cardId);
 uint8_t game_attempt_joker_swap(GameState *g, uint8_t meldIndex, uint8_t handCardId);
 uint8_t game_cancel_turn_melds(GameState *g);
 uint8_t game_attempt_discard(GameState *g, uint8_t cardId);

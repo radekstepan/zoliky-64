@@ -573,6 +573,30 @@ uint8_t game_add_to_meld(GameState *g, uint8_t meldIndex, const uint8_t *ids, ui
     return RES_OK;
 }
 
+/* Return the first table meld that could receive one hand card during the
+ * human action phase, or NO_CARD. Existing melds require the opening gate
+ * (opened or 36+ points with a pure run this turn), while melds created this
+ * turn can still be extended unopened. Joker representations do not affect
+ * rules_validate(), so the appended card is checked directly. */
+uint8_t game_find_add_meld(const GameState *g, uint8_t cardId)
+{
+    Card *cand = e_cand;
+    bool open = game_is_opening_met(g);
+    uint8_t mi;
+
+    for (mi = 0; mi < g->meldCount; mi++) {
+        uint8_t len = g->meldLen[mi];
+        if (!open && !game_is_created_this_turn(g, mi)) continue;
+        if (len < MAX_MELD_CARDS) {
+            memcpy(cand, g->melds[mi], (unsigned int)len * sizeof(Card));
+            cand[len].id = cardId;
+            cand[len].rep = NO_REP;
+            if (rules_validate(cand, (uint8_t)(len + 1)).valid) return mi;
+        }
+    }
+    return NO_CARD;
+}
+
 uint8_t game_attempt_joker_swap(GameState *g, uint8_t meldIndex, uint8_t handCardId)
 {
     Card *cand = e_cand;

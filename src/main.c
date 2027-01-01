@@ -7,10 +7,10 @@
  *
  * Memory map (see docs/MEMORY.md; enforced per build by tools/check_map.py):
  *   $0801-$0852  BASIC stub + Oscar64 startup (82 B; $0853-$087F unused)
- *   $0880-$9A20  program code (37,281 B in the production build)
- *   $9A21-$A1F6  read-only data (2,006 B)
- *   $A1F7-$A260  free padding before the soft stack (106 B)
- *   $A261-$A50B  soft stack (683 B: 267 B STACK + 407 B static + 9 B sstack)
+ *   $0880-$9AA3  program code (37,412 B in the production build)
+ *   $9AA4-$A209  read-only data (1,894 B)
+ *   $A20A-$A260  free padding before the soft stack (87 B)
+ *   $A261-$A50B  soft stack (683 B: 251 B STACK + 423 B static + 9 B sstack)
  *   $A50C-$A51A  ro_gap_low packed read-only table (v_cont)
  *   $A51B-$A59C  ro_gap_ai packed read-only tables (130 B)
  *   $A59D-$AE12  AI/UI/sound/cfg/input working region (bss_ai, 2,166 B) - RAM
