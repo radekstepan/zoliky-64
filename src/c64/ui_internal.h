@@ -78,7 +78,7 @@ extern uint8_t g_cpuState;
 extern uint8_t g_cpuTimer;
 extern uint8_t g_cpuFlashBase;
 extern uint8_t g_cpuFlashTimer;
-extern uint8_t g_flashIndex, g_flashCi;
+extern uint8_t g_flashIndex;
 extern uint8_t g_actList[6];
 extern uint8_t g_actEn[6];
 extern uint8_t g_actCount;

@@ -36,11 +36,11 @@ Ultimate-specific hardware or APIs.
   font, card backs, narrow 4×5-cell full cards with full-width centre suit
   pips, 4×4-cell meld cards, rounded title cards, pips and suit symbols,
   compact 4-cell `STOCK` header, Jolly Card peeking from under the stock pile,
-  framed selection/highlight with instant outline/mark recolour (no card-face
-  repaint flash), table focus that jumps to the first meld accepting a single
-  selected card when navigating up, felt dither, a horizontal felt
-  slide-in/deal animation when a new game starts and animated hardware-sprite
-  confetti
+  framed selection/highlight with instant outline/mark recolour (hand
+  selection and table meld borders update without card-face repaint flash),
+  table focus that jumps to the first meld accepting a single selected card
+  when navigating up, felt dither, a horizontal felt slide-in/deal animation
+  when a new game starts and animated hardware-sprite confetti
   falling top-to-bottom across the full win screen, hardware sprite arrow over
   the focused card, separate title, help,
   pause, settings, Hall of Fame, input-test and round-over screens.

@@ -6,14 +6,14 @@ actual C64 binary:
 
 | Layer | Command | What it proves |
 |---|---|---|
-| Map / stack layout check | every `make` and scripted build (`tools/check_map.py <map> <asm>`; also `make check-map`) | disjoint regions and exact music/bss bounds, packed `ro_gap_ai`/`ro_gap_hi` and the `ai_code` section inside their regions, 87 B / 30 B free before the stack in production/tightest scripted build, 683 B soft stack (>= 683 B), worst dynamic stack path + 16 B margin fits the usable STACK section (production 249 B usable, 0 B worst), no recursive call cycles, and all music sections stay inside `$BA00–$BFFF`, `$C622–$CBFF`, `$CC00–$CFFF` |
+| Map / stack layout check | every `make` and scripted build (`tools/check_map.py <map> <asm>`; also `make check-map`) | disjoint regions and exact music/bss bounds, packed `ro_gap_ai`/`ro_gap_hi` and the `ai_code` section inside their regions, 104 B / 22 B free before the stack in production/tightest scripted build, 683 B soft stack (>= 683 B), worst dynamic stack path + 16 B margin fits the usable STACK section (production 249 B usable, 0 B worst), no recursive call cycles, and all music sections stay inside `$BA00–$BFFF`, `$C622–$CBFF`, `$CC00–$CFFF` |
 | Production/scripted parity check | `make test` (`tools/check_parity.py`; also `make check-parity`) | `src/main.c` and `tests/vice/script_main.c` declare identical 8 regions (bounds and section sets), the same 683 B soft stack and zero heap, matching the `tools/check_map.py` expectations; the scripted source list (25 shared sources plus script main) and `-tm=c64 -Os -Oo -Oz -xz` flags match the production Makefile |
 | Host unit/integration tests | `make test` (runs `build/host_tests`) | 59 tests: rules engine, turn actions, Joker hunt, Jolly Hand, CPU split turn, complete meld generation, Hard lay-offs/discard pickup/Jolly/swap obligations, work-budget fallback/difficulty caps, 120 random full games with full-state invariants, save-state validation/restore corpus |
 | Fast AI battle suite | `make ai-battle`; 200-game smoke in `make test` (`build/ai_battle`) | full games through the real engine/CPU pacing, checking card conservation, `game_state_valid()`, every table meld and every action return code; reports wins, stalls, invariant/engine errors, pickups, Jollys, swaps, average/max rounds and work-budget usage; supports `--games`, `--cpu`/`--human hard|medium|easy`, `--seed` |
 | UI string tests (ASan/UBSan) | `make test` (runs `build/ui_text_tests`) | bounded 48-byte `TextBuf` truncation, `text_copy()`/`text_trunc()`, `card_name()` for all 108 cards × 256 joker rep bytes and capacities 1–8, all six card-name caller shapes, max-length diagnostic strings |
 | Differential rules test | `make test` (runs `build/diff_rules tests/host/data/rules_cases.txt`) | C meld validation and organisation match the original zoliky-95 TypeScript engine on 1,500 exported melds |
 | AI baseline regression | `make test` (runs `build/diff_ai tests/host/data/ai_cases.txt`) | on 401 exported zoliky-95 positions the Hard engine produces legal unique melds/lay-offs/swaps/discards, opens whenever the old AI opened and removes at least as many cards (0 legal/card/opening regressions; 213 positions play more cards) |
-| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O, a MUSIC OFF/ON round-trip, title music restarting after a finished game (and staying silent with MUSIC OFF), real port-2 joystick line levels through VICE joyport I/O simulation, absent-drive fast boot, mid-read wedge recovery, DOS status-channel and failed-write UI checks, settings-write coalescing, a worst-case Hard CPU AI turn capped at 150 PAL frames by the work budget, a worst-case 57-job dirty-render pass under one 19,656-cycle PAL frame, a hardware joystick edge surviving that heaviest redraw, a 14-card run clipped inside the meld area with no spillover, real-input meld-all win over, background-save UI responsiveness, 4-job hand-wrap redraw, meld-focus 7-job old/new-only redraw, title-menu/menu/help/settings/over old/new-only redraw traces, the new-game slide/stock/card intro trace, full-width animated falling win-confetti sprite updates (X/MSB checks), adding a card that takes a table joker's represented place during the unopened opening turn returning the joker with its must-meld obligation, real-input colour-alternating hand sorting, ghost table-joker suit-pip rendering for all four represented suits, focus-card selection toggles that recolour only the outline/mark without repainting the card face, selecting a fitting card and pressing Up from the action bar jumps table focus to the first accepting meld (skipping a non-matching set), and transactional invalid-save rejection with a 1,180 B save file |
+| Scripted VICE integration suite | `make vice-test` (`tests/vice/run_scenarios.sh test`) | the real C64 `.PRG` boots, renders, accepts input, melds, swaps jokers, pauses/resumes, saves settings, writes high scores and saves/loads games from a D64, including 50 Hz sound IRQ ticks during disk I/O, a MUSIC OFF/ON round-trip, title music restarting after a finished game (and staying silent with MUSIC OFF), real port-2 joystick line levels through VICE joyport I/O simulation, absent-drive fast boot, mid-read wedge recovery, DOS status-channel and failed-write UI checks, settings-write coalescing, a worst-case Hard CPU AI turn capped at 150 PAL frames by the work budget, a worst-case 57-job dirty-render pass under one 19,656-cycle PAL frame, a hardware joystick edge surviving that heaviest redraw, a 14-card run clipped inside the meld area with no spillover, real-input meld-all win over, background-save UI responsiveness, 4-job hand-wrap redraw, meld-focus one-job border-only recolour without card-face repaint, title-menu/menu/help/settings/over old/new-only redraw traces, the new-game slide/stock/card intro trace, full-width animated falling win-confetti sprite updates (X/MSB checks), adding a card that takes a table joker's represented place during the unopened opening turn returning the joker with its must-meld obligation, real-input colour-alternating hand sorting, ghost table-joker suit-pip rendering for all four represented suits, focus-card selection toggles that recolour only the outline/mark without repainting the card face, selecting a fitting card and pressing Up from the action bar jumps table focus to the first accepting meld (skipping a non-matching set), and transactional invalid-save rejection with a 1,180 B save file |
 
 `make shots` runs the same VICE scenarios and keeps named 640×400 screenshots
 in `build/shots/`.
@@ -279,7 +279,7 @@ unopened lay-offs could reduce a new meld's points or destroy its pure run
   declarations from both `main.c` files and the source lists/flags from the
   Makefile and `build_script.sh` to enforce that these declarations cannot
   drift apart. Production code is
-  37 412 B, data 1 894 B, empty `bss` and 87 B free before the stack; the
+  37 395 B, data 1 894 B, empty `bss` and 104 B free before the stack; the
   production build uses a 683 B soft stack (251 B STACK section
   `$A261–$A35C` with 249 B usable below the initial SP, 423 B compiler static
   frames `$A35C–$A503` and 9 B `sstack` at `$A503–$A50C`); the beam planner has
@@ -289,23 +289,23 @@ unopened lay-offs could reduce a new meld's points or destroy its pure run
   and no save (skipping the boot disk probes), while `22_read_wedge` (step 99)
   keeps the full boot probes. The tightest scripted builds by bytes free are
   `38_meld_focus_redraw` (step 33), `22_read_wedge` (step 99) and
-  `44_joker_add` (step 44), totaling 37 469 B / 37 461 B / 37 425 B code,
-  1 894 B / 1 894 B / 1 913 B data and 0 B BSS ending at `$A243` / `$A23B` /
-  `$A22A` with 30 B / 38 B / 55 B free (STACK 286 B / 247 B / 285 B usable);
-  `48_focus_add_jump` (step 48) totals 37 420 B code, 1 905 B data ending at
-  `$A21D` with 68 B free (STACK 285 B usable);
-  `47_select_toggle` (step 47) totals 37 430 B code, 1 894 B data ending at
-  `$A21C` with 69 B free (STACK 285 B usable);
-  `45_sort_alt` (step 45) totals 37 299 B code, 1 910 B data ending at `$A1A9`
-  with 184 B free (STACK 285 B usable);
-  `46_ghost_suit` (step 46) totals 37 280 B code, 1 898 B data ending at `$A18A`
-  with 215 B free (STACK 283 B usable);
-  `30_wide_meld` (step 27) totals 37 419 B code, 1 894 B data ending at `$A211`
-  with 80 B free (STACK 285 B usable); `31_title_music` (step 28) totals
-  37 380 B code, 1 910 B data ending at `$A1FA` with 103 B free (STACK 285 B
-  usable); `27_cpu_ai_budget` (step 22) totals 37 334 B code, 1 907 B data
-  ending at `$A1C9` with 152 B free (STACK 199 B usable); `19_cpu_ai_hard`
-  (step 20) totals 37 304 B code, 1 906 B data ending at `$A1AA` with 183 B
+  `44_joker_add` (step 44), totaling 37 477 B / 37 441 B / 37 414 B code,
+  1 894 B / 1 894 B / 1 913 B data and 0 B BSS ending at `$A24B` / `$A227` /
+  `$A21F` with 22 B / 58 B / 66 B free (STACK 286 B / 247 B / 285 B usable);
+  `48_focus_add_jump` (step 48) totals 37 406 B code, 1 905 B data ending at
+  `$A20F` with 82 B free (STACK 285 B usable);
+  `47_select_toggle` (step 47) totals 37 416 B code, 1 894 B data ending at
+  `$A20E` with 83 B free (STACK 285 B usable);
+  `45_sort_alt` (step 45) totals 37 285 B code, 1 910 B data ending at `$A19B`
+  with 198 B free (STACK 285 B usable);
+  `46_ghost_suit` (step 46) totals 37 260 B code, 1 898 B data ending at `$A176`
+  with 235 B free (STACK 283 B usable);
+  `30_wide_meld` (step 27) totals 37 408 B code, 1 894 B data ending at `$A206`
+  with 91 B free (STACK 285 B usable); `31_title_music` (step 28) totals
+  37 366 B code, 1 910 B data ending at `$A1EC` with 117 B free (STACK 285 B
+  usable); `27_cpu_ai_budget` (step 22) totals 37 317 B code, 1 907 B data
+  ending at `$A1B8` with 169 B free (STACK 199 B usable); `19_cpu_ai_hard`
+  (step 20) totals 37 287 B code, 1 906 B data ending at `$A199` with 200 B
   free (STACK 285 B usable).
   `bss_ai`/`ai_code` end at `$B9FF` (1 B before `mus_r1`) and `bss_high`
   ends at `$C61F` (3 B before `mus_r2`).
@@ -363,13 +363,13 @@ unopened lay-offs could reduce a new meld's points or destroy its pure run
   requires `ai_budget_hits > 0` plus a legal discard (failure blanks the
   screen); monitor `trace store cff0` records the `$11`/`$22` marker stores
   and enforces `$22-$11 <= 150 × 19,656 = 2,948,400` cycles (measured
-  2,713,236 cycles, ~138.0 PAL frames for the 0.1.37+ Hard AI work budget),
+  2,713,219 cycles, ~138.0 PAL frames for the 0.1.37+ Hard AI work budget),
   with no drive attached so disk boot timing does not affect the marker
   window.
   `28_frame_budget` (step 25, `-DVICE_HOOKS`, `-drive8type 0`) sets up the
   worst-case game state (13 overlapping hand cards plus a 13-card table run),
   runs all 57 dirty-scheduler jobs between `$CFF0`/`$CFF1` marker stores and
-  enforces every component delta at most 19,656 cycles (measured worst 19,271
+  enforces every component delta at most 19,656 cycles (measured worst 19,283
   cycles, min 379). `29_key_edge_redraw` (step 26, `-DVICE_HOOKS`,
   `-drive8type 0`, VICE joyport I/O) releases port 2 at boot, sets up the same
   heavy state, injects a hardware joystick FIRE edge on the `$CFF0` marker
@@ -498,8 +498,8 @@ scenarios) that emit **59 pass/fail checks** on a full run.
 | `24_disk_full` | step 23, freeze 450, own full D64 (0 blocks free) | full-disk write must be rejected (non-00 DOS status/error path) and no `ZOLIKY.CFG` appears on disk |
 | `25_dos_status` | step 24, freeze 60, own D64 with CFG/SAV | missing-file OPEN leaves DOS status `62`; `iec_disk_status_ok()` must reject it (failure blanks the screen) |
 | `26_cfg_coalesce` | step 3, freeze 430, own D64, monitor `trace exec iec_disk_write_end` | five quick settings toggles produce exactly one `ZOLIKY.CFG` write with the final bytes `5a360101010001` |
-| `27_cpu_ai_budget` | step 22, no drive, monitor `trace store cff0` | Hard four-joker hand trips the AI work budget and still discards a legal card (hook otherwise blanks the screen); `$22-$11` marker-store delta must be at most 150 PAL frames = 2,948,400 cycles (measured 2,713,236 cycles, ~138.0 frames, matching the stronger 0.1.37 Hard AI work budget) |
-| `28_frame_budget` | step 25, `-DVICE_HOOKS`, no drive, monitor `trace store cff0/cff1` | worst-case 13-card hand + 13-card table run runs all 57 dirty-scheduler jobs; every single job delta must be at most one PAL frame (19,656 cycles; measured worst 19,271, min 379) and the screenshot must be non-blank |
+| `27_cpu_ai_budget` | step 22, no drive, monitor `trace store cff0` | Hard four-joker hand trips the AI work budget and still discards a legal card (hook otherwise blanks the screen); `$22-$11` marker-store delta must be at most 150 PAL frames = 2,948,400 cycles (measured 2,713,219 cycles, ~138.0 frames, matching the stronger 0.1.37 Hard AI work budget) |
+| `28_frame_budget` | step 25, `-DVICE_HOOKS`, no drive, monitor `trace store cff0/cff1` | worst-case 13-card hand + 13-card table run runs all 57 dirty-scheduler jobs; every single job delta must be at most one PAL frame (19,656 cycles; measured worst 19,283, min 379) and the screenshot must be non-blank |
 | `29_key_edge_redraw` | step 26, `-DVICE_HOOKS`, no drive, VICE joyport `jpdb` | joystick released at boot then FIRE injected during the 57-frame heavy redraw; the raster IRQ input latch must preserve the edge and select the focused hand card after the busy scheduler finishes (hook blanks on failure; monitor log must record the injection) |
 | `30_wide_meld` | step 27, `-DVICE_HOOKS`, freeze 120, no drive | legal 14-card run (13 natural hearts + joker) draws inside the 29-column meld area (last card clipped at col 39, header `+` marker); stock-column cells a column-40 wrap would overwrite are sentinel-checked during an isolated meld repaint (hook blanks on spillover), then the full game screen is repainted for a non-blank screenshot |
 | `31_title_music` | step 28, `-DVICE_HOOKS`, freeze 210, no drive | after round over the title music must restart when enabled (music tick counter advances and state is on), and after toggling MUSIC OFF in Settings the title stays silent across a second finished game (state off, no ticks); failure blanks the screen |
@@ -509,7 +509,7 @@ scenarios) that emit **59 pass/fail checks** on a full run.
 | `35_settings_redraw` | step 3, freeze 400, own D64, monitor `trace exec settings_draw_item/settings_draw_status` | enter + toggles + selection moves repaint exactly 12 item strips (4 initial items + 8 old/new or toggle repaints) and >=2 status-row updates, proving no navigation/toggle clears the full settings screen |
 | `36_over_redraw` | step 11, `-DVICE_HOOKS`, freeze 400, own D64, monitor `trace exec over_draw_choice/hline/disk_status_row` | round-over enters once (full frame `hline=1`), two choice moves repaint only the choice row (`over_draw_choice=3`), the background high-score save transition calls only `disk_status_row` (>=2 calls total) and writes `ZOLIKY.CFG` |
 | `37_corrupt_save` | step 32, `-DVICE_HOOKS`, freeze 140, own D64 | valid header/checksum plus semantic-invalid `pCount=17` save rejected by `storage_load_game()` with the live game bit-identical; on-disk `ZOLIKY.SAV` is exactly 1,180 B (7-byte header + 1,173-byte state); 2 checks |
-| `38_meld_focus_redraw` | step 33, `-DVICE_HOOKS`, freeze 120, no drive | three 3-card melds on the table; moving focus from meld 0 to meld 1 must take exactly 7 scheduler jobs (1 highlight sync scheduling `D2_FLASH` at old/new meld indices + 6 one-card-per-frame old/new meld draws), not clear/repaint all melds; failure blanks the screen |
+| `38_meld_focus_redraw` | step 33, `-DVICE_HOOKS`, freeze 120, no drive | three 3-card melds on the table; moving focus from meld 0 to meld 1 must take exactly 1 highlight-sync job, swapping the old/new top-left border colour bytes `0x13`→`0x10` and `0x10`→`0x13` while leaving a sentinel border-bitmap byte at `0x5A` untouched (no whole-card repaint); failure blanks the screen |
 | `39_title_menu_redraw` | step 34, freeze 70, no drive, monitor `trace exec title_draw_hint/title_draw_item` | three title-menu focus moves (down, down, right): boot draws 7 items and one hint; each move repaints only the old/new items, so the trace must show `title_draw_hint=1`, `title_draw_item=13`; screenshot must be non-blank |
 | `40_menu_redraw` | step 1, freeze 150, no drive, monitor `trace exec menu_draw/menu_draw_item/menu_draw_message` | pause menu opens once and two focus moves repaint only old/new item strips: `menu_draw=1`, `menu_draw_item=10` (6 boot + 2×2) and `menu_draw_message=1` |
 | `41_help_redraw` | step 2, freeze 150, no drive, monitor `trace exec help_draw_page/hline` | help opens once (`hline=1` full frame) and three page changes call only the page body/page-number/dot helper: `help_draw_page=4` |
@@ -520,6 +520,43 @@ scenarios) that emit **59 pass/fail checks** on a full run.
 | `46_ghost_suit` | step 46, freeze 115 (`-DVICE_HOOKS`) | ghost table jokers with represented Q♥/Q♠/Q♦/Q♣: drawing each mini card must place the represented suit pip in the visible left-half cell (`row 2, col 1` of the card bitmap, not the star glyph) for all four suits; the hook blanks the screen on failure |
 | `47_select_toggle` | step 47, freeze 100 (`-DVICE_HOOKS`) | new 13-card game: after the initial render a sentinel face-bitmap byte is set at the focused card's blank interior cell; real FIRE input selects the focused card then FIRE deselects it. The hook requires all 14 border colour-RAM bytes to change `0x13`→`0x17`→`0x13`, both marks at row `HAND_ROW-2` to change `0x00`→`0x77`→`0x00`, `sel_get()` to track the selection, and the sentinel bitmap byte to remain `0xFF` (a full card redraw would clear it); failure blanks the screen |
 | `48_focus_add_jump` | step 48, freeze 130 (`-DVICE_HOOKS`) | crafted opened position with hand 7♥ + 2♣ and three table melds (set 2♠-2♦-2♣, run 4-5-6♥, run 8-9-10♥): real FIRE selects 7♥, Up twice navigates to the table and must focus meld 1 (the first accepting meld, skipping the set), then FIRE adds 7♥ to meld 1; the hook checks `ZONE_TABLE`, focus index 1 before and after the add, meld 1 length 4 containing 7♥, and shrunk hand; failure blanks the screen |
+
+0.1.50 border-only table meld focus verification: moving table focus onto,
+between or off melds now calls `meld_recolor_outline()` directly from
+`sync_table_highlight()` and rewrites only the old/new melds' visible frame
+cells in one scheduler job. Top/bottom borders update as one contiguous
+strip; middle rows update every other visible card column plus the last
+card's right edge; overlapping hidden right halves are skipped, the cell
+high nibble is preserved for white and light-grey ghost-joker faces, and
+bitmaps/interior glyph cells are never touched. The compact inline-asm loop
+handles clipping at column 40. `D2_FLASH` is now only the CPU green-flash
+cleanup path (one meld border per frame, full meld repaint fallback for
+layouts taller than `MELD_BANDS`). Scenario `38_meld_focus_redraw` now
+requires exactly 1 job, the old/new border bytes swapped and a sentinel
+border-bitmap byte untouched.
+`make`, `make check-map`, `make check-parity`, `make test` (59 engine + 4
+ASan UI text tests, 1,500 rules, 401 AI baseline, 200-game battle), `make d64`
+and full `make vice-test` passed (49 scenarios, 59/59 checks);
+`27_cpu_ai_budget` measured 2,713,219 cycles <= 2,948,400 and
+`28_frame_budget` ran 57 jobs with worst 19,283 cycles <= 19,656 (min 379).
+Production map: code 37,395 B (−17), data 1,894 B, BSS 0 B, 39,289 B
+code+data (−17), 104 B free before the stack at `$A261`, 683 B stack
+(251 B STACK `$A261–$A35C` / 249 B usable, 423 B static frames, 9 B `sstack`,
+worst dynamic 0 B); tightest scripted builds `38_meld_focus_redraw` (step
+33) ends `$A24B` with 22 B free (37,477 B code + 1,894 B data, STACK 286 B
+usable); `22_read_wedge` (step 99) ends `$A227` with 58 B free (37,441 B
+code + 1,894 B data, STACK 247 B usable); `44_joker_add` (step 44) ends
+`$A21F` with 66 B free (37,414 B code + 1,913 B data, STACK 285 B usable);
+`48_focus_add_jump` (step 48) ends `$A20F` with 82 B free (37,406 B code +
+1,905 B data, STACK 285 B usable); `47_select_toggle` ends `$A20E` with 83 B
+free (37,416 B code + 1,894 B data, STACK 285 B usable); `45_sort_alt` ends
+`$A19B` (198 B free, 37,285 B code + 1,910 B data, STACK 285 B usable);
+`46_ghost_suit` ends `$A176` (235 B free, 37,260 B code + 1,898 B data,
+STACK 283 B usable); `30_wide_meld` ends `$A206` (91 B free), `31_title_music`
+ends `$A1EC` (117 B free), `27_cpu_ai_budget` ends `$A1B8` (169 B free,
+STACK 199 B usable), `19_cpu_ai_hard` ends `$A199` (200 B free, STACK 285 B
+usable); `ai_code`/`bss_ai` end `$B9FF` (1 B before `mus_r1`), `bss_high`
+ends `$C61F`, PRG 51,201 B.
 
 0.1.49 focus add-meld jump verification: with exactly one selected hand
 card during the action phase, pressing Up from the action bar now calls

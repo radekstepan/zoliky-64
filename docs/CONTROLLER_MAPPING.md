@@ -132,8 +132,9 @@ the matching keys (e.g. `DRAW  TAKE PILE  JOLLY  MENU`).
     to the first meld that can accept that card (falling back to the first
     meld when none fits).
   * `TABLE`: Left/Right cycles `STOCK → PILE → JOLLY → MELDS…` (highlighted
-    with a coloured frame), Fire draws/takes/tries a joker swap or adds the
-    selected cards to the focused meld; Down goes to the action bar.
+    with a coloured frame; meld focus moves recolour only the border cells,
+    leaving card faces untouched), Fire draws/takes/tries a joker swap or
+    adds the selected cards to the focused meld; Down goes to the action bar.
 * **Pause menu** (`RUN/STOP`, `Q` or `MENU` action) – Up/Down + Fire; entries
   `RESUME`, `SAVE GAME`, `LOAD GAME` (enabled when a save exists),
   `HOW TO PLAY`, `SETTINGS`, `QUIT TO TITLE`. `DEL`/`RUN/STOP` resumes.

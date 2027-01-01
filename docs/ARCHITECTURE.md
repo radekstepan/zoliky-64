@@ -34,7 +34,7 @@ optimisation + outliner + zero-page placement + extended zero page):
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (87 B in the current production build).
+  head-room now free in `main` (104 B in the current production build).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -116,11 +116,15 @@ cell.** Reasons:
   card and hand cards (2-column reveal bands) before the rest of the chrome;
   the meld area clears in two horizontal halves, each meld card is drawn on
   its own frame, and the full action bar and status-row clear are single
-  bounded jobs. Changing table focus
-  between two melds queues only the old/new meld card ranges on the shared
-  one-card-per-frame `D2_FLASH` pass (multi-band layouts fall back to a full
-  meld redraw), and a full-screen schedule clears `D2_FLASH` so it does not
-  queue a redundant second meld pass. On the title screen, moving focus
+  bounded jobs. Changing table focus onto, between or off melds recolours
+  only the old/new melds' visible border cells in one highlight-sync job
+  (`meld_recolor_outline()`), leaving card bitmaps and interior glyph cells
+  untouched; protected high nibbles keep ghost-joker mini faces light grey,
+  overlapped non-last cards skip their hidden right half, and multi-band
+  layouts still fall back to a full meld redraw so the visible band scrolls.
+  `D2_FLASH` remains for CPU green-flash cleanup, recolouring one meld's
+  borders per frame (with the same multi-band fallback), and a full-screen
+  schedule clears `D2_FLASH` so it does not queue a redundant meld pass. On the title screen, moving focus
   between menu items repaints only the old and new items (restoring the
   dotted background under a lost highlight bar) and refreshes the hint row
   only when it clears a message, instead of clearing and redrawing all menu
@@ -158,8 +162,8 @@ AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
 occupy `$A51B–$B9FE` (1 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A209` (code 37 412 B, data 1 894 B, empty `bss`, 683 B soft stack,
-87 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A1F8` (code 37 395 B, data 1 894 B, empty `bss`, 683 B soft stack,
+104 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -245,7 +249,7 @@ masks) cheap on a 1 MHz 6502.
 * Drawing is byte-per-cell and only dirty regions are repainted one bounded
   component per frame. VICE scenario `28_frame_budget` runs all 57 scheduler
   jobs for a worst-case state (13 overlapping hand cards plus a 13-card
-  table run) between monitor markers: the worst single job measured 19,271
+  table run) between monitor markers: the worst single job measured 19,283
   cycles including a raster-IRQ window, under the 19,656-cycle PAL frame
   budget. `29_key_edge_redraw` injects a hardware joystick fire edge with
   VICE `jpdb` during that same multi-frame redraw and verifies the latched
@@ -257,13 +261,17 @@ masks) cheap on a 1 MHz 6502.
   screenshot. `31_title_music` plays a game to round over and back to the
   title to require music ticks to resume with MUSIC ON, then toggles MUSIC OFF
   in Settings and verifies the title stays silent across a second finished
-  game. `47_select_toggle` verifies with real FIRE input that selecting and
-  deselecting the focused hand card only recolours its outline and mark
-  while a sentinel face-bitmap byte remains untouched, so the card face is
-  never cleared/repainted during the toggle. `48_focus_add_jump` selects 7♥
-  with real inputs and checks that Up from the action bar lands on meld 1
-  (the first run that accepts it, skipping a non-matching set) so Fire adds
-  the card there. There is no measurable flicker in captured VICE frames.
+  game. `38_meld_focus_redraw` moves table focus between two 3-card melds and
+  requires one highlight-sync job, the old/new border colour bytes swapped
+  (`0x13`/`0x10`) and an untouched border bitmap sentinel byte, proving card
+  faces are never repainted for a focus move. `47_select_toggle` verifies
+  with real FIRE input that selecting and deselecting the focused hand card
+  only recolours its outline and mark while a sentinel face-bitmap byte
+  remains untouched, so the card face is never cleared/repainted during the
+  toggle. `48_focus_add_jump` selects 7♥ with real inputs and checks that Up
+  from the action bar lands on meld 1 (the first run that accepts it,
+  skipping a non-matching set) so Fire adds the card there. There is no
+  measurable flicker in captured VICE frames.
 * The expensive step is the CPU AI (`ai_cpu_move`): the bounded 16-state
   beam over up to 392 generated meld candidates averages ~300 work units and
   stays under the 3,200-unit budget on ordinary turns (the 4-joker worst case
@@ -494,7 +502,9 @@ Layout constants at the top of `ui_game_render.c` mirror the reference mock-up:
   exactly one selected hand card, Up from the action bar into the table zone
   calls `game_find_add_meld()` and focuses the first meld that can accept the
   card (respecting the opening/created-meld gate and combined-card
-  validation), falling back to the first meld when none fits. Selecting/deselecting the
+  validation), falling back to the first meld when none fits. Table focus
+  moves recolour only the old/new melds' visible border cells without
+  touching card bitmaps or interiors. Selecting/deselecting the
   focused card calls `mark_hand_toggle()`: it rewrites only the 14 border
   colour-RAM bytes (white face with cyan/yellow outline) and the two yellow
   mark cells above the card, without touching the face bitmap or queueing a
@@ -820,8 +830,8 @@ rebuilding it), so high scores and settings survive emulator restarts.
   staging; the code section is after all BSS and never overwritten by the
   loader. `check_map.py` includes `ai_code` code objects in its
   call-graph/stack analysis and validates the section inside the `bss_ai`
-  region; production `main` code+data is 39 306 B (code 37 412 B, data
-  1 894 B, empty BSS) with 87 B free before the stack at `$A261`; dynamic
+  region; production `main` code+data is 39 289 B (code 37 395 B, data
+  1 894 B, empty BSS) with 104 B free before the stack at `$A261`; dynamic
   STACK usable is 249 B (worst path 0 B, margin 249 B), PRG 51 201 B.
 * **Verification**: `make test` runs 59 engine tests (including complete
   generation, lay-offs, discard pickup, Jolly, swap obligations, the table

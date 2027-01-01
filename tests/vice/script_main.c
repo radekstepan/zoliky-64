@@ -445,8 +445,8 @@ static void script(uint16_t f)
     }
     return;
 #elif SCRIPT_STEP == 33
-    /* meld focus move must redraw only the old/new meld cards, not every
-     * meld (requires -DVICE_HOOKS) */
+    /* meld focus move must recolour only the old/new meld borders in one job
+     * without repainting card faces (requires -DVICE_HOOKS) */
     if (f == 40 && !ui_hook_meld_focus_test()) {
         gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
         for (;;) gfx_wait_frame();

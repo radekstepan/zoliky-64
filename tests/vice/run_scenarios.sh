@@ -693,9 +693,10 @@ if scenario_selected 37_corrupt_save 120000000; then
     fi
 fi
 
-# 25. moving table focus between two melds must redraw only the old/new meld
-#     cards one per frame (D2_FLASH range), not clear and repaint every meld:
-#     the hook requires 1 highlight-sync job + 2*3 card jobs = 7 scheduler jobs
+# 25. moving table focus between two melds must recolour only the old/new
+#     melds' visible border cells in one highlight-sync job, leaving card
+#     bitmaps/faces untouched (the hook checks both border colours, a sentinel
+#     bitmap byte and the single-job count)
 if scenario_selected 38_meld_focus_redraw 12000000; then
     name=38_meld_focus_redraw
     prg="$VICE/$name.prg" raw="$VICE/$name.png" out="$VICE/${name}_2x.png"
@@ -705,9 +706,9 @@ if scenario_selected 38_meld_focus_redraw 12000000; then
             -autostartprgmode 1 -autostart "$prg"
         size=$(wc -c < "$out" | tr -d ' ')
         if [ "$size" -ge 10000 ]; then
-            pass "$name meld focus redraws only old/new cards in 7 frames ($size bytes)"
+            pass "$name meld focus recolours only old/new borders in 1 job ($size bytes)"
         else
-            fail "$name meld focus repainted every meld or blank ($size bytes)"
+            fail "$name meld focus repainted cards or blank ($size bytes)"
         fi
     fi
 fi

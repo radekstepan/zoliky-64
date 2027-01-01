@@ -46,7 +46,6 @@ static uint8_t g_meldTile, g_meldMi;
 static uint8_t g_meldFresh;
 static uint8_t g_tableHlShown;
 uint8_t g_flashIndex;
-uint8_t g_flashCi;
 static uint8_t g_meldCi;
 static uint8_t g_handX0;
 static uint8_t g_cpuRight;
@@ -348,19 +347,82 @@ static uint8_t meld_outline(uint8_t i, uint8_t fi)
     return COL_BLACK;
 }
 
-static void draw_meld_card(uint8_t mi, uint8_t ci)
+/* Recolour only a mini card's visible frame cells: the bitmap and interior
+ * glyph cells stay untouched, the high nibble keeps white or light-grey
+ * ghost-joker faces, and overlapped cards hide their right half. Top/bottom
+ * rows are one continuous strip; middle rows show every other column plus
+ * the last card's right edge. Callers have already laid out <= MELD_BANDS. */
+static void meld_recolor_outline(uint8_t mi, uint8_t outline)
 {
-    uint8_t bands, topBand, fi, vis, y, outline;
-    if (mi >= game.meldCount || ci >= game.meldLen[mi]) return;
-    bands = layout_melds(meld_posX, meld_bandOf);
-    topBand = meld_top_band(bands);
-    fi = focus_meld_index();
-    if (meld_bandOf[mi] < topBand) return;
-    vis = (uint8_t)(meld_bandOf[mi] - topBand);
-    if (vis >= MELD_BANDS) return;
-    outline = meld_outline(mi, fi);
-    y = (uint8_t)(MELD_Y + vis * CARD_MINI_H);
-    card_draw_mini((uint8_t)(MELD_X + meld_posX[mi] + ci * 2), y, &game.melds[mi][ci], outline);
+    uint8_t y, x, len, w;
+    volatile uint8_t r, m;
+    volatile uint8_t *p;
+    y = (uint8_t)(MELD_Y + meld_bandOf[mi] * CARD_MINI_H);
+    x = (uint8_t)(MELD_X + meld_posX[mi]);
+    len = game.meldLen[mi];
+    w = (uint8_t)(len + len + 2);
+    p = (volatile uint8_t *)0xCC00u + (uint16_t)y * 40u;
+    r = 2;
+    m = 2;
+    __asm volatile {
+    mrc_strip:
+        ldy x
+        ldx w
+    mrc_scol:
+        cpy #40
+        bcs mrc_snext
+        lda (p),y
+        and #$f0
+        ora outline
+        sta (p),y
+    mrc_snext:
+        iny
+        dex
+        bne mrc_scol
+        dec r
+        beq mrc_done
+        lda p
+        clc
+        adc #40
+        sta p
+        bcc mrc_mid
+        inc p + 1
+    mrc_mid:
+    mrc_mrow:
+        ldy x
+        ldx len
+    mrc_mleft:
+        cpy #40
+        bcs mrc_mskip
+        lda (p),y
+        and #$f0
+        ora outline
+        sta (p),y
+    mrc_mskip:
+        iny
+        iny
+        dex
+        bne mrc_mleft
+        iny
+        cpy #40
+        bcs mrc_mnext
+        lda (p),y
+        and #$f0
+        ora outline
+        sta (p),y
+    mrc_mnext:
+        lda p
+        clc
+        adc #40
+        sta p
+        bcc mrc_mnoc
+        inc p + 1
+    mrc_mnoc:
+        dec m
+        bne mrc_mrow
+        jmp mrc_strip
+    mrc_done:
+    }
 }
 
 static void draw_table_target(uint8_t target)
@@ -373,8 +435,8 @@ static void draw_table_target(uint8_t target)
     else if (kind == 2) draw_jolly();
 }
 
-/* redraw the stale and new table focus targets; meld outline changes reuse
- * D2_FLASH if the layout fits, otherwise every meld is repainted */
+/* recolour the stale and new table focus targets' borders directly; layouts
+ * taller than MELD_BANDS still repaint all melds so the visible band scrolls */
 static bool sync_table_highlight(void)
 {
     uint8_t old = g_tableHlShown;
@@ -383,6 +445,7 @@ static bool sync_table_highlight(void)
     {
         uint8_t oldK = (old != 0xFF) ? table_target_kind(old) : 0;
         uint8_t neuK = (neu != 0xFF) ? table_target_kind(neu) : 0;
+        uint8_t fi = focus_meld_index();
         bool oldMeld = oldK >= 3;
         bool neuMeld = neuK >= 3;
         if ((oldMeld || neuMeld) && layout_melds(meld_posX, meld_bandOf) > MELD_BANDS) {
@@ -392,17 +455,10 @@ static bool sync_table_highlight(void)
         }
         if (old != 0xFF && !oldMeld) draw_table_target(old);
         if (neu != 0xFF && !neuMeld) draw_table_target(neu);
-        if (oldMeld || neuMeld) {
-            if (oldMeld && neuMeld) {
-                g_flashIndex = (uint8_t)(oldK - 3);
-                g_cpuFlashBase = (uint8_t)(neuK - 3);
-            } else {
-                g_flashIndex = (uint8_t)((oldMeld ? oldK : neuK) - 3);
-                g_cpuFlashBase = 0xFE;
-            }
-            g_flashCi = 0;
-            g_dirty2 |= D2_FLASH;
-        }
+        if (oldMeld)
+            meld_recolor_outline((uint8_t)(oldK - 3), meld_outline((uint8_t)(oldK - 3), fi));
+        if (neuMeld)
+            meld_recolor_outline((uint8_t)(neuK - 3), meld_outline((uint8_t)(neuK - 3), fi));
         g_tableHlShown = neu;
     }
     return true;
@@ -872,17 +928,13 @@ void game_render_next(void)
     }
     if (g_dirty2 & D2_FLASH) {
         if (g_flashIndex < game.meldCount) {
-            draw_meld_card(g_flashIndex, g_flashCi);
-            g_flashCi++;
-            if (g_flashCi >= game.meldLen[g_flashIndex]) {
-                g_flashCi = 0;
-                /* 0xFF: CPU flash continues to the last meld;
-                 * other: jump to queued meld (or 0xFE stop after this one). */
-                if (g_cpuFlashBase != 0xFF) {
-                    g_flashIndex = g_cpuFlashBase;
-                    g_cpuFlashBase = 0xFE;
-                } else g_flashIndex++;
+            if (layout_melds(meld_posX, meld_bandOf) > MELD_BANDS) {
+                mark_melds_full();
+                g_dirty2 &= (uint8_t)~D2_FLASH;
+                return;
             }
+            meld_recolor_outline(g_flashIndex, meld_outline(g_flashIndex, focus_meld_index()));
+            g_flashIndex++;
         }
         if (g_flashIndex >= game.meldCount) g_dirty2 &= (uint8_t)~D2_FLASH;
         return;
@@ -911,7 +963,6 @@ void game_schedule_full(void)
     g_meldTile = 0; g_meldMi = 0xFF; g_meldFresh = 0;
     g_tableHlShown = 0xFF;
     g_flashIndex = 0;
-    g_flashCi = 0;
     g_meldCi = 0;
     g_cpuRight = 0xFF;
 }
@@ -1040,12 +1091,13 @@ uint8_t ui_hook_wrap_test(void)
 #endif
 
 #if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 33)
-/* 0.1.38 regression: moving table focus between two melds must redraw only
- * the stale and new meld cards (one per frame via D2_FLASH), not clear and
- * repaint every meld: 1 highlight-sync job + 2*3 card jobs = 7 jobs */
+/* regression: moving table focus between two melds must recolour only the
+ * stale and new melds' visible frame cells in one job -- no card bitmap or
+ * interior cell is repainted */
 uint8_t ui_hook_meld_focus_test(void)
 {
     uint8_t m, c, n = 0;
+    /* meld0 TL border cell/bitmap at (col 11,row 4); meld1 at col 20 */
     memset(&game, 0, sizeof(game));
     game.turn = TURN_HUMAN;
     game.phase = PHASE_ACTION;
@@ -1066,16 +1118,17 @@ uint8_t ui_hook_meld_focus_test(void)
     game_schedule_full();
     while ((g_dirty | g_dirty2) && n < 120) { game_render_next(); n++; }
     if (g_dirty | g_dirty2) return 0;
+    if (*(volatile uint8_t *)0xCCABu != 0x13 ||
+        *(volatile uint8_t *)0xCCB4u != 0x10) return 0;
+    *(volatile uint8_t *)0xE558u = 0x5A;
     g_tableFocus = (uint8_t)(g_tableFocus + 1);
     g_dirty |= DIRTY_TABLE_HL;
     n = 0;
-    while ((g_dirty | g_dirty2) && n < 20) {
-        game_render_next();
-        if (n == 0 && (g_flashIndex != 0 || g_cpuFlashBase != 1 ||
-                       !(g_dirty2 & D2_FLASH))) return 0;
-        n++;
-    }
-    if (n != 7 || (g_dirty | g_dirty2)) return 0;
+    while ((g_dirty | g_dirty2) && n < 20) { game_render_next(); n++; }
+    if (n != 1 || (g_dirty | g_dirty2)) return 0;
+    if (*(volatile uint8_t *)0xCCABu != 0x10 ||
+        *(volatile uint8_t *)0xCCB4u != 0x13) return 0;
+    if (*(volatile uint8_t *)0xE558u != 0x5A) return 0;
     game_schedule_full();
     return 1;
 }
