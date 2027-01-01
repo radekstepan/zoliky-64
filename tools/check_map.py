@@ -202,6 +202,31 @@ def main():
                 % (sec_name, sec_start, sec_end, reg_name, reg_start, reg_end)
             )
 
+    # IEC timing code: the wait_line_t poll loop must stay on one 6502 page
+    # (no page-cross branch penalty) and iec_writeb must be 64-byte aligned so
+    # its bit loop never crosses a page either.
+    def code_obj(name):
+        return [
+            o for o in objects
+            if o[2] == name and o[3] == "NATIVE_CODE" and o[4] in ("code", "ai_code")
+        ]
+
+    wt = code_obj("wait_line_t")
+    wb = code_obj("iec_writeb")
+    # Minimal diagnostic builds dead-strip the IEC/storage layer entirely.
+    if wt or wb:
+        if len(wt) != 1:
+            die("expected one wait_line_t code object, found %d" % len(wt))
+        if (wt[0][0] >> 8) != ((wt[0][1] - 1) >> 8):
+            die(
+                "wait_line_t ($%04X-$%04X) crosses a 6502 page boundary"
+                % (wt[0][0], wt[0][1])
+            )
+        if len(wb) != 1:
+            die("expected one iec_writeb code object, found %d" % len(wb))
+        if wb[0][0] % 64 != 0:
+            die("iec_writeb starts at $%04X, not 64-byte aligned" % wb[0][0])
+
     if "main" not in regions:
         die("missing main region")
     stack_start, stack_end, stack_typ = sections["stack"]

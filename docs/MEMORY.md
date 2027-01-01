@@ -18,15 +18,15 @@ the VIC's video memory.
 | `$0200–$03FF` | 512 B | KERNAL/DOS buffers (used by the stock KERNAL LOAD at boot); `$0314/$0315` hold the KERNAL-mode IRQ vector (`music_irq_kernal`) | always RAM |
 | `$0400–$07FF` | 1 024 B | BAL8TRO runtime image: writable player state `$0400–$046C` (109 B) plus relocated handler/frequency tables, sequences, order streams and patterns 0–3,9 from `$046D`; 1 022 of 1 024 bytes used. Copied here at boot from `mus_boot` | always RAM |
 | `$0801–$0852` | 82 B | BASIC `SYS` stub + Oscar64 startup code (`$0853–$087F` unused gap before code) | always RAM |
-| `$0880–$9AAA` | 37 419 B | `code` – engine, main AI planner (`build_plan`/`pick_discard` and CPU glue), UI/text, renderer, sound, custom IEC/storage, validation, font/asset data inlined by the compiler | always RAM |
-| `$9AAB–$A210` | 1 894 B | `data` – read-only tables (including the 69 B save scalar-limit table), the packed `STOCK` header strip, win-screen confetti colour table, action-bar colour/length tables, strings and inlined assets | always RAM |
-| `$A211–$A260` | 80 B | Free padding before the stack region (the empty `bss` section leaves all of it free; stack starts at `$A261`) | always RAM |
-| `$A261–$A50B` | 683 B | Soft stack budget (`#pragma stacksize(683)`): 251 B STACK section `$A261–$A35C` (249 B usable for dynamic frames; worst path 0 B, margin 249 B), 423 B compiler static frames `$A35C–$A503` (after local scratch moved into `ai_ram`; includes the 16 B selected-id array in `enter_table_zone()`) and 9 B `sstack` at `$A503–$A50C`; `heap` size is 0 | always RAM |
+| `$0880–$9820` | 36 769 B | `code` – engine, main AI planner (`build_plan`/`pick_discard` and CPU glue), UI/text, renderer, sound, custom IEC/storage, validation, font/asset data inlined by the compiler | always RAM |
+| `$9821–$9F86` | 1 894 B | `data` – read-only tables (including the 69 B save scalar-limit table), the packed `STOCK` header strip, win-screen confetti colour table, action-bar colour/length tables, strings and inlined assets | always RAM |
+| `$9F87–$A260` | 730 B | Free padding before the stack region (the empty `bss` section leaves all of it free; stack starts at `$A261`) | always RAM |
+| `$A261–$A50B` | 683 B | Soft stack budget (`#pragma stacksize(683)`): 252 B STACK section `$A261–$A35C` (250 B usable for dynamic frames; worst path 0 B, margin 250 B), 422 B compiler static frames `$A35D–$A502` (after local scratch moved into `ai_ram`; includes the 16 B selected-id array in `enter_table_zone()`) and 9 B `sstack` at `$A503–$A50C`; `heap` size is 0 | always RAM |
 | `$A50C–$A51A` | 15 B | `ro_gap_low` – `v_cont` card-container descriptor table (region `$A50C–$A51B`, immediately before `bss_ai`) | RAM under BASIC ROM (visible in `$01=$35` and `$36`) |
-| `$A51B–$A59C` | 130 B | `ro_gap_ai` – packed read-only tables at the start of the `bss_ai` region: `expand_nibble` (16 B), `settings_msg` (9 B), `help_lines` (96 B) and `already_drew_msg` (9 B) | RAM under BASIC ROM (visible in `$01=$35` and `$36`) |
-| `$A59D–$AE12` | 2 166 B | `bss_ai` section – relocatable working memory: `ai_ram` 2 019 B at `$A630–$AE13` (392 candidate masks + packed meta byte, three 16-state beam arrays, discard/visibility bitsets, working hand, table override and scratch plan) plus 147 B of relocated UI/sound/cfg/input/storage/AI state, diagnostics, save status and scheduler state; not zeroed at startup, every field initialised before use. Region `$A51B–$BA00` | RAM under BASIC ROM (visible in `$01=$35` and `$36`) |
-| `$AE13–$B9D3` | 3 009 B | `ai_code` section – Hard AI helpers and draw-choice code (`ai_cpu_draw_choice`, `hand_attrs`, `gen_set_combo`, `gen_add`, `gen_run_interval`, `try_run_pts`, `can_add_to_meld`, `plan_layoffs`, `make_swap_hand`, `find_swap_for_meld` and outlined code) plus the UI `action_recolor()` colour-only highlighter and `diag_draw_joy()` diagnostic helper, placed after `bss_ai` inside the `$A51B–$BA00` region; never overlaps `ai_scratch()` save staging | RAM under BASIC ROM (visible in `$01=$35` and `$36`) |
-| `$B9D4–$B9FF` | 44 B | Free before `mus_r1` at `$BA00` (production ends `$B9D4`; scripted hook builds end between `$B9D4` and `$B9DC`; `bss_ai` remains 2 166 B and all hot globals stay promoted to zero page) | RAM under BASIC ROM |
+| `$A51B–$A593` | 121 B | `ro_gap_ai` – packed read-only tables at the start of the `bss_ai` region: `expand_nibble` (16 B), `settings_msg` (9 B) and `help_lines` (96 B); `already_drew_msg` was removed with the stock/pile table targets | RAM under BASIC ROM (visible in `$01=$35` and `$36`) |
+| `$A594–$AE08` | 2 165 B | `bss_ai` section – relocatable working memory: `ai_ram` 2 019 B at `$A626–$AE09` (392 candidate masks + packed meta byte, three 16-state beam arrays, discard/visibility bitsets, working hand, table override and scratch plan) plus 146 B of relocated UI/sound/cfg/input/storage/AI state, diagnostics, save status and scheduler state; not zeroed at startup, every field initialised before use. Region `$A51B–$BA00` | RAM under BASIC ROM (visible in `$01=$35` and `$36`) |
+| `$AE09–$B9C9` | 3 009 B | `ai_code` section – Hard AI helpers and draw-choice code (`ai_cpu_draw_choice`, `hand_attrs`, `gen_set_combo`, `gen_add`, `gen_run_interval`, `try_run_pts`, `can_add_to_meld`, `plan_layoffs`, `make_swap_hand`, `find_swap_for_meld` and outlined code) plus the UI `action_recolor()` colour-only highlighter and `diag_draw_joy()` diagnostic helper, placed after `bss_ai` inside the `$A51B–$BA00` region; never overlaps `ai_scratch()` save staging | RAM under BASIC ROM (visible in `$01=$35` and `$36`) |
+| `$B9CA–$B9FF` | 54 B | Free before `mus_r1` at `$BA00` (production ends `$B9CA`; scripted hook builds end at `$B9CA`; `bss_ai` remains 2 165 B and all hot globals stay promoted to zero page) | RAM under BASIC ROM |
 | `$BA00–$BFFF` | 1 536 B | `mus_r1` – relocated BAL8TRO player code `$BA00–$BE5D`, handler/frequency-mode low table `$BE5E–$BE72`, note-frequency table `$BE73–$BF32`, patterns 4,5,6,7,8,11 from `$BF33` (1 529 of 1 536 bytes used) | RAM under BASIC ROM (visible in `$01=$35` and `$36`) |
 | `$C000–$C01C` | 29 B | `ro_gap_mid` – `dot_pat` (8 B), `suit_chars` (4 B) and `hex_chars` (17 B) read-only tables (region `$C000–$C01D`, immediately before `bss_high`) | always RAM |
 | `$C01D–$C083` | 103 B | `ro_gap_hi` – packed read-only tables at the start of the `bss_high` region: `loading_msg` (22 B), `res_msgs` (54 B), `cpu_thinking_msg` (19 B) and `back_lat` (8 B) | always RAM |
@@ -42,10 +42,10 @@ the VIC's video memory.
 | `$FFC0–$FFF9` | 58 B | Unused tail of the bitmap block | RAM under KERNAL ROM |
 | `$FFFA–$FFFF` | 6 B | CPU vectors: NMI/RESET (`$FFFA–$FFFD`) point at `rti_opcode` (`RTI`); RAM IRQ vector `$FFFE–$FFFF` points at `music_irq_hw` (used while `$01=$35`; in `$36` KERNAL mode the ROM vector runs and calls `$0314` = `music_irq_kernal`) | RAM under KERNAL ROM |
 
-Counted total: `code+data+bss` = 39 313 B plus the 683 B soft stack = 39 996 B
-in the main program (region `$0880–$A50C`, 80 B free before the stack region),
-`ro_gap_ai` 130 B + `bss_ai` 2 166 B + `ai_code` 3 009 B (sections inside region
-`$A51B–$BA00`, 44 B free before `mus_r1`, including the 2 019 B `ai_ram`),
+Counted total: `code+data+bss` = 38 663 B plus the 683 B soft stack = 39 346 B
+in the main program (region `$0880–$A50C`, 730 B free before the stack region),
+`ro_gap_ai` 121 B + `bss_ai` 2 165 B + `ai_code` 3 009 B (sections inside region
+`$A51B–$BA00`, 54 B free before `mus_r1`, including the 2 019 B `ai_ram`),
 15 B `ro_gap_low` at `$A50C–$A51B`, 29 B `ro_gap_mid` at `$C000–$C01D`,
 103 B `ro_gap_hi` + 1 435 B `bss_high` (sections inside region
 `$C01D–$C622`, 3 B free before `mus_r2`), relocated music runtime 4 062 B
@@ -86,8 +86,8 @@ scripted builds ever declare different layouts.
   the AI/game scratch area may have overwritten it).
 * `mus_r1` occupies its own region `$BA00–$BFFF`. Before it, `ro_gap_low`
   (`$A50C–$A51B`, 15 B) and `ro_gap_ai`+`bss_ai`+`ai_code` (region
-  `$A51B–$BA00`, sections `$A51B–$A59D`, `$A59D–$AE13` and `$AE13–$B9D4`)
-  are physically disjoint, leaving 44 B free before `mus_r1`. `mus_r2`
+  `$A51B–$BA00`, sections `$A51B–$A594`, `$A594–$AE09` and `$AE09–$B9CA`)
+  are physically disjoint, leaving 54 B free before `mus_r1`. `mus_r2`
   (`$C622–$CBFF`), preceded by `ro_gap_mid` (`$C000–$C01D`), `ro_gap_hi`
   (`$C01D–$C084`) and `bss_high` (`$C01D–$C622`, section ending `$C61F`), is
   likewise separate. Production and scripted builds use the same region
@@ -136,21 +136,21 @@ The present layout moves all VIC memory to addresses the linker never uses:
    `ro_gap_hi` packs 103 B of strings/tables at `$C01D–$C084` before
    `bss_high` (`$C084–$C61F`, 1 435 B); its region ends at `$C622`, leaving
    3 B free before the relocated BAL8TRO pattern data at `$C622–$CBFF`.
-4. **AI/working state+code under the BASIC ROM (`$A59D–$B9D4`)** – region
-   `$A51B–$BA00`: `ro_gap_ai` 130 B (`$A51B–$A59D`), the `bss_ai` section
-   `$A59D–$AE13` (2 166 B: 2 019 B `ai_ram` with a compact 392-candidate table,
-   three 16-state beam arrays and scratch plan, plus 147 B relocated
+4. **AI/working state+code under the BASIC ROM (`$A594–$B9CA`)** – region
+   `$A51B–$BA00`: `ro_gap_ai` 121 B (`$A51B–$A594`), the `bss_ai` section
+   `$A594–$AE09` (2 165 B: 2 019 B `ai_ram` with a compact 392-candidate table,
+   three 16-state beam arrays and scratch plan, plus 146 B relocated
    UI/sound/cfg/input/storage/AI state and diagnostics) and the `ai_code`
-   section `$AE13–$B9D4` (3 009 B: Hard AI helpers/draw-choice code plus the
+   section `$AE09–$B9CA` (3 009 B: Hard AI helpers/draw-choice code plus the
    UI `action_recolor()` and `diag_draw_joy()` helpers, placed after `bss_ai`
-   so save staging in `ai_scratch()` cannot overwrite it). 44 B remains free
+   so save staging in `ai_scratch()` cannot overwrite it). 54 B remains free
    before `mus_r1`; all of `$A000–$BFFF` is RAM in both `$01=$35` and `$36`.
-5. **Program in `$0880–$A210`** – 39 313 B of code and read-only data (empty
-   default `bss`) plus a 683 B soft stack (`#pragma stacksize(683)`), 80 B
+5. **Program in `$0880–$9F86`** – 38 663 B of code and read-only data (empty
+   default `bss`) plus a 683 B soft stack (`#pragma stacksize(683)`), 730 B
    free before the stack region. Heap size is 0 (`#pragma heapsize(0)`),
-   there is no `malloc` anywhere. The STACK section is 251 B (249 B usable
-   dynamic frames; worst call path 0 B, margin 249 B), compiler static frames
-   are 423 B (`$A35C–$A503`) and `sstack` is 9 B; the old exact-DP solver and
+   there is no `malloc` anywhere. The STACK section is 252 B (250 B usable
+   dynamic frames; worst call path 0 B, margin 250 B), compiler static frames
+   are 422 B (`$A35D–$A503`) and `sstack` is 9 B; the old exact-DP solver and
    its 14-frame static array are gone, replaced by the bounded 16-state beam
    in `ai_ram` and `AiMove` scratch in `bss_ai`/`bss_high`.
 6. **Music runtime at `$0400–$07FF`, `$BA00–$BFFF`, `$C622–$CBFF`** – the
@@ -241,37 +241,37 @@ declares the regions (all physically disjoint and checked per build by
 
 * `tests/vice/script_main.c` uses the same regions and the same music/VIC
   placement; scripted test code simply fills more of the free area in `main`.
-  Production uses a 683 B soft stack (`$A261–$A50B`; 251 B STACK section
-  `$A261–$A35C` with 249 B usable, 423 B static frames, 9 B `sstack` at
+  Production uses a 683 B soft stack (`$A261–$A50B`; 252 B STACK section
+  `$A261–$A35C` with 250 B usable, 422 B static frames, 9 B `sstack` at
   `$A503–$A50C`); scripted builds use the same 683 B budget (`22_read_wedge`
-  247 B usable, `27_cpu_ai_budget` 199 B, `46_ghost_suit` 283 B,
-  `19_cpu_ai_hard` 285 B, `47_select_toggle` 285 B,
-  `38_meld_focus_redraw` 285 B). The tightest scripted builds by free bytes are
-  `38_meld_focus_redraw` (step 33), `22_read_wedge` (step 99, which
-  preserves the boot config/save probes) and `44_joker_add` (step 44), ending
-  at `$A25E` / `$A23C` / `$A232`, leaving 3 B / 37 B / 47 B before `$A261`;
-  they total 37 496 B / 37 462 B / 37 433 B code, 1 894 B / 1 894 B / 1 913 B
-  data and 0 B BSS. `48_focus_add_jump` (step 48) ends at `$A222` (63 B free;
-  37 425 B code + 1 905 B data), `47_select_toggle` (step 47) ends at `$A221`
-  (64 B free; 37 435 B code + 1 894 B data), `49_round_counter` (step 49)
-  ends at `$A20C` (85 B free; 37 414 B code + 1 894 B data), `45_sort_alt`
-  (step 45) ends at
-  `$A1AE` (179 B free; 37 304 B code + 1 910 B data), `46_ghost_suit` (step
-  46) ends at `$A188` (217 B free; 37 278 B code + 1 898 B data),
-  `30_wide_meld` (step 27) ends at `$A216` (75 B free; 37 424 B code),
-  `31_title_music` (step 28) ends at `$A202` (95 B free), `27_cpu_ai_budget`
-  (step 22) ends at `$A1CB` (150 B free; 37 336 B code + 1 907 B data),
-  `19_cpu_ai_hard` (step 20) ends at `$A1AC` (181 B free; 37 306 B code +
-  1 906 B data), `17_sound_irq_io` ends at `$A1A8` (185 B free; 37 314 B code
-  + 1 894 B data). `ai_code`/`bss_ai` end
-  `$B9D4` in production (`$B9D4`–`$B9DC` in scripted hooks; 44 B / 36 B before
-  `mus_r1` at `$BA00`) and `bss_high` ends `$C61F` (3 B
+  248 B usable, `27_cpu_ai_budget` 200 B, `46_ghost_suit` 284 B,
+  `19_cpu_ai_hard` 286 B, `47_select_toggle` 286 B, `50_meld_nav` 286 B,
+  `38_meld_focus_redraw` 286 B). The tightest scripted builds by free bytes are
+  `50_meld_nav` (step 50), `38_meld_focus_redraw` (step 33) and
+  `22_read_wedge` (step 99, which preserves the boot config/save probes),
+  ending at `$9FF5` / `$9FC8` / `$9FAF`, leaving 620 B / 665 B / 690 B before
+  `$A261`; they total 36 871 B / 36 834 B / 36 809 B code, 1 902 B / 1 894 B /
+  1 894 B data and 0 B BSS. `44_joker_add` (step 44) ends at `$9FAB` (694 B
+  free; 36 786 B code + 1 913 B data), `47_select_toggle` (step 47) ends at
+  `$9F9D` (708 B free; 36 791 B code + 1 894 B data), `48_focus_add_jump`
+  (step 48) ends at `$9F97` (714 B free; 36 774 B code + 1 905 B data),
+  `30_wide_meld` (step 27) ends at `$9F8F` (722 B free; 36 777 B code),
+  `49_round_counter` (step 49) ends at `$9F81` (736 B free; 36 763 B code +
+  1 894 B data), `31_title_music` (step 28) ends at `$9F7E` (739 B free),
+  `45_sort_alt` (step 45) ends at `$9F23` (830 B free; 36 653 B code + 1 910 B
+  data), `19_cpu_ai_hard` (step 20) ends at `$9F25` (828 B free; 36 659 B code
+  + 1 906 B data), `27_cpu_ai_budget` (step 22) ends at `$9F3D` (804 B free;
+  36 682 B code + 1 907 B data), `17_sound_irq_io` ends at `$9F1E` (835 B
+  free; 36 664 B code + 1 894 B data), `46_ghost_suit` (step 46) ends at
+  `$9EFC` (869 B free; 36 626 B code + 1 898 B data). `ai_code` ends at
+  `$B9CA` in production (`$B9D2` in `17_sound_irq_io` / `31_title_music`;
+  54 B / 46 B before `mus_r1` at `$BA00`) and `bss_high` ends `$C61F` (3 B
   before `mus_r2` at `$C622`). Scripted test-only hook/script tables are kept compact
   to preserve this headroom.
 * `bss_ai` is used by `src/game/ai.c` (`ai_ram`, 2 019 bytes at
-  `$A630–$AE13`: 392-entry candidate masks + meta byte; three 16-state beam
+  `$A626–$AE09`: 392-entry candidate masks + meta byte; three 16-state beam
   arrays; discard/visibility bitsets, working hand, table override and scratch
-  plan) and `ai_code` after it (`$AE13–$B9D4`, 3 009 B of non-inlined AI
+  plan) and `ai_code` after it (`$AE09–$B9CA`, 3 009 B of non-inlined AI
   helpers/draw-choice code plus the UI `action_recolor()`/`diag_draw_joy()`
   helpers); the UI modules (shared screen state and the 42 B `tm_msg` in `ui.c`;
   game action/CPU state and `g_msg` in `ui_game.c`; scheduler state in
@@ -280,9 +280,10 @@ declares the regions (all physically disjoint and checked per build by
   `src/c64/storage.c` (`cfg`,
   `save_exists`, `cfg_dirty`/`cfg_status`/`cfg_idle`/`cfg_job`) and `src/c64/input.c`
   (input state, fixed-cadence latch events). `ro_gap_ai` immediately before it
-  (`$A51B–$A59D`, 130 B) holds `expand_nibble` (16 B, shared by title cards
-  and big text), `settings_msg` (9 B), `help_lines` (96 B) and
-  `already_drew_msg` (9 B). `ai_scratch()` returns `&ai_ram` for the
+  (`$A51B–$A594`, 121 B) holds `expand_nibble` (16 B, shared by title cards
+  and big text), `settings_msg` (9 B) and `help_lines` (96 B); the unused
+  `already_drew_msg` string was removed with the stock/pile table targets.
+  `ai_scratch()` returns `&ai_ram` for the
   save-load staging buffer; the relocated state lies outside the 1 173 B
   staged into `ai_ram`, and the validator's 108-byte seen array uses the
   free tail after those staged bytes.
@@ -365,6 +366,7 @@ declares the regions (all physically disjoint and checked per build by
 | 0.1.51 stale joker reps + high-ace order | 39 079 B `code+data+bss` (+ 683 B stack) in `main`, 1 435 B `bss_high` (`$C084–$C61F`), 2 166 B `bss_ai` (`$A59D–$AE13`), 3 052 B `ai_code` (`$AE13–$B9FF`), 15 B `ro_gap_low`, 130 B `ro_gap_ai`, 29 B `ro_gap_mid`, 103 B `ro_gap_hi`, 4 062 B music runtime | 314 B free before stack at `$A261`; code 37 185 B (−210), data 1 894 B, BSS 0; stack 683 B (251 B STACK `$A261–$A35C` with 249 B usable, 423 B static frames, 9 B `sstack`; worst dynamic path 0 B, margin 249 B); `rules_organize()` now clears every run joker representation and rebuilds it from the natural cards on each call (never preserving stale ghost ranks across an added card or a set-to-run reinterpretation: adding `4♣` to a table set of `5♣` + two jokers previously displayed `4,5,5,5`, rebuilt as a canonical same-suit run); `rules_validate()` records the chosen ace-low orientation in zero-page-promoted `r_ace_low` and `rules_organize()` follows it (high-first), keeping a legal high run `3..A` in `3..K,A` order instead of moving Ace low; new host test `rules_organize_stale_jokers_and_high_ace` (60 engine tests); four stale-rep `rules_cases.txt` OUT lines (667, 784, 879, 1409) corrected to canonical organiser output (`cases=1500 val_mismatch=0 org_mismatch=0`); `make`, `make check-map`, `make check-parity`, `make test` (60 engine + 4 ASan UI text tests, 1 500 rules, 401 AI baseline, 200-game battle), `make d64` and full `make vice-test` (49 scenarios, 59/59 checks) passed; `28_frame_budget` 57 jobs worst 19 265 cycles (min 379), `27_cpu_ai_budget` 2 712 923 cycles; scripted tightest `38_meld_focus_redraw` step 33 ends `$A16E` (243 B free, 37 256 B code + 1 894 B data, STACK 286 B usable), `22_read_wedge` step 99 ends `$A14C` (277 B free, 37 222 B code + 1 894 B data, STACK 247 B usable), `44_joker_add` ends `$A13F` (290 B free, 37 190 B code + 1 913 B data, STACK 285 B usable), `48_focus_add_jump` ends `$A135` (300 B free, 37 188 B code + 1 905 B data, STACK 285 B usable), `47_select_toggle` ends `$A131` (304 B free, 37 195 B code + 1 894 B data, STACK 285 B usable), `45_sort_alt` ends `$A0C1` (416 B free, 37 067 B code + 1 910 B data, STACK 285 B usable), `46_ghost_suit` ends `$A09C` (453 B free, 37 042 B code + 1 898 B data, STACK 283 B usable), `30_wide_meld` `$A126` (315 B free), `31_title_music` `$A10F` (338 B free), `27_cpu_ai_budget` `$A0DB` (390 B free, STACK 199 B usable), `19_cpu_ai_hard` `$A0BF` (418 B free, STACK 285 B usable); `ai_code`/`bss_ai` end `$B9FF` (1 B before `mus_r1`), `bss_high` ends `$C61F`, PRG 51 201 B; no overlap |
 | 0.1.52 core property tests + canonical melds | 39 239 B `code+data+bss` (+ 683 B stack) in `main`, 1 435 B `bss_high` (`$C084–$C61F`), 2 166 B `bss_ai` (`$A59D–$AE13`), 3 052 B `ai_code` (`$AE13–$B9FF`), 15 B `ro_gap_low`, 130 B `ro_gap_ai`, 29 B `ro_gap_mid`, 103 B `ro_gap_hi`, 4 062 B music runtime | 154 B free before stack at `$A261`; code 37 345 B (+160), data 1 894 B, BSS 0; stack 683 B (251 B STACK `$A261–$A35C` with 249 B usable, 423 B static frames, 9 B `sstack`; worst dynamic path 0 B, margin 249 B); new C-only `tests/host/test_core.c` + shared `tests/host/meld_invariants.h` (`make core-test`, also in `make test`) cover exhaustive 3 796 valid runs / 377 valid sets, every valid one-card transition incl. set↔run, stale joker reps, 8 000-iteration meld fuzz, crafted CPU lay-off and >4-joker rejection: 5 tests, 217 531 checks / 133 738 organizer calls in <1 s, built/run under ASan/UBSan; `meld_canonical()` also enforced in `ai_battle.c` and `full_random_games`; organizer now validates set joker rank/suit claims, places multi-joker run ends one per end like validation (displayed values equal `rules_validate().points`), rejects >4 jokers (fixes `jstore` overflow found by ASan); 20 exported rule-fixture cases corrected to canonical organizer outputs; host engine tests 61 (`cpu_layoff_repairs_set_to_run_jokers` added); a warm `make test` runs the entire host suite in ~0.4 s; `28_frame_budget` 57 jobs worst 19 305 cycles (min 379), `27_cpu_ai_budget` 2 712 977 cycles; `make d64` and full `make vice-test` (49 scenarios, 59/59 checks) passed; scripted tightest `38_meld_focus_redraw` step 33 ends `$A20E` (83 B free, 37 416 B code + 1 894 B data, STACK 286 B usable), `22_read_wedge` ends `$A1ED` (116 B free, 37 383 B code + 1 894 B data, STACK 247 B usable), `44_joker_add` ends `$A1DF` (130 B free, 37 350 B code + 1 913 B data, STACK 285 B usable), `48_focus_add_jump` `$A1D5` (140 B free), `47_select_toggle` `$A1D1` (144 B free), `45_sort_alt` `$A161` (256 B free), `46_ghost_suit` `$A13C` (293 B free), `30_wide_meld` `$A1C6` (155 B free), `31_title_music` `$A1AF` (178 B free), `27_cpu_ai_budget` `$A17B` (230 B free, STACK 199 B usable), `19_cpu_ai_hard` `$A15F` (258 B free, STACK 285 B usable); `ai_code`/`bss_ai` end `$B9FF`, `bss_high` ends `$C61F`, PRG 51 201 B; no overlap |
 | 0.1.53 pinned-joker additions | 39 313 B `code+data+bss` (+ 683 B stack) in `main`, 1 435 B `bss_high` (`$C084–$C61F`), 2 166 B `bss_ai` (`$A59D–$AE13`), 3 009 B `ai_code` (`$AE13–$B9D4`), 15 B `ro_gap_low`, 130 B `ro_gap_ai`, 29 B `ro_gap_mid`, 103 B `ro_gap_hi`, 4 062 B music runtime | 80 B free before stack at `$A261`; code 37 419 B (+74), data 1 894 B, BSS 0; zero page 120 B `$0080–$00F7` (`r_fixed` at `$C2`); stack 683 B (251 B STACK `$A261–$A35C` with 249 B usable, 423 B static frames, 9 B `sstack`; worst dynamic path 0 B, margin 249 B); `rules_validate_fixed()` pins existing table joker reps for additions (rejects moving a ghost rank/suit: multi-joker melds, mixed pinned/unpinned jokers, 12+ card runs; swaps, 3-card set completion and new jokers on pure melds retained); engine adds, focus scan, CPU addition, AI layoffs and diff_ai use it; matching-joker focus scan moved out-of-line into `rules_has_swap_target()` and `wait_line_t` delay/SEI path compacted so IEC timing code fits one 6502 page with `iec_writeb()` 64-byte aligned at a page offset; `rules_organize()` invalid melds untouched (5 fixture outputs corrected); 62 engine tests (`run_joker_pin_blocks_shifted_add`, `cpu_layoff_keeps_set_jokers`, rewritten 3-card-set undo test); 6 core tests / 224 441 checks / 133 738 organizer calls (`joker_pinned_additions`: 971 allowed / 219 210 rejected); `diff_ai` 401 cases, 0 legal/card/opening regressions, 213 more cards / 188 tied; full `make vice-test` 59/59 checks passed; `27_cpu_ai_budget` 2 718 408 cycles <= 2 948 400, `28_frame_budget` 57 jobs worst 19 297 cycles <= 19 656 (min 379); scripted tightest `38_meld_focus_redraw` step 33 ends `$A25E` (3 B free, 37 496 B code + 1 894 B data, STACK 285 B usable), `22_read_wedge` ends `$A23C` (37 B free, 37 462 B code + 1 894 B data, STACK 247 B usable), `44_joker_add` ends `$A232` (47 B free, 37 433 B code + 1 913 B data, STACK 285 B usable), `48_focus_add_jump` `$A222` (63 B free), `47_select_toggle` `$A221` (64 B free), `30_wide_meld` `$A216` (75 B free), `31_title_music` `$A202` (95 B free), `27_cpu_ai_budget` `$A1CB` (150 B free, STACK 199 B usable), `45_sort_alt` `$A1AE` (179 B free), `19_cpu_ai_hard` `$A1AC` (181 B free), `17_sound_irq_io` `$A1A8` (185 B free), `46_ghost_suit` `$A188` (217 B free); `ai_code`/`bss_ai` end `$B9D4` production (`$B9D4–$B9DC` scripted; 44 B / 36 B before `mus_r1`), `bss_high` ends `$C61F`, PRG 51 201 B; no overlap |
+| 0.1.55 table meld navigation | 38 663 B `code+data+bss` (+ 683 B stack) in `main`, 1 435 B `bss_high` (`$C084–$C61F`), 2 165 B `bss_ai` (`$A594–$AE09`), 3 009 B `ai_code` (`$AE09–$B9CA`), 15 B `ro_gap_low`, 121 B `ro_gap_ai`, 29 B `ro_gap_mid`, 103 B `ro_gap_hi`, 4 062 B music runtime | 730 B free before stack at `$A261`; code 36 769 B (−650), data 1 894 B, BSS 0; zero page 120 B `$0080–$00F7`; stack 683 B (252 B STACK `$A261–$A35C` with 250 B usable, 422 B static frames, 9 B `sstack`; worst dynamic path 0 B, margin 250 B); table zone now focuses melds only (`g_tableFocus` is a meld index; `table_target_count`/`table_target_kind`/`table_focus_kind`/`meld_base_target`/`draw_table_target`, stock/pile/Jolly focus colours and status texts and `already_drew_msg` removed, `ro_gap_ai` 130 → 121 B); Up from hand enters action bar, next Up enters table only when `game.meldCount > 0` (otherwise `SFX_INVALID` stays on action bar) and focuses first meld or the accepting meld for one selected card; Left/Right cycles melds only, Fire adds/swaps on focused meld, Down returns to action bar, undoing the last meld from table falls back to action bar; `sync_table_highlight()` recolours only old/new meld borders; UI shrink shifted IEC code, so `wait_line_t()` is 64-byte aligned and padded to a full 64-byte block (3 NOPs on timeout exit, `$3000–$3040` within one page) and `iec_writeb()` remains 64-byte aligned (`$3040–$308A`); `tools/check_map.py` now enforces both IEC placements (exempting minimal builds that dead-strip the IEC layer); new VICE scenario `50_meld_nav` step 50 drives hand → action bar → meld 0 with stock/pile/Jolly present, wraps melds 0↔1, returns via Down and stays on action bar with no melds; full `make vice-test` 51 scenarios / 61/61 checks passed; `27_cpu_ai_budget` 2 719 149 cycles <= 2 948 400, `28_frame_budget` 57 jobs worst 19 244 cycles <= 19 656 (min 396); `50_meld_nav` tightest scripted build ends `$9FF5` (620 B free, 36 871 B code + 1 902 B data, STACK 286 B usable), `38_meld_focus_redraw` `$9FC8` (665 B free), `22_read_wedge` `$9FAF` (690 B free), `44_joker_add` `$9FAB` (694 B free), `47_select_toggle` `$9F9D` (708 B free), `48_focus_add_jump` `$9F97` (714 B free), `30_wide_meld` `$9F8F` (722 B free), `49_round_counter` `$9F81` (736 B free), `31_title_music` `$9F7E` (739 B free), `27_cpu_ai_budget` `$9F3D` (804 B free, STACK 200 B usable), `45_sort_alt` `$9F23` (830 B free), `19_cpu_ai_hard` `$9F25` (828 B free), `17_sound_irq_io` `$9F1E` (835 B free), `46_ghost_suit` `$9EFC` (869 B free); `ai_code`/`bss_ai` end `$B9CA` production (`$B9D2` in `17_sound_irq_io`/`31_title_music`; 54 B / 46 B before `mus_r1`), `bss_high` ends `$C61F`, PRG 51 201 B; no overlap |
 | 0.1.54 round-counter redraw | 39 313 B `code+data+bss` (+ 683 B stack) in `main`, 1 435 B `bss_high` (`$C084–$C61F`), 2 166 B `bss_ai` (`$A59D–$AE13`), 3 009 B `ai_code` (`$AE13–$B9D4`), 15 B `ro_gap_low`, 130 B `ro_gap_ai`, 29 B `ro_gap_mid`, 103 B `ro_gap_hi`, 4 062 B music runtime | Production layout unchanged from 0.1.53 (80 B free before stack at `$A261`; code 37 419 B, data 1 894 B, BSS 0; zero page 120 B `$0080–$00F7`; stack 683 B: 251 B STACK `$A261–$A35C` with 249 B usable, 423 B static frames, 9 B `sstack`, worst dynamic path 0 B; `ai_code`/`bss_ai` end `$B9D4`, `bss_high` ends `$C61F`, PRG 51 201 B); `cpu_tick()` post-CPU-discard step also sets `DIRTY_TOP0` so `draw_top0()` repaints top-right `ROUND N` after `game_cpu_discard()` increments `game.round` (previously stuck at `ROUND 1` because only full-screen schedules set that bit); the dirty mask stays one immediate `ORA`, so the PRG differs only by that immediate byte and IEC page/alignment layout is unchanged; new VICE scenario `49_round_counter` step 49 plays rounds 1 → 2 → 3 with real inputs and checks the compact digit cell (row 0 col 38 colour `0x76` + `font_glyphs` bitmap) at each round; it blanked on the previous binary; ends `$A20C` (85 B free; 37 414 B code + 1 894 B data, STACK 285 B usable); full `make vice-test` 50 scenarios / 60/60 checks passed; `27_cpu_ai_budget` 2 718 408 cycles <= 2 948 400, `28_frame_budget` 57 jobs worst 19 297 cycles <= 19 656 (min 379); all other scripted maps unchanged; no overlap |
 
 `-Os -Oo -Oz -xz` (size optimisation, outliner, auto zero-page
@@ -414,26 +416,29 @@ mounted as drive 8; `make run` and `./zoliky64.sh` attach
 ## Memory-map maintenance checklist
 
 * `make` and every scripted VICE build (`tests/vice/build_script.sh`) run
-  `tools/check_map.py <map> <asm>`; a layout, music-bound or stack-margin
-  violation fails the build. `make check-map` re-checks the production pair
-  explicitly, and `make test` runs `tools/check_parity.py` to require identical
-  production/scripted region, stack, source-list and flag declarations.
+  `tools/check_map.py <map> <asm>`; a layout, music-bound, IEC-placement or
+  stack-margin violation fails the build. `make check-map` re-checks the
+  production pair explicitly, and `make test` runs `tools/check_parity.py` to
+  require identical production/scripted region, stack, source-list and flag
+  declarations.
 * The checker enforces disjoint physical regions: `main` `$0880–$A50C`,
   `ro_gap_low` `$A50C–$A51B`, `bss_ai` `$A51B–$BA00` (which also holds the
-  130 B `ro_gap_ai` at `$A51B–$A59D`, the 2 166 B `bss_ai` section and the
-  3 009 B `ai_code` section ending `$B9D4`, 44 B free), `mus_r1`
+  121 B `ro_gap_ai` at `$A51B–$A594`, the 2 165 B `bss_ai` section and the
+  3 009 B `ai_code` section ending `$B9CA`, 54 B free), `mus_r1`
   `$BA00–$C000`, `ro_gap_mid` `$C000–$C01D`, `bss_high` `$C01D–$C622` (which
   also holds the 103 B `ro_gap_hi` at `$C01D–$C084`; actual `bss_high`
   section ends `$C61F`, 3 B free), `mus_r2` `$C622–$CC00`, `mus_boot`
   `$CC00–$D000`; the checker validates both packed `ro_gap_ai`/
-  `ro_gap_hi` sections inside their regions, and no section may overlap
-  another, cross a music boundary or reach `$E000`.
-* `bss` is empty in the current layout; the free padding `$A211–$A260` (80 B
+  `ro_gap_hi` sections inside their regions, no section may overlap another,
+  cross a music boundary or reach `$E000`, and when the IEC layer is linked it
+  rejects any `wait_line_t()` spanning two 6502 pages or an `iec_writeb()`
+  start that is not 64-byte aligned.
+* `bss` is empty in the current layout; the free padding `$9F87–$A260` (730 B
   in production) ends before the soft stack at `$A261`. Keep the soft stack at
-  least 683 B: 683 B gives a 251 B STACK section (249 B usable) in production,
-  with 423 B static frames and 9 B `sstack` at `$A503–$A50C`, and the same
-  683 B stack budget in the scripted builds (step 99: 247 B usable, step 22:
-  199 B usable, step 33: 285 B usable). The checker parses the generated
+  least 683 B: 683 B gives a 252 B STACK section (250 B usable) in production,
+  with 422 B static frames and 9 B `sstack` at `$A503–$A50C`, and the same
+  683 B stack budget in the scripted builds (step 99: 248 B usable, step 22:
+  200 B usable, step 33: 286 B usable). The checker parses the generated
   assembly for `SP` frame adjustments and `JSR` call edges, rejects recursive
   cycles, adds the IRQ handler path to `main`'s worst path and requires that
   worst dynamic stack plus a 16 B margin fits the usable STACK section. The
@@ -441,26 +446,28 @@ mounted as drive 8; `make run` and `./zoliky64.sh` attach
   in `ai_ram`, so the current dynamic worst path is 0 B.
 * `$0400–$07FF` belongs to the BAL8TRO runtime; do not reuse it for text or
   scratch. `$BA00–$BFFF` is `mus_r1` and must not overlap `bss_ai`/`ai_code`,
-  `ro_gap_low` or the free 44 B before it; `$C622–$CBFF` is `mus_r2` and must
+  `ro_gap_low` or the free 54 B before it; `$C622–$CBFF` is `mus_r2` and must
   not overlap `bss_high`, `ro_gap_mid` or the 3 B padding before it.
 * Production and scripted builds use the same region declarations: `main` to
   `$A50C`, `ro_gap_low` `$A50C–$A51B`, `ro_gap_ai`/`bss_ai`/`ai_code`
   `$A51B–$BA00`, `ro_gap_mid` `$C000–$C01D`, `ro_gap_hi`/`bss_high`
   `$C01D–$C622`, and the same 683 B stack budget (`$A261–$A50B`). In the
-  tightest scripted builds `38_meld_focus_redraw` (step 33),
-  `22_read_wedge` (step 99, which keeps the boot config/save probes) and
-  `44_joker_add` (step 44) code+data ends at `$A25E` / `$A23C` / `$A232`,
-  leaving 3 B / 37 B / 47 B before the stack (`37 496 B` / `37 462 B` /
-  `37 433 B` code + 1 894 B / 1 894 B / 1 913 B data, empty `bss`);
-  `48_focus_add_jump` step 48 ends at `$A222` (63 B free), `47_select_toggle`
-  step 47 at `$A221` (64 B free), `49_round_counter` step 49 at `$A20C`
-  (85 B free), `30_wide_meld` step 27 at `$A216` (75 B free), `31_title_music` step 28 at `$A202` (95 B free), `27_cpu_ai_budget`
-  step 22 at `$A1CB` (150 B free), `45_sort_alt` step 45 at `$A1AE` (179 B
-  free), `19_cpu_ai_hard` step 20 at `$A1AC` (181 B free), `46_ghost_suit`
-  step 46 at `$A188` (217 B free); production ends at `$A210` with 80 B free
-  (`37 419 B code + 1 894 B data`); `ai_code`/`bss_ai` end `$B9D4` in
-  production (44 B before `mus_r1`) and `bss_high` ends `$C61F` (3 B before
-  `mus_r2`).
+  tightest scripted builds `50_meld_nav` (step 50),
+  `38_meld_focus_redraw` (step 33) and `22_read_wedge` (step 99, which keeps
+  the boot config/save probes) code+data ends at `$9FF5` / `$9FC8` / `$9FAF`,
+  leaving 620 B / 665 B / 690 B before the stack (`36 871 B` / `36 834 B` /
+  `36 809 B` code + 1 902 B / 1 894 B / 1 894 B data, empty `bss`);
+  `44_joker_add` step 44 ends at `$9FAB` (694 B free), `47_select_toggle`
+  step 47 at `$9F9D` (708 B free), `48_focus_add_jump` step 48 at `$9F97`
+  (714 B free), `30_wide_meld` step 27 at `$9F8F` (722 B free),
+  `49_round_counter` step 49 at `$9F81` (736 B free), `31_title_music` step
+  28 at `$9F7E` (739 B free), `27_cpu_ai_budget` step 22 at `$9F3D` (804 B
+  free), `45_sort_alt` step 45 at `$9F23` (830 B free), `19_cpu_ai_hard`
+  step 20 at `$9F25` (828 B free), `46_ghost_suit` step 46 at `$9EFC` (869 B
+  free); production ends at `$9F86` with 730 B free (`36 769 B code + 1 894 B
+  data`); `ai_code` ends `$B9CA` in production (54 B before `mus_r1`; `$B9D2`
+  in `17_sound_irq_io`/`31_title_music`) and `bss_high` ends `$C61F` (3 B
+  before `mus_r2`).
 * `mus_boot` is only a PRG load image at `$CC00–$CFFF`, copied once by
   `music_boot_copy()` before `gfx_init()` clears the colour matrix; never
   call `music_boot_copy()` after startup.

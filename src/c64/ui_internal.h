@@ -170,9 +170,6 @@ void mark_melds_full(void);
 void action_recolor(void);
 void clamp_hand_focus(void);
 void build_actions(void);
-uint8_t table_target_count(void);
-uint8_t table_focus_kind(void);
-uint8_t meld_base_target(void);
 void game_render_next(void);
 void ui_update_sprites(void);
 

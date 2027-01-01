@@ -69,6 +69,9 @@ extern uint8_t ui_hook_ghost_suit_ok(void);
 extern uint8_t ui_hook_select_step(uint8_t phase);
 extern void ui_hook_focus_jump_demo(void);
 extern uint8_t ui_hook_focus_jump_ok(uint8_t phase);
+extern void ui_hook_nav_demo(void);
+extern uint8_t ui_hook_nav_check(uint8_t phase);
+extern void ui_hook_nav_nomeld(void);
 extern void game_start_new(void);
 extern uint8_t ui_hook_screen(void);
 extern uint16_t sound_hook_get_ticks(void);
@@ -570,6 +573,34 @@ fail48:
     }
     return;
 fail49:
+    gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+    for (;;) gfx_wait_frame();
+#elif SCRIPT_STEP == 50
+    /* hand -> action bar -> table must focus table melds only: with stock,
+     * discard and a face-up Jolly Card present, Up twice lands on meld 0,
+     * Right/Left cycle only the two melds, Down returns to the action bar,
+     * and Up with no melds stays on the action bar (fail blanks the screen) */
+    switch (f) {
+    case 40: ui_hook_nav_demo(); break;
+    case 60: input_inject(EV(IN_UP)); break;      /* hand -> actions */
+    case 70: if (!ui_hook_nav_check(0)) goto fail50; break;
+    case 72: input_inject(EV(IN_UP)); break;      /* actions -> meld 0 */
+    case 82: if (!ui_hook_nav_check(1)) goto fail50; break;
+    case 84: input_inject(EV(IN_RIGHT)); break;   /* meld 0 -> meld 1 */
+    case 94: if (!ui_hook_nav_check(2)) goto fail50; break;
+    case 96: input_inject(EV(IN_RIGHT)); break;   /* wrap -> meld 0 */
+    case 106: if (!ui_hook_nav_check(1)) goto fail50; break;
+    case 108: input_inject(EV(IN_LEFT)); break;   /* wrap -> meld 1 */
+    case 118: if (!ui_hook_nav_check(2)) goto fail50; break;
+    case 120: input_inject(EV(IN_DOWN)); break;   /* table -> actions */
+    case 130: if (!ui_hook_nav_check(0)) goto fail50; break;
+    case 132: ui_hook_nav_nomeld(); break;
+    case 134: input_inject(EV(IN_UP)); break;     /* no melds: stay actions */
+    case 144: if (!ui_hook_nav_check(3)) goto fail50; break;
+    default: return;
+    }
+    return;
+fail50:
     gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
     for (;;) gfx_wait_frame();
 #endif

@@ -44,9 +44,10 @@ Ultimate-specific hardware or APIs.
   selection and table meld borders update without card-face repaint flash),
   top-bar `ROUND N` counter repainting as the CPU advances the round,
   meld organisation that recomputes joker faces from natural cards (no stale
-  ghost ranks after a set/run reinterpretation), table focus that jumps to
-  the first meld accepting a single selected card
-  when navigating up, felt dither, a horizontal felt slide-in/deal animation
+  ghost ranks after a set/run reinterpretation), meld-only table navigation
+  that jumps to the first meld accepting a single selected card when
+  navigating up (stock/pile/Jolly stay on the action bar and D/P/J hotkeys),
+  felt dither, a horizontal felt slide-in/deal animation
   when a new game starts and animated hardware-sprite confetti
   falling top-to-bottom across the full win screen, hardware sprite arrow over
   the focused card, separate title, help,
@@ -124,10 +125,11 @@ disappear when VICE exits.
 | Select / confirm / activate | `SPACE` or `RETURN` | Fire |
 | Cancel / deselect / back | `DEL` | — (keyboard) |
 | Draw from stock | `D` | Action bar → `DRAW` + Fire |
-| Take top discard / add to meld | `P` | Action bar / table + Fire |
+| Take top discard | `P` | Action bar → `TAKE PILE` + Fire |
+| Add to meld | Table meld + Fire | Table meld + Fire |
 | Meld selected cards | `M` | Action bar → `MELD` + Fire |
 | Discard focused/selected card | `X` | Action bar → `DISCARD` + Fire |
-| Take Jolly Card | `J` | Table `JOLLY` / action bar |
+| Take Jolly Card | `J` | Action bar → `JOLLY` + Fire |
 | Undo draw / take back melds | `U` | Action bar → `UNDO` |
 | Sort hand | `S` | Action bar → `SORT` |
 | Help / rules | `H` or `F1` | — |
@@ -136,11 +138,15 @@ disappear when VICE exits.
 Game keys: in the hand zone Left/Right moves the arrow (wrapping from the
 first card to the last and back), Fire selects cards (they lift and turn
 yellow; a selected focused card keeps its yellow outline), Up enters the
-action bar, Down from the table returns. `X` immediately discards the single
-selected card, or the focused hand card when nothing is selected. In the
-table zone Left/Right cycles stock → pile → jolly → melds and Fire acts on
-the focused target; in the action phase with exactly one selected card, Up
-from the action bar jumps straight to the first meld that can take it (or
+action bar, and Up again focuses the table melds when at least one meld is
+on the table (with no melds it stays on the action bar). Down from the table
+returns to the action bar and again to the hand. `X` immediately discards the
+single selected card, or the focused hand card when nothing is selected. Table
+navigation is meld-only: Left/Right cycles the melds and Fire adds/swaps on
+the focused meld; the stock, discard pile and Jolly Card keep their normal
+frames and are used through the action bar (`DRAW`, `TAKE PILE`, `JOLLY`) or
+the `D`/`P`/`J` shortcuts. In the action phase with exactly one selected card,
+Up from the action bar jumps straight to the first meld that can take it (or
 stays on the first meld when none fits). `S` sorts jokers first, then suits in alternating
 red/black colour order (hearts, spades, diamonds, clubs when all four are
 present; the remaining suits still alternate where possible, e.g. H-D-C
@@ -166,7 +172,7 @@ make d64        # create build/zoliky64.d64 (needs VICE's c1541)
 make core-test  # fastest host-C core checks (62 engine + 6 ASan property tests; <1 s, no UI/VICE)
 make test       # map/parity + 62 engine + 6 core property + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
 make ai-battle  # fast host AI battle suite; BATTLE_GAMES=10000 make ai-battle for a long run
-make vice-test  # 60 scripted VICE integration checks (x64sc + c1541)
+make vice-test  # 61 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots

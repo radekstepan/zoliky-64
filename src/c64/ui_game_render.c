@@ -169,10 +169,8 @@ void mark_melds_full(void)
 
 static uint8_t current_table_target(void)
 {
-    uint8_t tc;
-    if (g_zone != ZONE_TABLE) return 0xFF;
-    tc = (uint8_t)(2 + (game.hasBottom ? 1 : 0) + game.meldCount);
-    if (g_tableFocus >= tc) return (uint8_t)(tc - 1);
+    if (g_zone != ZONE_TABLE || game.meldCount == 0) return 0xFF;
+    if (g_tableFocus >= game.meldCount) return (uint8_t)(game.meldCount - 1);
     return g_tableFocus;
 }
 
@@ -223,35 +221,6 @@ static void draw_banner(void)
     }
 }
 
-/* returns the table target kind: 0 stock, 1 discard, 2 jolly, 3+ meld index = kind-3 */
-uint8_t table_target_count(void)
-{
-    return (uint8_t)(2 + (game.hasBottom ? 1 : 0) + game.meldCount);
-}
-
-static uint8_t table_target_kind(uint8_t f)
-{
-    uint8_t tc = table_target_count();
-    if (f >= tc) f = (uint8_t)(tc - 1);
-    if (f == 0) return 0;
-    if (f == 1) return 1;
-    if (game.hasBottom) {
-        if (f == 2) return 2;
-        return (uint8_t)(3 + (f - 3));
-    }
-    return (uint8_t)(3 + (f - 2));
-}
-
-uint8_t table_focus_kind(void)
-{
-    return table_target_kind(g_tableFocus);
-}
-
-uint8_t meld_base_target(void)
-{
-    return (uint8_t)(2 + (game.hasBottom ? 1 : 0));
-}
-
 static void draw_headers(void)
 {
     uint8_t i;
@@ -262,39 +231,24 @@ static void draw_headers(void)
     gfx_text_c6_r1(MELD_X, 3, "MELDS", COL_LTGREEN, bg);
 }
 
-static uint8_t stock_col(void)
-{
-    return (g_zone == ZONE_TABLE && table_focus_kind() == 0) ? COL_YELLOW : COL_LTBLUE;
-}
-
 static void draw_stock(void)
 {
-    card_draw_back(PILE_STOCK_COL, PILE_CARD_ROW, stock_col());
-}
-
-static uint8_t discard_col(void)
-{
-    return (g_zone == ZONE_TABLE && table_focus_kind() == 1) ? COL_CYAN : COL_BLACK;
+    card_draw_back(PILE_STOCK_COL, PILE_CARD_ROW, COL_LTBLUE);
 }
 
 static void draw_discard(void)
 {
     if (game.discardLen > 0) {
-        card_draw_full(PILE_DISC_COL, PILE_CARD_ROW, &game.discard[game.discardLen - 1], discard_col(), 4);
+        card_draw_full(PILE_DISC_COL, PILE_CARD_ROW, &game.discard[game.discardLen - 1], COL_BLACK, 4);
     } else {
         gfx_bar(PILE_DISC_COL, PILE_CARD_ROW, 4, 5, COL_DKGREY, COL_DKGREY);
     }
 }
 
-static uint8_t jolly_col(void)
-{
-    return (g_zone == ZONE_TABLE && table_focus_kind() == 2) ? COL_CYAN : COL_BLACK;
-}
-
 static void draw_jolly(void)
 {
     if (game.hasBottom) {
-        card_draw_full(0, JOLLY_ROW, &game.bottom, jolly_col(), 4);
+        card_draw_full(0, JOLLY_ROW, &game.bottom, COL_BLACK, 4);
         /* redraw the stock so its pile covers the Jolly Card's top row */
         draw_stock();
     } else {
@@ -324,12 +278,8 @@ static uint8_t layout_melds(uint8_t *posX, uint8_t *bandOf)
 
 static uint8_t focus_meld_index(void)
 {
-    uint8_t base = meld_base_target();
-    uint8_t tc = table_target_count();
-    if (g_zone != ZONE_TABLE) return 0xFF;
-    if (g_tableFocus >= tc) return 0xFF;
-    if (g_tableFocus < base) return 0xFF;
-    return (uint8_t)(g_tableFocus - base);
+    if (g_zone != ZONE_TABLE || g_tableFocus >= game.meldCount) return 0xFF;
+    return g_tableFocus;
 }
 
 static uint8_t meld_top_band(uint8_t bands)
@@ -425,42 +375,26 @@ static void meld_recolor_outline(uint8_t mi, uint8_t outline)
     }
 }
 
-static void draw_table_target(uint8_t target)
-{
-    uint8_t kind;
-    if (target >= table_target_count()) return;
-    kind = table_target_kind(target);
-    if (kind == 0) draw_stock();
-    else if (kind == 1) draw_discard();
-    else if (kind == 2) draw_jolly();
-}
-
-/* recolour the stale and new table focus targets' borders directly; layouts
+/* recolour the stale and new focused melds' borders directly; layouts
  * taller than MELD_BANDS still repaint all melds so the visible band scrolls */
 static bool sync_table_highlight(void)
 {
     uint8_t old = g_tableHlShown;
     uint8_t neu = current_table_target();
+    uint8_t fi;
     if (old == neu) return true;
-    {
-        uint8_t oldK = (old != 0xFF) ? table_target_kind(old) : 0;
-        uint8_t neuK = (neu != 0xFF) ? table_target_kind(neu) : 0;
-        uint8_t fi = focus_meld_index();
-        bool oldMeld = oldK >= 3;
-        bool neuMeld = neuK >= 3;
-        if ((oldMeld || neuMeld) && layout_melds(meld_posX, meld_bandOf) > MELD_BANDS) {
-            mark_melds_full();
-            g_tableHlShown = neu;
-            return true;
-        }
-        if (old != 0xFF && !oldMeld) draw_table_target(old);
-        if (neu != 0xFF && !neuMeld) draw_table_target(neu);
-        if (oldMeld)
-            meld_recolor_outline((uint8_t)(oldK - 3), meld_outline((uint8_t)(oldK - 3), fi));
-        if (neuMeld)
-            meld_recolor_outline((uint8_t)(neuK - 3), meld_outline((uint8_t)(neuK - 3), fi));
+    if ((old != 0xFF || neu != 0xFF) &&
+        layout_melds(meld_posX, meld_bandOf) > MELD_BANDS) {
+        mark_melds_full();
         g_tableHlShown = neu;
+        return true;
     }
+    fi = focus_meld_index();
+    if (old != 0xFF && old < game.meldCount)
+        meld_recolor_outline(old, meld_outline(old, fi));
+    if (neu != 0xFF && neu < game.meldCount)
+        meld_recolor_outline(neu, meld_outline(neu, fi));
+    g_tableHlShown = neu;
     return true;
 }
 
@@ -630,41 +564,16 @@ static const char *status_default(uint8_t *kc)
         *kc = COL_CYAN;
         return "WATCH THE TABLE - CPU IS PLAYING";
     }
-    if (g_zone == ZONE_TABLE) {
-        uint8_t kind = table_focus_kind();
+    if (g_zone == ZONE_TABLE && game.meldCount > 0) {
+        uint8_t mi = (g_tableFocus < game.meldCount) ? g_tableFocus : 0;
+        MeldInfo r = rules_validate(game.melds[mi], game.meldLen[mi]);
         *kc = COL_CYAN;
-        if (kind == 0) {
-            text_reset(&sbuf);
-            text_app(&sbuf, "STOCK: ");
-            text_appu(&sbuf, game.deckLen);
-            if (game.phase == PHASE_DRAW) text_app(&sbuf, " - FIRE OR D: DRAW");
-            else text_app(&sbuf, " CARDS");
-        } else if (kind == 1) {
-            if (game.discardLen > 0) {
-                text_reset(&sbuf);
-                text_app(&sbuf, "PILE: ");
-                text_app_card(&sbuf, &game.discard[game.discardLen - 1]);
-                if (game.phase == PHASE_DRAW && game.round >= 3) text_app(&sbuf, " - FIRE OR P: TAKE IT");
-                else text_app(&sbuf, " - TOP CARD");
-            } else {
-                return "DISCARD PILE IS EMPTY";
-            }
-        } else if (kind == 2) {
-            text_reset(&sbuf);
-            text_app(&sbuf, "JOLLY CARD: ");
-            text_app_card(&sbuf, &game.bottom);
-            if (game_can_take_jolly(&game)) text_app(&sbuf, " - FIRE OR J: TAKE IT!");
-            else text_app(&sbuf, " - JOLLY HAND CARD");
-        } else {
-            uint8_t mi = (uint8_t)(kind - 3);
-            MeldInfo r = rules_validate(game.melds[mi], game.meldLen[mi]);
-            text_reset(&sbuf);
-            text_app(&sbuf, "MELD ");
-            text_appu(&sbuf, (uint8_t)(mi + 1));
-            text_app(&sbuf, (r.type == MELD_RUN) ? " RUN " : " SET ");
-            text_appu(&sbuf, r.points);
-            text_app(&sbuf, "P - FIRE: ADD OR SWAP");
-        }
+        text_reset(&sbuf);
+        text_app(&sbuf, "MELD ");
+        text_appu(&sbuf, (uint8_t)(mi + 1));
+        text_app(&sbuf, (r.type == MELD_RUN) ? " RUN " : " SET ");
+        text_appu(&sbuf, r.points);
+        text_app(&sbuf, "P - FIRE: ADD OR SWAP");
         return sbuf.data;
     }
     if (game.phase == PHASE_DRAW) {
@@ -673,7 +582,7 @@ static const char *status_default(uint8_t *kc)
             *kc = COL_YELLOW;
             return "JOLLY HAND READY! PRESS J OR FIRE";
         }
-        return "DRAW: D=STOCK  P=TAKE PILE  UP=TABLE";
+        return "DRAW: D=STOCK  P=TAKE PILE  UP=MELDS";
     }
     {
         uint8_t sc = count_selected();
@@ -1112,7 +1021,7 @@ uint8_t ui_hook_meld_focus_test(void)
     screen = SCR_GAME;
     g_zone = ZONE_TABLE;
     g_handFocus = 0;
-    g_tableFocus = meld_base_target();
+    g_tableFocus = 0;
     g_actionFocus = 0;
     sel_clear();
     game_schedule_full();

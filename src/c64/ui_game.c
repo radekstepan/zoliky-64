@@ -16,8 +16,6 @@
 
 #pragma data( data )
 static const char *const take_round_msg = "TAKE PILE FROM ROUND 3 ON";
-#pragma data( ro_gap_ai )
-static const char already_drew_msg[] = "YOU DREW";
 #pragma data( ro_gap_hi )
 const char cpu_thinking_msg[] = "CPU IS THINKING...";
 #pragma data( ro_gap_hi )
@@ -369,6 +367,14 @@ static void do_undo(void)
     if (r == GAME_UNDO_MELDS) {
         g_set_msg("MELDS TAKEN BACK", COL_LTGREEN, 50);
         clamp_hand_focus();
+        if (g_zone == ZONE_TABLE) {
+            if (game.meldCount == 0) {
+                g_zone = ZONE_ACTIONS;
+                g_actionFocus = 0;
+            } else if (g_tableFocus >= game.meldCount) {
+                g_tableFocus = (uint8_t)(game.meldCount - 1);
+            }
+        }
         mark_melds_full();
     } else {
         g_set_msg((r == GAME_UNDO_DRAW) ? "DRAW UNDONE" : "JOLLY CARD RETURNED",
@@ -453,20 +459,17 @@ static void toggle_hand_card(void)
 
 static void enter_table_zone(void)
 {
-    uint8_t tc = table_target_count();
-    g_zone = ZONE_TABLE;
-    if (game.phase == PHASE_DRAW) {
-        if (game_can_take_jolly(&game) && game.hasBottom) g_tableFocus = 2;
-        else if (game.discardLen > 0 && game.round >= 3) g_tableFocus = 1;
-        else g_tableFocus = 0;
-    } else {
-        uint8_t ids[MAX_HAND];
-        uint8_t mi = NO_CARD;
-        if (collect_selected(ids) == 1) mi = game_find_add_meld(&game, ids[0]);
-        if (mi != NO_CARD) g_tableFocus = (uint8_t)(meld_base_target() + mi);
-        else g_tableFocus = (game.meldCount > 0) ? meld_base_target() : 0;
+    uint8_t mi = NO_CARD;
+    if (game.meldCount == 0) {
+        sfx_play(SFX_INVALID);
+        return;
     }
-    if (g_tableFocus >= tc) g_tableFocus = (uint8_t)(tc - 1);
+    if (game.phase == PHASE_ACTION) {
+        uint8_t ids[MAX_HAND];
+        if (collect_selected(ids) == 1) mi = game_find_add_meld(&game, ids[0]);
+    }
+    g_zone = ZONE_TABLE;
+    g_tableFocus = (mi != NO_CARD) ? mi : 0;
     sfx_play(SFX_SELECT);
     action_recolor();
     g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
@@ -474,23 +477,7 @@ static void enter_table_zone(void)
 
 static void table_activate(void)
 {
-    uint8_t kind = table_focus_kind();
-    if (kind == 0) {
-        if (game.phase == PHASE_DRAW) do_draw(false);
-        else g_set_msg(already_drew_msg, COL_CYAN, 50);
-    } else if (kind == 1) {
-        if (game.phase == PHASE_DRAW) {
-            if (game.round < 3) { sfx_play(SFX_INVALID); g_set_msg(take_round_msg, COL_LTRED, 70); }
-            else if (game.discardLen == 0) { sfx_play(SFX_INVALID); g_set_msg(res_text(RES_ERR_NO_DISCARD), COL_LTRED, 60); }
-            else do_draw(true);
-        } else {
-            g_set_msg(already_drew_msg, COL_CYAN, 50);
-        }
-    } else if (kind == 2) {
-        do_jolly();
-    } else {
-        do_add_to_meld((uint8_t)(kind - 3));
-    }
+    do_add_to_meld(g_tableFocus);
 }
 
 /* ---------------- CPU turn driver ---------------- */
@@ -614,8 +601,6 @@ static void cpu_tick(void)
 
 static void game_handle_input(void)
 {
-    uint8_t tc;
-
     /* overlay hotkeys work any time */
     if (input_event(IN_HELP)) { ui_enter_help(SCR_GAME, 0); return; }
     if (input_event(IN_MENU)) { ui_enter_menu(); return; }
@@ -659,8 +644,13 @@ static void game_handle_input(void)
         if (input_event(IN_UNDO)) { do_undo(); return; }
     }
 
-    tc = table_target_count();
-    if (g_tableFocus >= tc) g_tableFocus = (uint8_t)(tc - 1);
+    if (g_zone == ZONE_TABLE && game.meldCount == 0) {
+        g_zone = ZONE_ACTIONS;
+        g_actionFocus = 0;
+        sfx_play(SFX_SELECT);
+        action_recolor();
+        g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
+    }
 
     switch (g_zone) {
     case ZONE_HAND:
@@ -691,13 +681,18 @@ static void game_handle_input(void)
         break;
     case ZONE_TABLE:
         if (input_event(IN_LEFT)) {
-            if (g_tableFocus > 0) g_tableFocus--; else g_tableFocus = (uint8_t)(tc - 1);
-            sfx_play(SFX_SELECT);
-            g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
+            if (game.meldCount > 1) {
+                if (g_tableFocus > 0) g_tableFocus--; else g_tableFocus = (uint8_t)(game.meldCount - 1);
+                sfx_play(SFX_SELECT);
+                g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
+            }
         } else if (input_event(IN_RIGHT)) {
-            g_tableFocus = (uint8_t)((g_tableFocus + 1) % tc);
-            sfx_play(SFX_SELECT);
-            g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
+            if (game.meldCount > 1) {
+                if ((uint8_t)(g_tableFocus + 1) < game.meldCount) g_tableFocus++;
+                else g_tableFocus = 0;
+                sfx_play(SFX_SELECT);
+                g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
+            }
         } else if (input_event(IN_FIRE)) {
             table_activate();
         } else if (input_event(IN_DOWN)) {
@@ -983,11 +978,66 @@ void ui_hook_focus_jump_demo(void)
 
 uint8_t ui_hook_focus_jump_ok(uint8_t phase)
 {
-    uint8_t want = (uint8_t)(meld_base_target() + 1);
-    if (g_zone != ZONE_TABLE || g_tableFocus != want) return 0;
+    if (g_zone != ZONE_TABLE || g_tableFocus != 1) return 0;
     if (phase == 0) return game.meldLen[1] == 3 ? 1 : 2;
     return (game.meldLen[1] == 4 && game.pCount == 1 &&
             game_find_in_hand(game.melds[1], 4, 5) != NO_CARD) ? 1 : 2;
+}
+#endif
+
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 50)
+/* table navigation demo: round-3 draw phase with stock, discard, face-up
+ * Jolly Card and two table melds; Up/Down moves hand -> action bar -> melds
+ * only, Left/Right wraps across the two melds, and Up with no melds stays on
+ * the action bar */
+void ui_hook_nav_demo(void)
+{
+    static const uint8_t setup[8] = {
+        5, 39,             /* hand: 7H, 2C */
+        19, 32, 45,        /* meld 0: 8S 8D 8C */
+        2, 3, 4            /* meld 1: 4H 5H 6H */
+    };
+    uint8_t i;
+
+    memset(&game, 0, sizeof(game));
+    game.turn = TURN_HUMAN;
+    game.phase = PHASE_DRAW;
+    game.round = 3;
+    game.pCount = 2;
+    game.deckLen = 1;
+    game.deck[0].id = 40;
+    game.discardLen = 1;
+    game.discard[0].id = 41;
+    game.hasBottom = true;
+    game.bottom.id = 52;
+    game.pHand[0].id = setup[0];
+    game.pHand[1].id = setup[1];
+    game.meldCount = 2;
+    game.meldLen[0] = 3;
+    game.meldLen[1] = 3;
+    for (i = 0; i < 3; i++) {
+        game.melds[0][i].id = setup[2 + i];
+        game.melds[1][i].id = setup[5 + i];
+    }
+    ui_enter_game_loaded();
+    g_zone = ZONE_HAND;             /* new-game hand focus during draw phase */
+}
+
+uint8_t ui_hook_nav_check(uint8_t phase)
+{
+    if (phase == 0)
+        return (g_zone == ZONE_ACTIONS && g_actionFocus == 0) ? 1 : 0;
+    if (phase == 3)
+        return (g_zone == ZONE_ACTIONS && g_actionFocus == 0 &&
+                game.meldCount == 0) ? 1 : 0;
+    if (g_zone != ZONE_TABLE || game.meldCount != 2) return 0;
+    return (g_tableFocus == (uint8_t)(phase - 1)) ? 1 : 0;
+}
+
+void ui_hook_nav_nomeld(void)
+{
+    game.meldCount = 0;
+    mark_melds_full();
 }
 #endif
 

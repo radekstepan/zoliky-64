@@ -160,22 +160,23 @@ the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
 at `$CC00`, game state and engine/rules scratch in `bss_high` (`$C084–$C61F`,
 1 435 B) with 29 B `ro_gap_mid` at `$C000–$C01D` and 103 B `ro_gap_hi` at
 `$C01D–$C084` before it and 3 B free before `mus_r2` at `$C622`; the
-AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
-`ai_ram`), the `ai_code` helper-code section (3 009 B) and 130 B `ro_gap_ai`
-occupy `$A51B–$B9D4` (44 B free before `mus_r1` at `$BA00`); the 15 B
+AI/UI/sound/input working region (`bss_ai` 2 165 B including the 2 019 B
+`ai_ram`), the `ai_code` helper-code section (3 009 B) and 121 B `ro_gap_ai`
+occupy `$A51B–$B9CA` (54 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A210` (code 37 419 B, data 1 894 B, empty `bss`, 683 B soft stack,
-80 B free before the stack at `$A261`); the tightest scripted build
-`38_meld_focus_redraw` ends at `$A25E` with 3 B free (code 37 496 B, data
-1 894 B, 285 B dynamic STACK usable); the `49_round_counter` step ends at
-`$A20C` with 85 B free (code 37 414 B, data 1 894 B, 285 B dynamic STACK
-usable). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$9F86` (code 36 769 B, data 1 894 B, empty `bss`, 683 B soft stack,
+730 B free before the stack at `$A261`); the tightest scripted build
+`50_meld_nav` ends at `$9FF5` with 620 B free (code 36 871 B, data 1 902 B,
+286 B dynamic STACK usable); `38_meld_focus_redraw` ends at `$9FC8` with
+665 B free (code 36 834 B, data 1 894 B, 286 B dynamic STACK usable). The PRG
+also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
-build's map and generated assembly against the layout, packed-read-only gaps
-and worst-case dynamic stack path; `make test` also runs
+build's map and generated assembly against the layout, packed-read-only gaps,
+worst-case dynamic stack path and IEC timing placement (`wait_line_t` within
+one 6502 page, `iec_writeb` 64-byte aligned); `make test` also runs
 `tools/check_parity.py`, which verifies that both `main.c` region/stack
 declarations and the production/scripted source lists and flags stay
 identical. An earlier layout (bitmap at `$A000`,
@@ -280,8 +281,11 @@ masks) cheap on a 1 MHz 6502.
   skipping a non-matching set) so Fire adds the card there. `49_round_counter`
   drives a new game through two real CPU discards and checks the compact
   top-right digit glyph/colour for rounds 1, 2 and 3, catching a stale top
-  bar that only full-screen schedules used to repaint. There is no
-  measurable flicker in captured VICE frames.
+  bar that only full-screen schedules used to repaint. `50_meld_nav` drives
+  hand -> action bar -> table with real inputs while stock, discard and a
+  face-up Jolly Card are present, requiring table focus to land on meld 0,
+  cycle only the two melds with Left/Right and stay on the action bar when no
+  melds exist. There is no measurable flicker in captured VICE frames.
 * The expensive step is the CPU AI (`ai_cpu_move`): the bounded 16-state
   beam over up to 392 generated meld candidates averages ~300 work units and
   stays under the 3,200-unit budget on ordinary turns (the 4-joker worst case
@@ -497,9 +501,9 @@ Layout constants at the top of `ui_game_render.c` mirror the reference mock-up:
   the compact padded glyph so text has 1px top/bottom padding inside each
   button;
 * row 17: status line – either the transient message (`g_msg`, `g_msgTimer`)
-  or a context help text from `status_default()` (stock/pile/meld focus,
-  round 1–2 notice, jolly ready, opening progress `n/36 PTS`, selection
-  hints, …), also using the compact padded glyph so `JOLLY HAND READY!` and
+  or a context help text from `status_default()` (focused meld, round 1–2
+  notice, jolly ready, opening progress `n/36 PTS`, selection hints, …), also
+  using the compact padded glyph so `JOLLY HAND READY!` and
   other messages have 1px top padding;
 * rows 18–24: hand of narrow 4×5-cell cards, pitch 3 columns for a normal
   hand of up to 13 cards (pitch 2 for 14–16 cards), so each overlapped card
@@ -507,12 +511,19 @@ Layout constants at the top of `ui_game_render.c` mirror the reference mock-up:
   and the 13-card hand spans all 40 columns; focused/selected cards lift one
   row with a yellow outline and tab (the focused card stays yellow when
   selected; unselected focus uses cyan); sprite 0 arrow above the focused
-  card; zone focus (hand / actions / table) shown by the orange focus frames
-  on the stock, discard, jolly or focused meld. In the action phase with
-  exactly one selected hand card, Up from the action bar into the table zone
-  calls `game_find_add_meld()` and focuses the first meld that can accept the
-  card (respecting the opening/created-meld gate and combined-card
-  validation), falling back to the first meld when none fits. Table focus
+  card. Zone focus is shown by the hand arrow and action-bar highlight; the
+  table zone highlights only the focused meld's border, while the stock,
+  discard pile and face-up Jolly Card keep their normal frames and are no
+  longer navigation targets (use the action bar `DRAW`/`TAKE PILE`/`JOLLY`
+  actions or the `D`/`P`/`J` hotkeys). Up from the hand enters the action bar;
+  the next Up enters the table only when at least one meld exists (otherwise
+  it stays on the action bar) and focuses the first meld. In the action phase
+  with exactly one selected hand card, that Up calls `game_find_add_meld()`
+  and focuses the first meld that can accept the card (respecting the
+  opening/created-meld gate and combined-card validation), falling back to
+  the first meld when none fits; Left/Right cycles melds only, Fire adds or
+  swaps on the focused meld, and Down returns to the action bar. Undoing the
+  last meld from the table zone falls back to the action bar. Table focus
   moves recolour only the old/new melds' visible border cells without
   touching card bitmaps or interiors. Selecting/deselecting the
   focused card calls `mark_hand_toggle()`: it rewrites only the 14 border
@@ -694,7 +705,10 @@ written branchlessly so 0 and 1 bits take identical cycles (an if/else saved
 one cycle on 1-bits and broke the 1541 ACK for byte patterns such as `0x64`),
 and `iec_writeb()` is 64-byte aligned with `#pragma align` so its bit-loop
 branch never crosses a 6502 page boundary (which would add one cycle per
-taken iteration and shift the serial bit clock). The EOI handshake
+taken iteration and shift the serial bit clock). `wait_line_t()` is likewise
+64-byte aligned and padded to a full 64-byte block (three NOPs on the timeout
+exit) so its delay/SEI poll loop also stays inside one 6502 page; the map
+checker enforces both placements on every build. The EOI handshake
 (`iec_eoib()`) polls the listener ACK directly with `data_check()` instead of
 waiting a fixed 40 delay units first, so VIC badline/raster-IRQ phase changes
 cannot shift the sampling window and miss a short 1541 ACK. `ui_enter_title()` calls `music_start()`, so returning to the title after the
@@ -854,18 +868,20 @@ rebuilding it), so high scores and settings survive emulator restarts.
   relocated UI/config/input/storage state. Because the new engine's code would
   not fit the `main` region, the hot AI helpers and `ai_cpu_move` support
   functions are placed in an `ai_code` section inside the same `$A51B–$BA00`
-  region after `bss_ai` (`ai_code` occupies `$AE13–$B9D4`, leaving 44 B free
+  region after `bss_ai` (`ai_code` occupies `$AE09–$B9CA`, leaving 54 B free
   before `mus_r1`; the UI `action_recolor()` and `diag_draw_joy()` helpers share the
   section; `dead_code()` and `pos_pts()` live in `main`; `$A000–$BFFF` is RAM
   in both `$35` and `$36`). `ai_scratch()` still returns the start of `ai_ram` for save
   staging; the code section is after all BSS and never overwritten by the
   loader. `check_map.py` includes `ai_code` code objects in its
-  call-graph/stack analysis and validates the section inside the `bss_ai`
-  region; production `main` code+data is 39 313 B (code 37 419 B, data
-  1 894 B, empty BSS) with 80 B free before the stack at `$A261`; dynamic
-  STACK usable is 249 B (worst path 0 B, margin 249 B), PRG 51 201 B. The
-  tightest scripted build `38_meld_focus_redraw` uses 37 496 B code + 1 894 B
-  data ending at `$A25E` with 3 B free and 285 B dynamic STACK usable.
+  call-graph/stack analysis, validates the section inside the `bss_ai`
+  region, and checks the IEC timing placement; production `main` code+data is
+  38 663 B (code 36 769 B, data 1 894 B, empty BSS) with 730 B free before the
+  stack at `$A261`; dynamic STACK usable is 250 B (worst path 0 B, margin
+  250 B), PRG 51 201 B. The tightest scripted build `50_meld_nav` uses
+  36 871 B code + 1 902 B data ending at `$9FF5` with 620 B free and 286 B
+  dynamic STACK usable (`38_meld_focus_redraw` ends at `$9FC8` with 665 B
+  free).
 * **Verification**: `make core-test` runs the fastest C-only checks (62 engine
   tests plus 6 exhaustive/property core tests covering every valid run/set,
   one-card transitions, stale joker reps, pinned-joker expansion rules, the

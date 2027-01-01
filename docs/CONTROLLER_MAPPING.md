@@ -17,7 +17,7 @@ directly has no side effects.
 | Key | Action | Typical use |
 |---|---|---|
 | `CRSR ←→` (unshifted = right, with SHIFT = left) | `IN_RIGHT` / `IN_LEFT` | Move focus, switch menu column / page, change difficulty |
-| `CRSR ↑↓` (unshifted = down, with SHIFT = up) | `IN_DOWN` / `IN_UP` | Move focus, switch zone (hand ↔ actions ↔ table) |
+| `CRSR ↑↓` (unshifted = down, with SHIFT = up) | `IN_DOWN` / `IN_UP` | Move focus, switch zone (hand ↔ actions ↔ table melds) |
 | `SPACE` or `RETURN` | `IN_FIRE` | Select / confirm / activate |
 | `DEL` (backspace) | `IN_CANCEL` | Deselect all / cancel / leave overlay |
 | `D` | `IN_DRAW` | Draw from the stock pile |
@@ -48,11 +48,11 @@ or shared-line key cannot ghost keyboard hotkeys:
 
 | Stick | Logical action | Game use |
 |---|---|---|
-| Up | `IN_UP` | Hand → action bar → table; menu up |
-| Down | `IN_DOWN` | Table → action bar → hand; menu down |
-| Left | `IN_LEFT` | Previous card / previous table target / previous action / previous menu entry |
-| Right | `IN_RIGHT` | Next card / next table target / next action / next menu entry |
-| Fire (button 1 / A) | `IN_FIRE` | Select card, activate action / table target, confirm menu |
+| Up | `IN_UP` | Hand → action bar → table melds; menu up |
+| Down | `IN_DOWN` | Table melds → action bar → hand; menu down |
+| Left | `IN_LEFT` | Previous card / previous table meld / previous action / previous menu entry |
+| Right | `IN_RIGHT` | Next card / next table meld / next action / next menu entry |
+| Fire (button 1 / A) | `IN_FIRE` | Select card, activate action / focused meld, confirm menu |
 
 That is everything a DB9 port can carry: 4 directions + 1 fire. The paddle
 lines (pins 5 and 9) are not used. A C64 Ultimate can swap port 1 and port 2
@@ -127,14 +127,17 @@ the matching keys (e.g. `DRAW  TAKE PILE  JOLLY  MENU`).
     up and get a yellow bar), Up goes to the action bar.
   * `ACTIONS`: Left/Right chooses an enabled action (`DRAW`, `TAKE PILE`,
     `JOLLY`, `MELD`, `DISCARD`, `UNDO`, `SORT`, `MENU`), Fire executes it,
-    Up goes to the table, Down returns to the hand. Disabled actions are grey.
-    In the action phase with exactly one selected hand card, Up jumps straight
-    to the first meld that can accept that card (falling back to the first
-    meld when none fits).
-  * `TABLE`: Left/Right cycles `STOCK → PILE → JOLLY → MELDS…` (highlighted
-    with a coloured frame; meld focus moves recolour only the border cells,
-    leaving card faces untouched), Fire draws/takes/tries a joker swap or
-    adds the selected cards to the focused meld; Down goes to the action bar.
+    Up goes to the table melds (when at least one meld exists; otherwise it
+    stays on the action bar), Down returns to the hand. Disabled actions are
+    grey. In the action phase with exactly one selected hand card, Up jumps
+    straight to the first meld that can accept that card (falling back to the
+    first meld when none fits).
+  * `TABLE` (melds only): Left/Right cycles the table melds (highlighted with
+    a coloured frame; meld focus moves recolour only the border cells,
+    leaving card faces untouched), Fire adds the selected cards or swaps a
+    joker on the focused meld; Down goes to the action bar. The stock, discard
+    pile and face-up Jolly Card are not focus targets — draw/take/Jolly are
+    reached through the action bar or the `D`/`P`/`J` hotkeys.
 * **Pause menu** (`RUN/STOP`, `Q` or `MENU` action) – Up/Down + Fire; entries
   `RESUME`, `SAVE GAME`, `LOAD GAME` (enabled when a save exists),
   `HOW TO PLAY`, `SETTINGS`, `QUIT TO TITLE`. `DEL`/`RUN/STOP` resumes.

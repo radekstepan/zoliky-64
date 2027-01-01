@@ -169,6 +169,11 @@ static bool iec_writeb(uint8_t b)
     return data_check();
 }
 
+/* 64-byte alignment keeps this delay/SEI loop inside one 6502 page so its
+ * taken branches never gain a page-cross cycle (IEC line-poll timing). The
+ * three NOPs on the timeout exit pad the routine to a full 64-byte block so
+ * the aligned iec_writeb follows immediately with no alignment gap. */
+#pragma align(wait_line_t, 64)
 static bool wait_line_t(uint8_t mask, uint8_t want, uint16_t limit)
 {
     uint16_t n = limit;
@@ -180,6 +185,11 @@ static bool wait_line_t(uint8_t mask, uint8_t want, uint16_t limit)
         __asm { sei }
     } while (--n);
     __asm { sei }
+    __asm {
+        nop
+        nop
+        nop
+    }
     iec_status = IEC_TIMEOUT;
     return false;
 }

@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save 38_meld_focus_redraw 39_title_menu_redraw 40_menu_redraw 41_help_redraw 42_intro_slide 43_confetti_fall 44_joker_add 45_sort_alt 46_ghost_suit 47_select_toggle 48_focus_add_jump 49_round_counter"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save 38_meld_focus_redraw 39_title_menu_redraw 40_menu_redraw 41_help_redraw 42_intro_slide 43_confetti_fall 44_joker_add 45_sort_alt 46_ghost_suit 47_select_toggle 48_focus_add_jump 49_round_counter 50_meld_nav"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -205,6 +205,7 @@ shot 46_ghost_suit 46 115 "$BOOT" "-DVICE_HOOKS"
 shot 47_select_toggle 47 100 "$BOOT" "-DVICE_HOOKS"
 shot 48_focus_add_jump 48 130 "$BOOT" "-DVICE_HOOKS"
 shot 49_round_counter 49 900 "$BOOT"
+shot 50_meld_nav 50 150 "$BOOT" "-DVICE_HOOKS"
 shot 14_hand_wrap  15 130
 if should_run 15_pause_resume; then mkd64 "$VICE/menu.d64"; fi
 if shot 15_pause_resume 16 450 "$VICE/menu.d64" "-DVICE_HOOKS" 60000000; then
