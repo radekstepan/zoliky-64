@@ -5,6 +5,7 @@
 #pragma bss(bss_high)
 static int8_t  o_idx[16];
 static Card    o_item[16];
+static uint8_t r_ace_low;
 #pragma bss(bss)
 
 static int8_t run_index(uint8_t rank, bool ace_low);
@@ -73,6 +74,7 @@ MeldInfo rules_validate(const Card *cards, uint8_t n)
 {
     MeldInfo res;
     res.valid = 0; res.points = 0; res.type = MELD_NONE; res.pure = 0;
+    r_ace_low = 0;
     if (n < 3) return res;
 
     uint8_t jokers = 0, non = 0;
@@ -126,7 +128,7 @@ MeldInfo rules_validate(const Card *cards, uint8_t n)
         }
         if (has_ace) {
             res = try_sequence(ranks, non, jokers, true);
-            if (res.valid) return res;
+            if (res.valid) { r_ace_low = 1; return res; }
         }
     }
     return res;
@@ -202,20 +204,14 @@ uint8_t rules_organize(Card *cards, uint8_t n)
     }
 
     if (vr.type == MELD_RUN) {
-        uint8_t nj = 0, ni = 0, nav = 0, gaps = 0;
-        bool has_ace = false, has_low = false;
+        uint8_t nj = 0, ni = 0, nav = 0;
         uint8_t suit = 0;
         uint8_t jstore[4];
         for (i = 0; i < n; i++) {
             if (card_is_joker(&cards[i])) jstore[nj++] = i;
-            else {
-                uint8_t r = card_rank(&cards[i]);
-                suit = card_suit(&cards[i]);
-                if (r == RANK_ACE) has_ace = true;
-                if (r <= 3) has_low = true;
-            }
+            else suit = card_suit(&cards[i]);
         }
-        bool ace_low = has_ace && has_low;
+        bool ace_low = r_ace_low != 0;
         /* sorted natural run sequence: scan rank positions */
         {
             int8_t pos = ace_low ? -1 : 0;
@@ -232,30 +228,10 @@ uint8_t rules_organize(Card *cards, uint8_t n)
                 }
             }
         }
-        for (i = 0; i + 1 < ni; i++) {
-            int8_t diff = (int8_t)(o_idx[i + 1] - o_idx[i]);
-            if (diff > 1) gaps = (uint8_t)(gaps + (diff - 1));
-        }
-        if (gaps == 0) {
-            for (k = 0; k < nj; k++) {
-                Card *jc = &cards[jstore[k]];
-                if (jc->rep == NO_REP) continue;
-                int8_t idx = run_index(code_rank(jc->rep), ace_low);
-                uint8_t j = ni;
-                while (j > 0 && o_idx[j - 1] > idx) {
-                    o_idx[j] = o_idx[j - 1];
-                    o_item[j] = o_item[j - 1];
-                    j--;
-                }
-                o_idx[j] = idx;
-                o_item[j] = *jc;
-                ni++;
-            }
-        }
         for (k = 0; k < nj; k++) {
             Card *jc = &cards[jstore[k]];
-            if (gaps > 0) jc->rep = NO_REP;
-            if (gaps > 0 || jc->rep == NO_REP) o_item[ni + nav++] = *jc;
+            jc->rep = NO_REP;
+            o_item[ni + nav++] = *jc;
         }
         /* Build the final sequence directly in cards[]; available jokers live
          * in o_item[ni..ni+nav) and are consumed in order. */

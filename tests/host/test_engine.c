@@ -1668,6 +1668,66 @@ TEST(rules_edge_cases)
     }
 }
 
+TEST(rules_organize_stale_jokers_and_high_ace)
+{
+    /* 4C 5C + two jokers that still claim the old set cards 5H/5D:
+     * adding 4C to a set of 5s+2jokers makes this a clubs run; organizer
+     * must recompute both joker reps to the same suit instead of keeping
+     * duplicate stale ranks (which displayed 4,5,5,5). */
+    Card r[] = { C(3, 2, 0), C(3, 3, 0), JKR(0, 0), JKR(0, 1) };
+    r[2].rep = suit_rank_code(SUIT_HEARTS, 3);
+    r[3].rep = suit_rank_code(SUIT_DIAMONDS, 3);
+    CHECK(rules_validate(r, 4).valid);
+    rules_organize(r, 4);
+    CHECK(rules_validate(r, 4).valid);
+    CHECK(rules_validate(r, 4).type == MELD_RUN);
+    CHECK(!card_is_joker(&r[0]) && card_rank(&r[0]) == 2);
+    CHECK(!card_is_joker(&r[1]) && card_rank(&r[1]) == 3);
+    CHECK(card_is_joker(&r[2]) && r[2].rep == suit_rank_code(SUIT_CLUBS, 4));
+    CHECK(card_is_joker(&r[3]) && r[3].rep == suit_rank_code(SUIT_CLUBS, 5));
+
+    /* stale ace claim on 3H 4H + joker is recomputed to 5H */
+    Card a[] = { C(0, 1, 0), C(0, 2, 0), JKR(0, 0) };
+    a[2].rep = suit_rank_code(SUIT_HEARTS, RANK_ACE);
+    CHECK(rules_validate(a, 3).valid);
+    rules_organize(a, 3);
+    CHECK(card_is_joker(&a[2]) && a[2].rep == suit_rank_code(SUIT_HEARTS, 3));
+
+    /* the same organizer path repairs an engine addition to a table set */
+    {
+        GameState g;
+        Card set[] = { C(3, 3, 0), JKR(0, 0), JKR(0, 1) };
+        Card add = C(3, 2, 0);
+        uint8_t ids[1];
+        blank_state(&g);
+        g.hasOpenedHuman = true;
+        add_table_meld(&g, set, 3, true);
+        add_hand(&g, add);
+        ids[0] = add.id;
+        CHECK(game_add_to_meld(&g, 0, ids, 1) == RES_OK);
+        CHECK(g.meldLen[0] == 4);
+        CHECK(rules_validate(g.melds[0], 4).valid);
+        CHECK(rules_validate(g.melds[0], 4).type == MELD_RUN);
+        CHECK(card_is_joker(&g.melds[0][2]) &&
+              g.melds[0][2].rep == suit_rank_code(SUIT_CLUBS, 4));
+        CHECK(card_is_joker(&g.melds[0][3]) &&
+              g.melds[0][3].rep == suit_rank_code(SUIT_CLUBS, 5));
+    }
+
+    /* a high run 3..A must stay in high order, not be misread as ace-low
+     * (which previously placed A first and dropped the missing 2 gap). */
+    {
+        Card h[12];
+        uint8_t i;
+        for (i = 0; i < 12; i++) h[i] = C(0, (uint8_t)(i + 1), 0); /* 3H..AH */
+        CHECK(rules_validate(h, 12).valid && rules_validate(h, 12).pure);
+        rules_organize(h, 12);
+        for (i = 0; i < 12; i++) {
+            CHECK(!card_is_joker(&h[i]) && card_rank(&h[i]) == (uint8_t)(i + 1));
+        }
+    }
+}
+
 TEST(rules_fourteen_card_run)
 {
     Card run[15];
@@ -3160,6 +3220,7 @@ int main(void)
     ok &= run_test(hand_sort_alternates_suit_colors, "hand_sort_alternates_suit_colors");
     ok &= run_test(init_defaults_and_joker_hunt, "init_defaults_and_joker_hunt");
     ok &= run_test(rules_edge_cases, "rules_edge_cases");
+    ok &= run_test(rules_organize_stale_jokers_and_high_ace, "rules_organize_stale_jokers_and_high_ace");
     ok &= run_test(rules_fourteen_card_run, "rules_fourteen_card_run");
     ok &= run_test(opening_add_gate, "opening_add_gate");
     ok &= run_test(opening_add_to_created_meld_points, "opening_add_to_created_meld_points");

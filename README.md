@@ -31,14 +31,19 @@ Ultimate-specific hardware or APIs.
   zoliky-95 fixture now checks legality and baseline dominance (0 legal, card
   or opening regressions; 213 cases play more cards). Rules validation and
   meld organisation are still checked against the TypeScript engine on 1,500
-  exported cases (0 mismatches).
+  exported cases (0 mismatches; four stale-joker-representation expectations
+  were intentionally corrected to the canonical organiser output after the C
+  organiser stopped preserving stale ghost ranks and now follows the
+  high-first ace orientation from validation).
 * **Hires bitmap card table** (320×200, 2 colours per cell): custom 80-glyph
   font, card backs, narrow 4×5-cell full cards with full-width centre suit
   pips, 4×4-cell meld cards, rounded title cards, pips and suit symbols,
   compact 4-cell `STOCK` header, Jolly Card peeking from under the stock pile,
   framed selection/highlight with instant outline/mark recolour (hand
   selection and table meld borders update without card-face repaint flash),
-  table focus that jumps to the first meld accepting a single selected card
+  meld organisation that recomputes joker faces from natural cards (no stale
+  ghost ranks after a set/run reinterpretation), table focus that jumps to
+  the first meld accepting a single selected card
   when navigating up, felt dither, a horizontal felt slide-in/deal animation
   when a new game starts and animated hardware-sprite confetti
   falling top-to-bottom across the full win screen, hardware sprite arrow over
@@ -156,7 +161,7 @@ make            # build build/zoliky64.prg; runs tools/check_map.py on the map/a
 make check-map  # re-check production regions, music bounds and stack margin
 make check-parity # verify production/scripted region, stack, source and flag parity
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # map/parity + 59 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
+make test       # map/parity + 60 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
 make ai-battle  # fast host AI battle suite; BATTLE_GAMES=10000 make ai-battle for a long run
 make vice-test  # 59 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only

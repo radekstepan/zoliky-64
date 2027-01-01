@@ -54,7 +54,13 @@ Validated by `rules_validate()` in `src/game/rules.c`, arranged by
   cards plus two jokers; 15+ cards fail validation. The UI clips a 14-card
   meld inside the 29-column meld area and marks the meld header with `+`.
 * **Jokers** take the value of the card they represent. `rep` stores the
-  represented card code (0..51) or `NO_REP` (0xFF).
+  represented card code (0..51) or `NO_REP` (0xFF). `rules_organize()`
+  recomputes every run joker representation from the natural cards (never
+  preserving a stale ghost rank across an added card or a set-to-run
+  reinterpretation) and follows the same high-first Ace orientation as
+  validation, so a legal high run `3..A` stays in `3,4,...,K,A` order while
+  ace-low runs use `A,2,3,...`. Sets keep valid existing joker suit claims
+  and fill missing suits deterministically.
 * **Card points** (`rank_value`, `card_value`): 2–10 = face value, J/Q/K = 10,
   A = 10 in sets and ace-high runs (or 1 in an ace-low run). A meld's points
   are the sum of its cards with jokers counting as the card they represent.
@@ -306,7 +312,7 @@ compiles unchanged on a host with any C99 compiler.
 
 ## Fidelity verification
 
-* `tests/host/test_engine.c` – **59** unit/integration tests covering the card
+* `tests/host/test_engine.c` – **60** unit/integration tests covering the card
   model and colour-alternating hand sorting, deck creation, deterministic Joker hunt, set/run
   validation and joker organisation (including cancelling an added-card
   sequence restoring the joker's original run representation, the UI
@@ -314,7 +320,9 @@ compiles unchanged on a host with any C99 compiler.
   run, opening/created-meld gate, full meld skip, no state mutation) and the
   14-card run legality pin,
   duplicate-Ace joker rep and 15-card rejection through `rules_validate()`,
-  `rules_organize()` and `game_add_to_meld()`), opening checks (including
+  `rules_organize()` and `game_add_to_meld()`), stale-joker recomputation
+  after a set-to-run reinterpretation, high-run `3..A` ordering and engine
+  addition repair, opening checks (including
   additions to old and newly created melds), drawing from stock/discard and
   undo, the card id 0 fix, joker swaps and obligations (including adding the
   represented natural card to a run or 4-card set and taking the joker back
@@ -328,7 +336,10 @@ compiles unchanged on a host with any C99 compiler.
   simulation with full card-conservation/limit/meld invariants. All pass.
 * `tests/host/diff_rules.c` – replays **1,500** meld validation and
   organisation cases exported from zoliky-95 (`tests/host/data/rules_cases.txt`):
-  0 validation mismatches, 0 organisation mismatches.
+  0 validation mismatches, 0 organisation mismatches. Four exported cases
+  whose expected output preserved zoliky-95's stale joker representation have
+  their expected OUT line intentionally corrected to the canonical organiser
+  result (see `rules_organize_stale_jokers_and_high_ace`).
 * `tests/host/diff_ai.c` – replays the 401-checked-in zoliky-95 AI positions as
   a **legality and baseline-dominance** regression: every new plan is legal
   (valid unique melds/lay-offs, legal swap with the acquired joker used, legal
