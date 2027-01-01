@@ -7,7 +7,10 @@
  *   - every single-card addition/transition in both directions (set<->run)
  *   - stale joker representation injection and arbitrary input ordering
  *   - random multi-step meld fuzzing with display/point invariants
- *   - crafted CPU lay-off regression (one natural + two jokers set -> run)
+ *   - crafted CPU lay-off keeping pinned jokers (one natural + two jokers
+ *     set stays a set)
+ *   - exhaustive pinned-joker addition checks and the reported shifted-add
+ *     regression (8-9-10-J + ghost Q / add 6 rejected)
  *
  * Build & run: make core-test (also part of make test)
  */
@@ -326,13 +329,15 @@ static void test_random_meld_fuzz(void)
     printf("     fuzz: %ld valid melds, %ld valid additions\n", valid, transitions);
 }
 
-/* Crafted CPU path: a table set of one natural + two jokers must be repaired
- * when the CPU lay-off reinterprets it as a run. */
-static void test_cpu_layoff_set_to_run(void)
+/* Crafted CPU path: a table set of one natural + two jokers used to be
+ * reinterpreted as a run by laying off 4C, moving both table jokers. Pinned
+ * jokers reject the lay-off; the CPU keeps the set and plans to discard 4C. */
+static void test_cpu_layoff_keeps_jokers(void)
 {
     GameState g;
     Card set[] = { C(SUIT_CLUBS, 3, 0), JKR(0), JKR(1) }; /* 5C + two jokers */
     Card add = C(SUIT_CLUBS, 2, 0);                        /* 4C */
+    Card before[3];
     memset(&g, 0, sizeof(g));
     g.drawnFromDiscardId = NO_CARD;
     g.drawnCardId = NO_CARD;
@@ -349,15 +354,107 @@ static void test_cpu_layoff_set_to_run(void)
     g.meldCount = 1;
     rules_organize(g.melds[0], 3);
     CHECK(meld_canonical(g.melds[0], 3));
+    memcpy(before, g.melds[0], sizeof(before));
     g.cHand[0] = add;
     g.cCount = 1;
     ai_work_used = 0;
     game_cpu_think(&g);
     CHECK(g.meldCount == 1);
-    CHECK(g.meldLen[0] == 4);
-    CHECK(g.cCount == 0);
-    CHECK(meld_canonical(g.melds[0], 4));
-    CHECK(rules_validate(g.melds[0], 4).type == MELD_RUN);
+    CHECK(g.meldLen[0] == 3);
+    CHECK(g.cCount == 1);
+    CHECK(g.cpuDiscardId == add.id);
+    CHECK(memcmp(g.melds[0], before, sizeof(before)) == 0);
+    CHECK(rules_validate(g.melds[0], 3).type == MELD_SET);
+    CHECK(meld_canonical(g.melds[0], 3));
+}
+
+/* Every addition accepted by rules_validate_fixed must stay canonical and
+ * keep all existing table joker representations (single pinned joker or none;
+ * multi-joker and ambiguous long ace runs are rejected). Also pins the
+ * reported 8-9-10-J + ghost Q / add 6 rejection. */
+static void test_joker_pinned_additions(void)
+{
+    long allowed = 0, rejected = 0;
+    uint16_t mask;
+    uint8_t nj, rank, smask, ci;
+
+    for (mask = 1; mask < (1u << NUM_RANKS); mask++) {
+        for (nj = 0; nj <= 4; nj++) {
+            Card base[16], cand[16];
+            uint8_t n = 0, j;
+            n = build_naturals(SUIT_HEARTS, mask, base);
+            if (n + nj < 3 || n + nj > 16) continue;
+            for (j = 0; j < nj; j++) base[n++] = JKR(j);
+            if (!rules_validate(base, n).valid ||
+                rules_validate(base, n).type != MELD_RUN) continue;
+            rules_organize(base, n);
+            CHECK(meld_canonical(base, n));
+            for (ci = 0; ci < 53; ci++) {
+                memcpy(cand, base, (size_t)n * sizeof(Card));
+                if (ci < 52) cand[n] = C((uint8_t)(ci / 13), (uint8_t)(ci % 13), 1);
+                else if (nj < 4) cand[n] = JKR(nj);
+                else continue;
+                if (!rules_validate_fixed(cand, (uint8_t)(n + 1)).valid) {
+                    rejected++;
+                    continue;
+                }
+                allowed++;
+                rules_organize(cand, (uint8_t)(n + 1));
+                CHECK(meld_canonical(cand, (uint8_t)(n + 1)));
+                CHECK(meld_preserves_jokers(base, n, cand, (uint8_t)(n + 1)));
+                CHECK(rules_validate(cand, (uint8_t)(n + 1)).valid);
+            }
+        }
+    }
+    for (rank = 0; rank < NUM_RANKS; rank++) {
+        for (smask = 1; smask < 16; smask++) {
+            uint8_t nat = popcount16(smask);
+            if (nat > 4) continue;
+            for (nj = 0; nj <= 4; nj++) {
+                Card base[8], cand[8];
+                uint8_t n = 0, s, j;
+                if (nat + nj < 3 || nat + nj > 4) continue;
+                for (s = 0; s < 4; s++) if (smask & (1u << s)) base[n++] = C(s, rank, 0);
+                for (j = 0; j < nj; j++) base[n++] = JKR(j);
+                if (!rules_validate(base, n).valid ||
+                    rules_validate(base, n).type != MELD_SET) continue;
+                rules_organize(base, n);
+                CHECK(meld_canonical(base, n));
+                for (ci = 0; ci < 53; ci++) {
+                    memcpy(cand, base, (size_t)n * sizeof(Card));
+                    if (ci < 52) cand[n] = C((uint8_t)(ci / 13), (uint8_t)(ci % 13), 1);
+                    else if (nj < 4) cand[n] = JKR(nj);
+                    else continue;
+                    if (!rules_validate_fixed(cand, (uint8_t)(n + 1)).valid) {
+                        rejected++;
+                        continue;
+                    }
+                    allowed++;
+                    rules_organize(cand, (uint8_t)(n + 1));
+                    CHECK(meld_canonical(cand, (uint8_t)(n + 1)));
+                    CHECK(meld_preserves_jokers(base, n, cand, (uint8_t)(n + 1)));
+                }
+            }
+        }
+    }
+    CHECK(allowed > 300 && rejected > 1000);
+    printf("     pinned additions: %ld allowed, %ld rejected\n", allowed, rejected);
+
+    /* Reported case: 8H 9H 10H JH + joker(QH), add 6H. Wildcard validation
+     * would accept it by moving the ghost QH to 7H; fixed validation rejects. */
+    {
+        Card run[6];
+        run[0] = C(SUIT_HEARTS, 6, 0);
+        run[1] = C(SUIT_HEARTS, 7, 0);
+        run[2] = C(SUIT_HEARTS, 8, 0);
+        run[3] = C(SUIT_HEARTS, 9, 0);
+        run[4] = JKR(0);
+        rules_organize(run, 5);
+        CHECK(run[4].rep == suit_rank_code(SUIT_HEARTS, RANK_QUEEN));
+        run[5] = C(SUIT_HEARTS, 4, 0);                 /* 6H */
+        CHECK(rules_validate(run, 6).valid);           /* unpinned wildcard */
+        CHECK(!rules_validate_fixed(run, 6).valid);    /* pinned ghost QH */
+    }
 }
 
 static void test_overfull_jokers_rejected(void)
@@ -385,7 +482,8 @@ int main(void)
     run_test(test_exhaustive_runs, "exhaustive_runs");
     run_test(test_exhaustive_sets, "exhaustive_sets");
     run_test(test_random_meld_fuzz, "random_meld_fuzz");
-    run_test(test_cpu_layoff_set_to_run, "cpu_layoff_set_to_run");
+    run_test(test_cpu_layoff_keeps_jokers, "cpu_layoff_keeps_jokers");
+    run_test(test_joker_pinned_additions, "joker_pinned_additions");
     run_test(test_overfull_jokers_rejected, "overfull_jokers_rejected");
     printf("%d core tests, %d failures (%ld checks, %lu organizer calls)\n",
            tests_run, tests_failed, checks_run, org_calls);

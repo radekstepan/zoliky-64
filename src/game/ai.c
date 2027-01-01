@@ -102,13 +102,8 @@ static void hand_attrs(const Card *hand, uint8_t n, uint8_t *r, uint8_t *s)
 {
     uint8_t i;
     for (i = 0; i < n; i++) {
-        uint8_t code = hand[i].id;
-        if (code >= 54) code = (uint8_t)(code - 54);
-        if (code < 13) { s[i] = 0; r[i] = code; }
-        else if (code < 26) { s[i] = 1; r[i] = (uint8_t)(code - 13); }
-        else if (code < 39) { s[i] = 2; r[i] = (uint8_t)(code - 26); }
-        else if (code < 52) { s[i] = 3; r[i] = (uint8_t)(code - 39); }
-        else { s[i] = 0; r[i] = 0xFF; }
+        if (card_is_joker(&hand[i])) { s[i] = 0; r[i] = 0xFF; }
+        else { s[i] = card_suit(&hand[i]); r[i] = card_rank(&hand[i]); }
     }
 }
 #pragma code( code )
@@ -561,7 +556,7 @@ static bool can_add_to_meld(const GameState *g, const AiMove *plan, uint8_t mi,
         tmp[len].id = cardId;
         tmp[len].rep = NO_REP;
         len++;
-        after = rules_validate(tmp, len);
+        after = rules_validate_fixed(tmp, len);
         if (!after.valid) return false;
         if (after.points < before.points) return false;
         if (before.type == MELD_RUN && before.pure &&
@@ -571,7 +566,7 @@ static bool can_add_to_meld(const GameState *g, const AiMove *plan, uint8_t mi,
     tmp[len].id = cardId;
     tmp[len].rep = NO_REP;
     len++;
-    return rules_validate(tmp, len).valid;
+    return rules_validate_fixed(tmp, len).valid;
 }
 #pragma code( code )
 

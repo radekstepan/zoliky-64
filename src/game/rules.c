@@ -1,11 +1,18 @@
 #include "rules.h"
 
+#ifdef __C64__
+#define RULES_NOINLINE __noinline
+#else
+#define RULES_NOINLINE
+#endif
+
 /* scratch arrays for rules_organize (never called recursively) */
 #pragma section( bss_high, 0, , , bss )
 #pragma bss(bss_high)
 static int8_t  o_idx[16];
 static Card    o_item[16];
 static uint8_t r_ace_low;
+static uint8_t r_fixed;   /* rules_validate_fixed() pins joker reps */
 #pragma bss(bss)
 
 static int8_t run_index(uint8_t rank, bool ace_low);
@@ -77,13 +84,22 @@ MeldInfo rules_validate(const Card *cards, uint8_t n)
     r_ace_low = 0;
     if (n < 3) return res;
 
-    uint8_t jokers = 0, non = 0;
+    uint8_t jokers = 0, non = 0, allj = 0;
     uint8_t ranks[16];
     uint8_t suits[16];
     uint8_t i;
     for (i = 0; i < n; i++) {
         if (card_is_joker(&cards[i])) {
-            jokers++;
+            allj++;
+            uint8_t rp = cards[i].rep;
+            if (r_fixed && rp != NO_REP) {
+                if (rp >= NUM_CARD_CODES) return res;
+                ranks[non] = code_rank(rp);
+                suits[non] = code_suit(rp);
+                non++;
+            } else {
+                jokers++;
+            }
         } else {
             ranks[non] = card_rank(&cards[i]);
             suits[non] = card_suit(&cards[i]);
@@ -91,7 +107,12 @@ MeldInfo rules_validate(const Card *cards, uint8_t n)
         }
     }
     if (non == 0) return res;
-    if (jokers > 4) return res;      /* the deck only contains four jokers */
+    if (allj > 4) return res;        /* the deck only contains four jokers */
+    /* Pinned additions only preserve deterministic run/set organization when
+     * there is one pinned joker, no unpinned wildcard alongside it, and the
+     * combined run is short enough to avoid an ace-high/low orientation flip. */
+    if (r_fixed && allj != jokers &&
+        (jokers || n >= 12 || (uint8_t)(allj - jokers) > 1)) return res;
 
     /* 1. Set check */
     uint8_t first_rank = ranks[0];
@@ -110,7 +131,7 @@ MeldInfo rules_validate(const Card *cards, uint8_t n)
         res.valid = 1;
         res.points = (uint8_t)(rank_value(first_rank, false) * n);
         res.type = MELD_SET;
-        res.pure = (jokers == 0) ? 1 : 0;
+        res.pure = (allj == 0) ? 1 : 0;
         return res;
     }
 
@@ -122,14 +143,14 @@ MeldInfo rules_validate(const Card *cards, uint8_t n)
     }
     if (same_suit) {
         res = try_sequence(ranks, non, jokers, false);
-        if (res.valid) return res;
+        if (res.valid) { if (allj) res.pure = 0; return res; }
         bool has_ace = false;
         for (i = 0; i < non; i++) {
             if (ranks[i] == RANK_ACE) { has_ace = true; break; }
         }
         if (has_ace) {
             res = try_sequence(ranks, non, jokers, true);
-            if (res.valid) { r_ace_low = 1; return res; }
+            if (res.valid) { r_ace_low = 1; if (allj) res.pure = 0; return res; }
         }
     }
     return res;
@@ -151,16 +172,6 @@ uint8_t rules_organize(Card *cards, uint8_t n)
 {
     uint8_t i, k, m;
     if (n < 2) return n;
-    for (i = 0; i < n; i++) {
-        if (card_is_joker(&cards[i]) && cards[i].rep != NO_REP) {
-            for (k = 0; k < n; k++) {
-                if (card_code_of_id(cards[k].id) == cards[i].rep) {
-                    cards[i].rep = NO_REP;
-                    break;
-                }
-            }
-        }
-    }
     MeldInfo vr = rules_validate(cards, n);
     if (!vr.valid) return n;
 
@@ -288,4 +299,22 @@ uint8_t rules_organize(Card *cards, uint8_t n)
         return n;
     }
     return n;
+}
+
+MeldInfo rules_validate_fixed(const Card *cards, uint8_t n)
+{
+    MeldInfo res;
+    r_fixed = 1;
+    res = rules_validate(cards, n);
+    r_fixed = 0;
+    return res;
+}
+
+RULES_NOINLINE bool rules_has_swap_target(const Card *meld, uint8_t n, uint8_t cardId)
+{
+    uint8_t i, code = card_code_of_id(cardId);
+    for (i = 0; i < n; i++) {
+        if (card_is_joker(&meld[i]) && meld[i].rep == code) return true;
+    }
+    return false;
 }

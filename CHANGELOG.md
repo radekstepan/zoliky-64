@@ -4,6 +4,65 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.53 — 2027-01-01
+
+### Patch changes
+
+- Pin existing table joker representations when validating additions:
+  adding `6` to `8,9,10,J` plus a ghost `Q` joker was accepted by wildcard
+  validation and moved the ghost to `7` (`6,7(joker),8,9,10,J`), and the CPU
+  set-to-run lay-off moved two table jokers. New `rules_validate_fixed()`
+  treats jokers with a known `rep` as pinned represented cards (physical
+  jokers still count for `pure` and the four-joker cap) and rejects additions
+  that would move them: multi-joker melds, mixed pinned/unpinned jokers and
+  combined runs of 12+ cards. Single matching cards still resolve as swaps,
+  3-card sets still complete with the conflicting joker moving to the missing
+  suit, and new jokers may still be added to pure melds.
+  `game_add_to_meld()`, `game_find_add_meld()` (matching-joker swap fallback),
+  AI `can_add_to_meld()` and the `diff_ai` lay-off validator use the pinned
+  validation; `cpu_apply_addition()` relies on AI validation and organizes
+  only. `rules_organize()` now returns invalid melds untouched (dropping the
+  conflict-rep cleanup loop), and 5 invalid-meld fixture outputs were updated
+  accordingly. To keep the IEC routines page-safe after the engine code
+  changes, the matching-joker focus scan moved out-of-line into
+  `rules_has_swap_target()`, `wait_line_t`'s delay/SEI paths were merged, and
+  `iec_writeb()` remains 64-byte aligned (and branchless DATA) with its
+  bit-loop inside a single 6502 page; `hand_attrs()` now calls the shared card
+  helpers to keep `ai_code` inside its region.
+- Tests: `run_joker_pin_blocks_shifted_add`, `cpu_layoff_keeps_set_jokers`
+  (replacing the set-to-run repair expectation) and rewritten
+  `cancel_addition_restores_joker_rep` (legal 3-card set completion + undo
+  restoring the original joker claim) bring `tests/host/test_engine.c` to 62
+  tests. `tests/host/test_core.c` adds `joker_pinned_additions` exhaustive
+  addition checks (971 allowed / 219,210 rejected; 6 core tests, 224,441
+  checks / 133,738 organiser calls, ASan/UBSan clean) and
+  `meld_invariants.h` adds `meld_preserves_jokers()`. `diff_ai.c` organizes
+  legacy fixture table melds on load and checks lay-offs with the pinned rule
+  (401 cases: 0 legal/card/opening regressions, 213 more cards, 188 tied).
+- Layout: production code 37,419 B (+74), data 1,894 B, BSS 0 B, 39,313 B
+  code+data (+74), 80 B free before the 683 B soft stack at `$A261`
+  (251 B STACK `$A261–$A35C` / 249 B usable, 423 B static frames, 9 B
+  `sstack`); zero page 120 B `$0080–$00F7` (`r_fixed` at `$C2`). `ai_code`
+  shrinks to 3,009 B ending `$B9D4` (44 B before `mus_r1`), `bss_high` ends
+  `$C61F`, PRG 51,201 B. Tightest scripted build
+  `38_meld_focus_redraw` (step 33, freeze 120) ends `$A25E` with 3 B free
+  (37,496 B code + 1,894 B data, STACK 285 B usable); `22_read_wedge` ends
+  `$A23C` (37 B free, 37,462 B code + 1,894 B data, STACK 247 B usable);
+  `44_joker_add` ends `$A232` (47 B free, 37,433 B code + 1,913 B data,
+  STACK 285 B usable); `48_focus_add_jump` ends `$A222` (63 B free),
+  `47_select_toggle` ends `$A221` (64 B free), `30_wide_meld` ends `$A216`
+  (75 B free), `31_title_music` ends `$A202` (95 B free), `27_cpu_ai_budget`
+  ends `$A1CB` (150 B free, STACK 199 B usable), `45_sort_alt` ends `$A1AE`
+  (179 B free), `19_cpu_ai_hard` ends `$A1AC` (181 B free), `17_sound_irq_io`
+  ends `$A1A8` (185 B free), `46_ghost_suit` ends `$A188` (217 B free).
+  Verified `make`, `make check-map`, `make check-parity`, `make core-test`,
+  `make test` (62 engine + 6 ASan core + 4 ASan UI text tests, 1,500 rules,
+  401 AI baseline, 200-game battle), `make d64` and full `make vice-test`
+  (49 scenarios, 59/59 checks); `27_cpu_ai_budget` measured 2,718,408 cycles
+  <= 2,948,400 and `28_frame_budget` ran 57 jobs with worst 19,297 cycles
+  <= 19,656 (min 379).
+  Changeset: [`0054-joker-pinned-additions.md`](.changeset/0054-joker-pinned-additions.md)
+
 ## 0.1.52 — 2027-01-01
 
 ### Patch changes

@@ -109,4 +109,16 @@ static inline int meld_canonical(const Card *cards, uint8_t n)
     return 0;
 }
 
+static inline int meld_preserves_jokers(const Card *old, uint8_t old_n,
+                                        const Card *nw, uint8_t n)
+{
+    uint8_t i, j;
+    for (i = 0; i < old_n; i++) {
+        if (!card_is_joker(&old[i])) continue;
+        for (j = 0; j < n; j++) if (nw[j].id == old[i].id) break;
+        if (j == n || nw[j].rep != old[i].rep) return 0;
+    }
+    return 1;
+}
+
 #endif

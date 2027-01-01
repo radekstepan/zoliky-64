@@ -162,8 +162,8 @@ make            # build build/zoliky64.prg; runs tools/check_map.py on the map/a
 make check-map  # re-check production regions, music bounds and stack margin
 make check-parity # verify production/scripted region, stack, source and flag parity
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make core-test  # fastest host-C core checks (61 engine + 5 ASan property tests; <1 s, no UI/VICE)
-make test       # map/parity + 61 engine + 5 core property + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
+make core-test  # fastest host-C core checks (62 engine + 6 ASan property tests; <1 s, no UI/VICE)
+make test       # map/parity + 62 engine + 6 core property + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
 make ai-battle  # fast host AI battle suite; BATTLE_GAMES=10000 make ai-battle for a long run
 make vice-test  # 59 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only

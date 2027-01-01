@@ -7,18 +7,18 @@
  *
  * Memory map (see docs/MEMORY.md; enforced per build by tools/check_map.py):
  *   $0801-$0852  BASIC stub + Oscar64 startup (82 B; $0853-$087F unused)
- *   $0880-$99C0  program code (37,185 B in the production build)
- *   $99C1-$A126  read-only data (1,894 B)
- *   $A127-$A260  free padding before the soft stack (314 B)
+ *   $0880-$9AAA  program code (37,419 B in the production build)
+ *   $9AAB-$A210  read-only data (1,894 B)
+ *   $A211-$A260  free padding before the soft stack (80 B)
  *   $A261-$A50B  soft stack (683 B: 251 B STACK + 423 B static + 9 B sstack)
  *   $A50C-$A51A  ro_gap_low packed read-only table (v_cont)
  *   $A51B-$A59C  ro_gap_ai packed read-only tables (130 B)
  *   $A59D-$AE12  AI/UI/sound/cfg/input working region (bss_ai, 2,166 B) - RAM
  *                under BASIC ROM, visible in gameplay ($01=$35) and KERNAL I/O
  *                ($36)
- *   $AE13-$B9FE  Hard AI helper/draw-choice code plus UI action/diagnostic
- *                helpers (ai_code, 3,052 B)
- *   $B9FF-$B9FF  free before mus_r1 (1 B)
+ *   $AE13-$B9D3  Hard AI helper/draw-choice code plus UI action/diagnostic
+ *                helpers (ai_code, 3,009 B)
+ *   $B9D4-$B9FF  free before mus_r1 (44 B)
  *   $BA00-$BFFF  relocated BAL8TRO music player (mus_r1)
  *   $C000-$C01C  ro_gap_mid packed read-only tables (dot_pat/suit_chars/hex_chars)
  *   $C01D-$C083  ro_gap_hi packed read-only tables (103 B)
@@ -38,7 +38,7 @@
  * RAM); the CPU AI runs in $35 where $A000-$BFFF is already RAM.
  *
  * The regions are physically disjoint: ro_gap_ai + bss_ai + ai_code share
- * region $A51B-$BA00 (actual bss_ai+ai_code ends $B9FF, 1 B before mus_r1),
+ * region $A51B-$BA00 (actual bss_ai+ai_code ends $B9D4, 44 B before mus_r1),
  * ro_gap_hi + bss_high share region $C01D-$C622 (actual bss_high section ends
  * $C61F), and the three music regions are separate. The same declarations are
  * used by the scripted test builds in tests/vice/script_main.c.

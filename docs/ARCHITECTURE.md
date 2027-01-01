@@ -27,14 +27,14 @@ optimisation + outliner + zero-page placement + extended zero page):
 * `-O2` inlines too aggressively and the program no longer fits; `-O2 -Oo`
   trips an optimizer assertion in v1.32.273. `-Os -Oo` is reliable and roughly
   5 KB smaller; `-Oz -xz` lets Oscar64 place small globals/arrays in the
-  extended zero page (`$0080–$00F6`, 119 B used in production) and saves
-  additional code/data bytes.
+  extended zero page (`$0080–$00F7`, 120 B used in production, including the
+  promoted `r_fixed` validation flag) and saves additional code/data bytes.
 * `size_t` is not defined in the C64 target; code uses `uint8_t` / `uint16_t`
   / `int` explicitly.
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (154 B in the current production build).
+  head-room now free in `main` (80 B in the current production build).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -158,12 +158,14 @@ at `$CC00`, game state and engine/rules scratch in `bss_high` (`$C084–$C61F`,
 1 435 B) with 29 B `ro_gap_mid` at `$C000–$C01D` and 103 B `ro_gap_hi` at
 `$C01D–$C084` before it and 3 B free before `mus_r2` at `$C622`; the
 AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
-`ai_ram`), the `ai_code` helper-code section (3 052 B) and 130 B `ro_gap_ai`
-occupy `$A51B–$B9FE` (1 B free before `mus_r1` at `$BA00`); the 15 B
+`ai_ram`), the `ai_code` helper-code section (3 009 B) and 130 B `ro_gap_ai`
+occupy `$A51B–$B9D4` (44 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A1C6` (code 37 345 B, data 1 894 B, empty `bss`, 683 B soft stack,
-154 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A210` (code 37 419 B, data 1 894 B, empty `bss`, 683 B soft stack,
+80 B free before the stack at `$A261`); the tightest scripted build
+`38_meld_focus_redraw` ends at `$A25E` with 3 B free (code 37 496 B, data
+1 894 B, 285 B dynamic STACK usable). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -592,7 +594,7 @@ and `game_cancel_turn_melds()` preflights hand capacity and returns
 `RES_ERR_TABLE_FULL` instead of dropping cards; when it reverts an addition
 it clears the remaining table cards' joker `rep` before `rules_organize()`, so
 the meld is rebuilt from its remaining natural cards without a stale ghost
-representation. `rules_organize()` itself now always clears every run joker
+representation. `rules_organize()` itself always clears every run joker
 representation and rebuilds it from the natural cards (using the high-first
 ace-low orientation chosen by `rules_validate()` and the same one-joker-per-
 end placement, so displayed values equal the validated points), so a set
@@ -601,9 +603,19 @@ with the wrong suit or rank; high runs containing the Ace and low ranks stay
 in 3..A order instead of being reordered ace-low. Set organization keeps a
 joker's existing claim only when the rank matches and the suit is unique and
 absent from the natural cards, otherwise it fills missing suits
-deterministically; melds with more than four jokers are rejected. (It does
-not undo swaps, so a discard-take card swapped onto the table stays
-fulfilled.)
+deterministically; melds with more than four jokers are rejected; invalid
+melds are returned untouched. Additions go through
+`rules_validate_fixed()`, which treats every table joker with a known `rep` as
+the card it represents (physical jokers still count for purity and the
+four-joker cap). A combined addition is accepted only when pinned jokers stay
+in place: single pinned joker, no new joker beside a pinned one, and combined
+runs under 12 cards; otherwise the engine returns `RES_ERR_CANNOT_ADD` rather
+than letting `rules_organize()` move a ghost joker. This blocks e.g. adding
+`6` to `8,9,10,J` plus a ghost `Q` (wildcard validation would have produced
+`6,7(joker),8,9,10,J`) while still allowing `7` or `6+7` and new jokers on
+pure melds. Matching single-card swaps and the 3-card set completion exception
+still work. (It does not undo swaps, so a discard-take card swapped onto the
+table stays fulfilled.)
 
 CPU turns are paced by `cpu_tick()` with `g_cpuState` 0 draw → 1 think →
 2 discard → 3 wrap-up and `g_cpuTimer` delays; `g_cpuFlashTimer` flashes newly
@@ -805,11 +817,12 @@ rebuilding it), so high scores and settings survive emulator restarts.
     is accepted only when it improves the plan score;
   * after melds, `plan_layoffs()` greedily adds leftover cards to table or
     newly created melds until a fixed point, validating each addition with
-    `rules_validate()`. `decode_candidate()` organizes planned melds so
+    `rules_validate_fixed()`. `decode_candidate()` organizes planned melds so
     jokers carry their represented card codes; `can_add_to_meld()` rejects a
-    card matching a joker's represented card and allows at most one lay-off
-    onto any meld containing a joker, so lay-offs cannot trigger an implicit
-    joker replacement with a same-turn obligation (Hard AI swaps stay in the
+    card matching a joker's represented card, allows at most one lay-off onto
+    any meld containing a joker, and rejects any lay-off that would move a
+    pinned table joker, so lay-offs cannot trigger an implicit joker
+    replacement with a same-turn obligation (Hard AI swaps stay in the
     explicit swap planner). While unopened it protects the pure-run opening and
     refuses additions to new melds that would reduce points or lose purity,
     and all candidate/table layouts respect the table slot limit;
@@ -833,20 +846,23 @@ rebuilding it), so high scores and settings survive emulator restarts.
   relocated UI/config/input/storage state. Because the new engine's code would
   not fit the `main` region, the hot AI helpers and `ai_cpu_move` support
   functions are placed in an `ai_code` section inside the same `$A51B–$BA00`
-  region after `bss_ai` (`ai_code` occupies `$AE13–$B9FE`, leaving `$B9FF`
-  free before `mus_r1`; the UI `action_recolor()` and `diag_draw_joy()` helpers share the
+  region after `bss_ai` (`ai_code` occupies `$AE13–$B9D4`, leaving 44 B free
+  before `mus_r1`; the UI `action_recolor()` and `diag_draw_joy()` helpers share the
   section; `dead_code()` and `pos_pts()` live in `main`; `$A000–$BFFF` is RAM
   in both `$35` and `$36`). `ai_scratch()` still returns the start of `ai_ram` for save
   staging; the code section is after all BSS and never overwritten by the
   loader. `check_map.py` includes `ai_code` code objects in its
   call-graph/stack analysis and validates the section inside the `bss_ai`
-  region; production `main` code+data is 39 239 B (code 37 345 B, data
-  1 894 B, empty BSS) with 154 B free before the stack at `$A261`; dynamic
-  STACK usable is 249 B (worst path 0 B, margin 249 B), PRG 51 201 B.
-* **Verification**: `make core-test` runs the fastest C-only checks (61 engine
-  tests plus 5 exhaustive/property core tests covering every valid run/set,
-  one-card transitions, stale joker reps, CPU lay-off conversion and
-  >4-joker rejection, ~217k assertions in <1 s under ASan/UBSan); `make test` runs 61 engine tests (including complete
+  region; production `main` code+data is 39 313 B (code 37 419 B, data
+  1 894 B, empty BSS) with 80 B free before the stack at `$A261`; dynamic
+  STACK usable is 249 B (worst path 0 B, margin 249 B), PRG 51 201 B. The
+  tightest scripted build `38_meld_focus_redraw` uses 37 496 B code + 1 894 B
+  data ending at `$A25E` with 3 B free and 285 B dynamic STACK usable.
+* **Verification**: `make core-test` runs the fastest C-only checks (62 engine
+  tests plus 6 exhaustive/property core tests covering every valid run/set,
+  one-card transitions, stale joker reps, pinned-joker expansion rules, the
+  reported shifted-add regression and >4-joker rejection, 224 441 assertions
+  / 133 738 organiser calls in <1 s under ASan/UBSan); `make test` runs 62 engine tests (including complete
   generation, lay-offs, discard pickup, Jolly, swap obligations, the table
   focus-jump target scan and alternating-colour hand sorting), a 401-case
   legality/baseline-dominance

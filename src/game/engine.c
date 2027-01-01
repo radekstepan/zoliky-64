@@ -505,7 +505,7 @@ uint8_t game_add_to_meld(GameState *g, uint8_t meldIndex, const uint8_t *ids, ui
 {
     Card *sel = e_sel;
     Card *cand = e_cand;
-    uint8_t r, m, total, i;
+    uint8_t r = 0, m, total, i;
     bool created;
     MeldInfo info;
 
@@ -526,8 +526,7 @@ uint8_t game_add_to_meld(GameState *g, uint8_t meldIndex, const uint8_t *ids, ui
         if (!game_has_pure_run_this_turn(g)) return RES_ERR_NEED_PURE_RUN;
     }
 
-    r = build_selection(g, ids, n, sel);
-    if (r != RES_OK) return r;
+    if (build_selection(g, ids, n, sel) != RES_OK) return RES_ERR_CARD_NOT_IN_HAND;
 
     m = g->meldLen[meldIndex];
     total = (uint8_t)(m + n);
@@ -536,6 +535,9 @@ uint8_t game_add_to_meld(GameState *g, uint8_t meldIndex, const uint8_t *ids, ui
     memcpy(cand, g->melds[meldIndex], (unsigned int)m * sizeof(Card));
     memcpy(cand + m, sel, (unsigned int)n * sizeof(Card));
 
+    info = rules_validate_fixed(cand, total);
+    if (!info.valid && (n != 1 || r != RES_ERR_SET_NOT_FOUR))
+        return RES_ERR_CANNOT_ADD;
     rules_organize(cand, total);
     info = rules_validate(cand, total);
     if (!info.valid) return RES_ERR_CANNOT_ADD;
@@ -576,8 +578,9 @@ uint8_t game_add_to_meld(GameState *g, uint8_t meldIndex, const uint8_t *ids, ui
 /* Return the first table meld that could receive one hand card during the
  * human action phase, or NO_CARD. Existing melds require the opening gate
  * (opened or 36+ points with a pure run this turn), while melds created this
- * turn can still be extended unopened. Joker representations do not affect
- * rules_validate(), so the appended card is checked directly. */
+ * turn can still be extended unopened. Combined additions are checked with
+ * pinned table jokers (rules_validate_fixed), with an explicit matching-joker
+ * fallback for swap targets. */
 uint8_t game_find_add_meld(const GameState *g, uint8_t cardId)
 {
     Card *cand = e_cand;
@@ -591,7 +594,9 @@ uint8_t game_find_add_meld(const GameState *g, uint8_t cardId)
             memcpy(cand, g->melds[mi], (unsigned int)len * sizeof(Card));
             cand[len].id = cardId;
             cand[len].rep = NO_REP;
-            if (rules_validate(cand, (uint8_t)(len + 1)).valid) return mi;
+            if (rules_validate_fixed(cand, (uint8_t)(len + 1)).valid) return mi;
+            if (open && rules_has_swap_target(g->melds[mi], len, cardId))
+                return mi;
         }
     }
     return NO_CARD;
@@ -919,7 +924,6 @@ static void cpu_apply_addition(GameState *g, uint8_t mi, uint8_t cardId)
     e_cand[len] = c;
     len++;
     rules_organize(e_cand, len);
-    if (!rules_validate(e_cand, len).valid) return;
     memcpy(g->melds[mi], e_cand, (unsigned int)len * sizeof(Card));
     g->meldLen[mi] = len;
     remove_at(g->cHand, &g->cCount, idx);

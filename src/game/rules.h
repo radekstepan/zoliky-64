@@ -21,10 +21,22 @@ typedef struct {
  * same suit, A low A-2-3 or high Q-K-A, jokers never adjacent) */
 MeldInfo rules_validate(const Card *cards, uint8_t n);
 
+/* Like rules_validate(), but jokers with a known rep are pinned to that
+ * represented card instead of being wildcards. Unset jokers (NO_REP) remain
+ * wildcards; every physical joker still counts for pure and the four-joker
+ * limit. Additions that would move a pinned joker (multi-joker melds, mixed
+ * pinned/unpinned jokers, or long runs where ace high/low can reinterpret)
+ * are rejected. */
+MeldInfo rules_validate_fixed(const Card *cards, uint8_t n);
+
+/* True when meld contains a joker representing cardId's card code (used as a
+ * matching-swap focus target). Kept out of line so the hot UI/engine inlining
+ * does not shift the IEC timing code across 6502 page boundaries. */
+bool rules_has_swap_target(const Card *meld, uint8_t n, uint8_t cardId);
+
 /* organizeMeld(): resolves joker representations and orders cards.
  * Rewrites cards[0..n-1] in place and returns the (unchanged) count.
- * Invalid melds are returned untouched except that joker reps conflicting
- * with real cards are cleared, exactly like zoliky-95. */
+ * Invalid melds are returned untouched. */
 uint8_t rules_organize(Card *cards, uint8_t n);
 
 #endif

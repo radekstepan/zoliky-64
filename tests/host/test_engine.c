@@ -1695,25 +1695,26 @@ TEST(rules_organize_stale_jokers_and_high_ace)
     rules_organize(a, 3);
     CHECK(card_is_joker(&a[2]) && a[2].rep == suit_rank_code(SUIT_HEARTS, 3));
 
-    /* the same organizer path repairs an engine addition to a table set */
+    /* adding 4C to a table set of 5C + two jokers can no longer reinterpret
+     * the set as a run and move both table jokers; the addition is rejected
+     * and the canonical set stays untouched. */
     {
-        GameState g;
+        GameState g, before;
         Card set[] = { C(3, 3, 0), JKR(0, 0), JKR(0, 1) };
         Card add = C(3, 2, 0);
         uint8_t ids[1];
         blank_state(&g);
         g.hasOpenedHuman = true;
         add_table_meld(&g, set, 3, true);
+        CHECK(meld_canonical(g.melds[0], 3));
+        CHECK(rules_validate(g.melds[0], 3).type == MELD_SET);
         add_hand(&g, add);
+        before = g;
         ids[0] = add.id;
-        CHECK(game_add_to_meld(&g, 0, ids, 1) == RES_OK);
-        CHECK(g.meldLen[0] == 4);
-        CHECK(rules_validate(g.melds[0], 4).valid);
-        CHECK(rules_validate(g.melds[0], 4).type == MELD_RUN);
-        CHECK(card_is_joker(&g.melds[0][0]) &&
-              g.melds[0][0].rep == suit_rank_code(SUIT_CLUBS, 1));
-        CHECK(card_is_joker(&g.melds[0][3]) &&
-              g.melds[0][3].rep == suit_rank_code(SUIT_CLUBS, 4));
+        CHECK(game_add_to_meld(&g, 0, ids, 1) == RES_ERR_CANNOT_ADD);
+        CHECK(same_game_state(&g, &before));
+        CHECK(g.meldLen[0] == 3);
+        CHECK(meld_canonical(g.melds[0], 3));
     }
 
     /* a high run 3..A must stay in high order, not be misread as ace-low
@@ -1915,44 +1916,100 @@ TEST(turn_adds_points_and_cancel_mixed)
 TEST(cancel_addition_restores_joker_rep)
 {
     GameState g;
-    Card table[] = { C(0, 2, 0), C(0, 3, 0), C(0, 4, 0), JKR(0, 0) };
-    uint8_t ids[6];
+    Card table[] = { C(0, 2, 0), C(2, 2, 0), JKR(0, 0) };     /* 4H 4D joker(4C) */
+    uint8_t ids[5];
     uint8_t i, jidx = NO_CARD;
 
-    /* CPU table run 4H 5H 6H + joker organized as 7H */
     blank_state(&g);
-    add_table_meld(&g, table, 4, true);
-    CHECK(g.meldLen[0] == 4 && g.melds[0][3].id == 52 &&
-          g.melds[0][3].rep == suit_rank_code(SUIT_HEARTS, 5));     /* 7H */
+    add_table_meld(&g, table, 3, true);
+    CHECK(g.meldLen[0] == 3 && meld_canonical(g.melds[0], 3));
+    for (i = 0; i < g.meldLen[0]; i++) {
+        if (card_is_joker(&g.melds[0][i])) jidx = i;
+    }
+    CHECK(jidx != NO_CARD &&
+          g.melds[0][jidx].rep == suit_rank_code(SUIT_CLUBS, 2));  /* 4C */
 
-    /* Unopened human opening turn: pure 9C-10C-JC-QC-KC opens the gate,
-     * then adding AH + 3H to the existing meld makes A-2(joker)-3-4-5-6. */
+    /* Unopened human opening turn: pure 9C-10C-JC-QC-KC opens the gate;
+     * adding the matching 4C completes the 3-card set and moves the joker
+     * to the missing fourth suit (4S). */
     for (i = 46; i <= 50; i++) add_hand_id(&g, i);
-    add_hand_id(&g, 12);                                      /* AH */
-    add_hand_id(&g, 1);                                       /* 3H */
+    add_hand_id(&g, 41);                                      /* 4C */
     add_hand_id(&g, 37);                                      /* KD junk */
     ids[0] = 46; ids[1] = 47; ids[2] = 48; ids[3] = 49; ids[4] = 50;
     CHECK(game_attempt_meld(&g, ids, 5) == RES_OK);
     CHECK(g.turnPoints == 49 && !g.hasOpenedHuman);
-    ids[0] = 12; ids[1] = 1;
-    CHECK(game_add_to_meld(&g, 0, ids, 2) == RES_OK);
-    CHECK(g.meldLen[0] == 6 && g.melds[0][1].id == 52 &&
-          g.melds[0][1].rep == suit_rank_code(SUIT_HEARTS, RANK_TWO)); /* 2H */
-
-    /* Undo must restore the original 4-5-6-7H run, not leave the joker's
-     * stale 2H representation creating a missing-3 gap (2,4,5,6). */
-    CHECK(game_undo_kind(&g) == GAME_UNDO_MELDS);
-    CHECK(game_undo(&g) == GAME_UNDO_MELDS);
-    CHECK(g.meldCount == 1 && g.meldLen[0] == 4);
-    CHECK(g.melds[0][0].id == table[0].id && g.melds[0][1].id == table[1].id &&
-          g.melds[0][2].id == table[2].id);
+    ids[0] = 41;
+    CHECK(game_add_to_meld(&g, 0, ids, 1) == RES_OK);
+    CHECK(g.meldLen[0] == 4 && meld_canonical(g.melds[0], 4));
+    jidx = NO_CARD;
     for (i = 0; i < g.meldLen[0]; i++) {
         if (card_is_joker(&g.melds[0][i])) jidx = i;
     }
-    CHECK(jidx == 3 && g.melds[0][jidx].rep == suit_rank_code(SUIT_HEARTS, 5));
-    CHECK(rules_validate(g.melds[0], g.meldLen[0]).valid);
-    CHECK(game_find_in_hand(g.pHand, g.pCount, 12) != NO_CARD);
-    CHECK(game_find_in_hand(g.pHand, g.pCount, 1) != NO_CARD);
+    CHECK(jidx != NO_CARD &&
+          g.melds[0][jidx].rep == suit_rank_code(SUIT_SPADES, 2)); /* 4S */
+
+    /* Undo must rebuild the remaining 4H 4D + joker from natural cards and
+     * restore the original 4C representation (not keep the stale 4S). */
+    CHECK(game_undo_kind(&g) == GAME_UNDO_MELDS);
+    CHECK(game_undo(&g) == GAME_UNDO_MELDS);
+    CHECK(g.meldCount == 1 && g.meldLen[0] == 3);
+    CHECK(g.melds[0][0].id == table[0].id &&
+          g.melds[0][1].id == table[1].id);
+    jidx = NO_CARD;
+    for (i = 0; i < g.meldLen[0]; i++) {
+        if (card_is_joker(&g.melds[0][i])) jidx = i;
+    }
+    CHECK(jidx != NO_CARD &&
+          g.melds[0][jidx].rep == suit_rank_code(SUIT_CLUBS, 2));  /* 4C */
+    CHECK(meld_canonical(g.melds[0], 3));
+    CHECK(game_find_in_hand(g.pHand, g.pCount, 41) != NO_CARD);
+    CHECK(game_find_in_hand(g.pHand, g.pCount, 46) != NO_CARD);
+}
+
+TEST(run_joker_pin_blocks_shifted_add)
+{
+    GameState g, before;
+    Card run[] = { C(SUIT_HEARTS, 6, 0), C(SUIT_HEARTS, 7, 0),
+                   C(SUIT_HEARTS, 8, 0), C(SUIT_HEARTS, 9, 0), JKR(0, 0) };
+    Card six = C(SUIT_HEARTS, 4, 0);      /* 6H */
+    Card seven = C(SUIT_HEARTS, 5, 0);    /* 7H */
+    uint8_t ids[2];
+
+    blank_state(&g);
+    g.hasOpenedHuman = true;
+    add_table_meld(&g, run, 5, true);
+    CHECK(g.meldLen[0] == 5 && meld_canonical(g.melds[0], 5));
+    CHECK(card_is_joker(&g.melds[0][4]) &&
+          g.melds[0][4].rep == suit_rank_code(SUIT_HEARTS, 10)); /* QH ghost */
+    add_hand(&g, six);
+    add_hand(&g, seven);
+    before = g;
+
+    /* 6H would only fit by moving the table joker from QH to 7H; reject. */
+    ids[0] = six.id;
+    CHECK(game_find_add_meld(&g, six.id) == NO_CARD);
+    CHECK(game_add_to_meld(&g, 0, ids, 1) == RES_ERR_CANNOT_ADD);
+    CHECK(same_game_state(&g, &before));
+
+    /* 7H extends the run without changing the ghost QH. */
+    ids[0] = seven.id;
+    CHECK(game_find_add_meld(&g, seven.id) == 0);
+    CHECK(game_add_to_meld(&g, 0, ids, 1) == RES_OK);
+    CHECK(g.meldLen[0] == 6 && meld_canonical(g.melds[0], 6));
+    CHECK(card_is_joker(&g.melds[0][5]) &&
+          g.melds[0][5].rep == suit_rank_code(SUIT_HEARTS, 10)); /* QH ghost */
+
+    /* Adding 6H + 7H together is legal and still keeps the pinned QH. */
+    blank_state(&g);
+    g.hasOpenedHuman = true;
+    add_table_meld(&g, run, 5, true);
+    add_hand(&g, six);
+    add_hand(&g, seven);
+    ids[0] = six.id; ids[1] = seven.id;
+    CHECK(game_add_to_meld(&g, 0, ids, 2) == RES_OK);
+    CHECK(g.meldLen[0] == 7 && meld_canonical(g.melds[0], 7));
+    CHECK(card_is_joker(&g.melds[0][6]) &&
+          g.melds[0][6].rep == suit_rank_code(SUIT_HEARTS, 10)); /* QH ghost */
 }
 
 TEST(joker_swap_errors)
@@ -2998,11 +3055,12 @@ TEST(error_paths_leave_state_unchanged)
     CHECK(same_game_state(&tf, &tfb));
 }
 
-TEST(cpu_layoff_repairs_set_to_run_jokers)
+TEST(cpu_layoff_keeps_set_jokers)
 {
     GameState g;
     Card set[] = { C(SUIT_CLUBS, 3, 0), JKR(0, 0), JKR(0, 1) }; /* 5C + 2 jokers */
     Card add = C(SUIT_CLUBS, 2, 0);                              /* 4C */
+    Card before[3];
     blank_state(&g);
     g.round = 3;
     g.turn = TURN_CPU;
@@ -3011,6 +3069,7 @@ TEST(cpu_layoff_repairs_set_to_run_jokers)
     g.hasOpenedCpu = true;
     add_table_meld(&g, set, 3, true);
     CHECK(meld_canonical(g.melds[0], 3));
+    memcpy(before, g.melds[0], sizeof(before));
     add_hand(&g, add); /* CPU hand via helper (same Card layout) */
     g.cHand[0] = g.pHand[0];
     g.cCount = 1;
@@ -3018,14 +3077,12 @@ TEST(cpu_layoff_repairs_set_to_run_jokers)
     ai_work_used = 0;
     game_cpu_think(&g);
     CHECK(g.meldCount == 1);
-    CHECK(g.meldLen[0] == 4);
-    CHECK(g.cCount == 0);
-    CHECK(rules_validate(g.melds[0], 4).type == MELD_RUN);
-    CHECK(meld_canonical(g.melds[0], 4));
-    CHECK(card_is_joker(&g.melds[0][0]) &&
-          g.melds[0][0].rep == suit_rank_code(SUIT_CLUBS, 1)); /* 3C */
-    CHECK(card_is_joker(&g.melds[0][3]) &&
-          g.melds[0][3].rep == suit_rank_code(SUIT_CLUBS, 4)); /* 6C */
+    CHECK(g.meldLen[0] == 3);
+    CHECK(g.cCount == 1);
+    CHECK(g.cpuDiscardId == add.id);
+    CHECK(memcmp(g.melds[0], before, sizeof(before)) == 0);
+    CHECK(rules_validate(g.melds[0], 3).type == MELD_SET);
+    CHECK(meld_canonical(g.melds[0], 3));
 }
 
 /* ============================================================
@@ -3253,6 +3310,7 @@ int main(void)
     ok &= run_test(init_defaults_and_joker_hunt, "init_defaults_and_joker_hunt");
     ok &= run_test(rules_edge_cases, "rules_edge_cases");
     ok &= run_test(rules_organize_stale_jokers_and_high_ace, "rules_organize_stale_jokers_and_high_ace");
+    ok &= run_test(run_joker_pin_blocks_shifted_add, "run_joker_pin_blocks_shifted_add");
     ok &= run_test(rules_fourteen_card_run, "rules_fourteen_card_run");
     ok &= run_test(opening_add_gate, "opening_add_gate");
     ok &= run_test(opening_add_to_created_meld_points, "opening_add_to_created_meld_points");
@@ -3282,7 +3340,7 @@ int main(void)
     ok &= run_test(save_validation_accepts_valid_states, "save_validation_accepts_valid_states");
     ok &= run_test(save_validation_corrupt_corpus_rejected, "save_validation_corrupt_corpus_rejected");
     ok &= run_test(ai_work_budget_and_difficulty_pruning, "ai_work_budget_and_difficulty_pruning");
-    ok &= run_test(cpu_layoff_repairs_set_to_run_jokers, "cpu_layoff_repairs_set_to_run_jokers");
+    ok &= run_test(cpu_layoff_keeps_set_jokers, "cpu_layoff_keeps_set_jokers");
     ok &= run_test(full_random_games, "full_random_games");
     printf("\n%d tests, %d failures\n", tests_run, tests_failed);
     return ok && tests_failed == 0 ? 0 : 1;

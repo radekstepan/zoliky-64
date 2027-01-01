@@ -162,6 +162,7 @@ int main(int argc, char **argv)
         for (i = 0; i < meldCount; i++) {
             g.meldLen[i] = meldLen[i];
             for (j = 0; j < meldLen[i]; j++) g.melds[i][j] = melds[i][j];
+            rules_organize(g.melds[i], g.meldLen[i]);
         }
         g.meldCount = (uint8_t)meldCount;
         {
@@ -268,9 +269,10 @@ int main(int argc, char **argv)
                 memcpy(cand, sim.melds[mi], (unsigned int)m * sizeof(Card));
                 cand[m] = sim.cHand[hi];
                 cand[m].rep = NO_REP;
+                if (!rules_validate_fixed(cand, (uint8_t)(m + 1)).valid) { ok = 0; break; }
+                rules_organize(cand, (uint8_t)(m + 1));
+                if (!rules_validate(cand, (uint8_t)(m + 1)).valid) { ok = 0; break; }
                 m++;
-                rules_organize(cand, m);
-                if (!rules_validate(cand, m).valid) { ok = 0; break; }
                 memcpy(sim.melds[mi], cand, (unsigned int)m * sizeof(Card));
                 sim.meldLen[mi] = m;
                 remove_hand(sim.cHand, &sim.cCount, hi);

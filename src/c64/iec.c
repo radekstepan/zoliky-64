@@ -46,6 +46,7 @@ static uint8_t iec_queue;
 
 #pragma optimize(push)
 #pragma optimize(1)
+static bool wait_line_t(uint8_t mask, uint8_t want, uint16_t limit);
 
 /* multiples of ~5us (5 cycles per loop iteration) */
 static void delay(uint8_t n)
@@ -107,24 +108,6 @@ static bool wait_line_ack(uint8_t mask, uint8_t want, uint16_t limit)
     return false;
 }
 
-static bool wait_line_t(uint8_t mask, uint8_t want, uint16_t limit)
-{
-    uint16_t n = limit;
-    do {
-        __asm { sei }
-        if (((cia2.pra & mask) != 0) == want) return true;
-        if (n < 0xFF00u) {
-            __asm { cli }
-            delay(5);
-            __asm { sei }
-        } else {
-            delay(5);
-        }
-    } while (--n);
-    __asm { sei }
-    iec_status = IEC_TIMEOUT;
-    return false;
-}
 
 static bool wait_line(uint8_t mask, uint8_t want)
 {
@@ -184,6 +167,21 @@ static bool iec_writeb(uint8_t b)
     clock_false();
     data_true();
     return data_check();
+}
+
+static bool wait_line_t(uint8_t mask, uint8_t want, uint16_t limit)
+{
+    uint16_t n = limit;
+    do {
+        __asm { sei }
+        if (((cia2.pra & mask) != 0) == want) return true;
+        if (n < 0xFF00u) __asm { cli }
+        delay(5);
+        __asm { sei }
+    } while (--n);
+    __asm { sei }
+    iec_status = IEC_TIMEOUT;
+    return false;
 }
 
 static bool iec_write(uint8_t b)

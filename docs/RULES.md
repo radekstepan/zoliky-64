@@ -64,7 +64,21 @@ Validated by `rules_validate()` in `src/game/rules.c`, arranged by
   `rules_validate().points`. Sets keep an existing joker claim only when its
   rank matches the natural rank and its suit is unused, otherwise missing
   suits are filled deterministically. Melds with more than the deck's four
-  jokers are rejected.
+  jokers are rejected. Invalid melds are returned untouched by
+  `rules_organize()`.
+* **Pinned table jokers on additions**: `rules_validate_fixed()` treats every
+  table joker with a known `rep` as the represented card when validating a
+  combined meld, so adding cards cannot reinterpret an existing ghost joker
+  into a different rank/suit. An addition is accepted only when the resulting
+  meld is valid with all pinned jokers left in place: at most one pinned
+  joker, no new joker added alongside a pinned joker, and a combined run
+  shorter than 12 cards (long ace runs can flip high/low orientation). Melds
+  that would need a joker to move are rejected with `RES_ERR_CANNOT_ADD`
+  (e.g. adding `6` to `8,9,10,J` plus a ghost `Q` joker, which wildcard
+  validation would accept as `6,7(joker),8,9,10,J`). Adding a new joker to a
+  pure meld is still allowed. A single natural card matching a table joker's
+  `rep` is handled as a swap (or, for a 3-card set, completes the set and
+  moves the conflicting joker to the missing fourth suit).
 * **Card points** (`rank_value`, `card_value`): 2–10 = face value, J/Q/K = 10,
   A = 10 in sets and ace-high runs (or 1 in an ace-low run). A meld's points
   are the sum of its cards with jokers counting as the card they represent.
@@ -111,8 +125,11 @@ completes the opening in the same turn.
     pressing Up from the action bar to the table focuses the first meld that
     could accept it (`game_find_add_meld()`): melds are checked in table
     order, using the same opening gate as adding (opened, opening conditions
-    met this turn, or created this turn) and combined-card validation; if no
-    meld fits, focus stays on the first meld.
+    met this turn, or created this turn) and pinned-joker combined-card
+    validation (plus matching swap targets); if no meld fits, focus stays on
+    the first meld. Non-swap additions to melds with pinned jokers (including
+    multi-joker melds) are rejected with `RES_ERR_CANNOT_ADD` rather than
+    moving a table joker.
     Runs always allow this replacement; sets need four cards to swap, so
     adding the matching fourth card to a 3-card set instead reassigns the
     joker to the missing suit. A full swap table (`RES_ERR_TABLE_FULL`)
@@ -215,12 +232,13 @@ skip).
     where the addition is valid, iterating to a fixed point. New melds are
     organized with their joker representations while planning; lay-offs skip
     melds containing a joker once that meld already has a planned addition,
-    and reject a card that matches a joker's represented card, so joker
-    replacements stay in the explicit swap planner instead of becoming
-    implicit obligations. While unopened it protects the pure-run opening and
-    refuses additions that would reduce a new meld's points or destroy its
-    purity; obligations for a taken discard or swapped joker are enforced
-    before the discard;
+    reject a card that matches a joker's represented card, and validate
+    combined additions with `rules_validate_fixed()` so a lay-off never moves
+    an existing table joker; joker replacements stay in the explicit swap
+    planner instead of becoming implicit obligations. While unopened it
+    protects the pure-run opening and refuses additions that would reduce a
+    new meld's points or destroy its purity; obligations for a taken discard
+    or swapped joker are enforced before the discard;
   * discards from the remaining hand using rank/suit presence masks,
     duplicate-card penalties, visible dead-card bitsets built from table and
     discard piles, avoidance of cards that fit table melds (stronger when the
@@ -316,17 +334,19 @@ compiles unchanged on a host with any C99 compiler.
 
 ## Fidelity verification
 
-* `tests/host/test_engine.c` – **61** unit/integration tests covering the card
+* `tests/host/test_engine.c` – **62** unit/integration tests covering the card
   model and colour-alternating hand sorting, deck creation, deterministic Joker hunt, set/run
-  validation and joker organisation (including cancelling an added-card
-  sequence restoring the joker's original run representation, the UI
-  focus-jump target scan `game_find_add_meld()` (first matching meld, joker
-  run, opening/created-meld gate, full meld skip, no state mutation) and the
-  14-card run legality pin,
+  validation and joker organisation (including cancelling a 3-card set
+  completion that restores the joker's original claim, the UI focus-jump
+  target scan `game_find_add_meld()` (first matching meld, joker run,
+  opening/created-meld gate, full meld skip, no state mutation), pinned table
+  jokers blocking shifted additions such as adding `6` to `8,9,10,J` plus a
+  ghost `Q` while allowing `7` or `6+7`, and the 14-card run legality pin,
   duplicate-Ace joker rep and 15-card rejection through `rules_validate()`,
-  `rules_organize()` and `game_add_to_meld()`), stale-joker recomputation
-  after a set-to-run reinterpretation, high-run `3..A` ordering, engine
-  addition repair and the crafted CPU lay-off set-to-run regression, opening
+  `rules_organize()` and `game_add_to_meld()`), direct-organizer stale-joker
+  recomputation after a set-to-run reinterpretation (while the engine rejects
+  moving pinned table jokers), high-run `3..A` ordering, and the crafted CPU
+  lay-off keeping a two-joker table set unchanged and discarding instead, opening
   checks (including
   additions to old and newly created melds), drawing from stock/discard and
   undo, the card id 0 fix, joker swaps and obligations (including adding the
@@ -341,19 +361,22 @@ compiles unchanged on a host with any C99 compiler.
   simulation with full card-conservation/limit/meld invariants. All pass.
 * `tests/host/diff_rules.c` – replays **1,500** meld validation and
   organisation cases exported from zoliky-95 (`tests/host/data/rules_cases.txt`):
-  0 validation mismatches, 0 organisation mismatches. Twenty exported cases
-  whose expected output preserved zoliky-95's stale joker representations or
-  non-canonical multi-joker end placement have their expected `OUT` line
-  intentionally corrected to the canonical C organiser result (11 set-rep,
-  4 run-rep and 5 multi-joker placement cases; see
-  `rules_organize_stale_jokers_and_high_ace`).
+  0 validation mismatches, 0 organisation mismatches. Twenty-five exported
+  cases were intentionally corrected: 20 stale joker representations or
+  non-canonical multi-joker end placements to the canonical C organiser
+  result (11 set-rep, 4 run-rep and 5 multi-joker placement cases), and 5
+  invalid melds whose legacy `OUT` cleared conflicting joker reps (the
+  organizer now returns invalid melds untouched).
 * `tests/host/test_core.c` – fast C-only property suite (`make core-test`,
-  under 1 s, built under ASan/UBSan): exhaustive **3 796** valid runs and **377** valid sets,
-  every valid one-card transition (including set↔run reinterprets), stale
-  joker rep injection, random multi-step meld fuzzing, crafted CPU lay-off
-  conversion and >4-joker rejection: **217 531 checks / 133 738 organiser
-  calls**; `tests/host/ai_battle.c` and the engine random
-  game invariants now also enforce canonical meld representations.
+  under 1 s, built under ASan/UBSan): exhaustive **3 796** valid runs and
+  **377** valid sets, every valid one-card transition (including set↔run
+  reinterprets), stale joker rep injection, random multi-step meld fuzzing,
+  crafted CPU lay-off keeping pinned jokers, exhaustive pinned-joker addition
+  checks (971 allowed / 219 210 rejected), the reported `8,9,10,J + ghost Q`
+  / add `6` regression and >4-joker rejection: **224 441 checks / 133 738
+  organiser calls**; `tests/host/ai_battle.c` and the engine random
+  game invariants now also enforce canonical meld representations and
+  preserved joker positions.
 * `tests/host/diff_ai.c` – replays the 401-checked-in zoliky-95 AI positions as
   a **legality and baseline-dominance** regression: every new plan is legal
   (valid unique melds/lay-offs, legal swap with the acquired joker used, legal
