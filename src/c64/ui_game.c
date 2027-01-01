@@ -445,7 +445,7 @@ static void toggle_hand_card(void)
         bool on = !sel_get(id);
         sel_put(id, on);
         sfx_play(on ? SFX_SELECT : SFX_MOVE);
-        mark_hand_card(g_handFocus);
+        mark_hand_toggle(g_handFocus, on);
         if (game.phase == PHASE_ACTION) action_recolor();
         g_dirty |= DIRTY_STATUS;
     }
@@ -949,18 +949,27 @@ uint8_t ui_hook_win_ok(void)
 /* task 6 end-to-end regression: save a state with a valid header/checksum but
  * a semantic violation, then load it through the real storage path; the
  * staged validator must reject it and leave the live game untouched */
+static uint16_t game_digest(void)
+{
+    const uint8_t *p = (const uint8_t *)&game;
+    uint16_t s = 0x5A5Au, i;
+    for (i = 0; i < (uint16_t)sizeof(game); i++)
+        s = (uint16_t)((uint16_t)((s << 1) | (s >> 15)) + p[i]);
+    return s;
+}
+
 uint8_t ui_hook_corrupt_save(void)
 {
     uint8_t *scratch = (uint8_t *)ai_scratch();
     GameState *bad = (GameState *)scratch;
-    GameState *snap = (GameState *)(scratch + 2048);
+    uint16_t sum;
 
     game_start_new();
+    sum = game_digest();
     memcpy(bad, &game, sizeof(game));
     bad->pCount = MAX_HAND + 1;
-    memcpy(snap, &game, sizeof(game));
     if (!storage_save_game(bad, (uint16_t)sizeof(game))) return 0;
     if (storage_load_game(&game)) return 0;
-    return (memcmp(&game, snap, sizeof(game)) == 0) ? 1 : 0;
+    return game_digest() == sum ? 1 : 0;
 }
 #endif

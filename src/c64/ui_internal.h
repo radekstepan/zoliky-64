@@ -162,6 +162,7 @@ void game_schedule_full(void);
 void mark_hand_cols(uint8_t l, uint8_t r);
 void mark_hand_full(void);
 void mark_hand_card(int8_t idx);
+void mark_hand_toggle(int8_t idx, bool selected);
 void mark_hand_focus(int8_t oldi, int8_t newi);
 void mark_hand_tail(uint8_t idx);
 void mark_hand_selected(void);

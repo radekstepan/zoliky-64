@@ -4,6 +4,45 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.47 — 2027-01-01
+
+### Patch changes
+
+- Fix the focused-card selection flash: selecting/deselecting the focused
+  hand card previously scheduled a two-frame hand-band clear and full card
+  redraw even though only the yellow outline and mark changed, so the card
+  face disappeared/repainted while the VIC beam was scanning the hand row.
+  `mark_hand_toggle()` now rewrites only the 14 outline colour-RAM bytes
+  (`0x13` cyan ↔ `0x17` yellow) and the two mark cells (`0x00` ↔ `0x77`)
+  directly, leaving the face bitmap untouched. `hand_x()` uses closed-form
+  8-bit arithmetic (same positions) to fit the helper in the map.
+- Harden the IEC EOI handshake: `iec_eoib()` now polls `data_check()`
+  directly instead of waiting a fixed 40 delay units first, which could shift
+  the sampling window with VIC badline/raster-IRQ phase and miss the 1541
+  EOI ACK after code-layout shifts. The `37_corrupt_save` hook also compares
+  a 16-bit rolling digest of the live `GameState` instead of copying a
+  snapshot past `ai_ram` into `ai_code`.
+- Add VICE scenario `47_select_toggle` (step 47, `-DVICE_HOOKS`): real FIRE
+  input selects and deselects the focused card; the hook checks all 14
+  outline cells, both yellow mark cells, the selection bit and a sentinel
+  face-bitmap byte that must stay `0xFF` (a full card redraw would clear it).
+  Full suite is now 48 scenarios / 58 checks; `27_cpu_ai_budget` measured
+  2,667,816 cycles <= 2,948,400 and `28_frame_budget` ran 57 jobs with worst
+  19,264 cycles <= 19,656 (min 379).
+- Production map: code 37,314 B (+33), data 2,006 B, BSS 0 B, 73 B free
+  before the 683 B soft stack (267 B STACK `$A261–$A36C` / 265 B usable,
+  407 B static frames, 9 B `sstack`), `ai_code`/`bss_ai` end `$B9FF`,
+  `bss_high` ends `$C61F`, PRG 51,201 B. Tightest scripted build
+  `38_meld_focus_redraw` (step 33) ends `$A255` with 12 B free (37,375 B code
+  + 2,006 B data, STACK 302 B usable); `22_read_wedge` ends `$A24A` with 23 B
+  free (37,364 B code + 2,006 B data, STACK 263 B usable); new
+  `47_select_toggle` ends `$A22E` with 51 B free (37,336 B code + 2,006 B
+  data, STACK 301 B usable). Verified `make`, `make check-map`,
+  `make check-parity`, `make test` (57 engine + 4 ASan UI text tests, 1,500
+  rules, 401 AI baseline, 200-game battle), `make d64` and full
+  `make vice-test` (58/58 passed). Changeset:
+  [`0048-selection-toggle-recolor.md`](.changeset/0048-selection-toggle-recolor.md)
+
 ## 0.1.46 — 2026-12-31
 
 ### Patch changes

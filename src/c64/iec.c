@@ -148,7 +148,8 @@ static bool iec_eoib(void)
 {
     clock_true();
     if (!wait_line(DATAIN, 1)) return false;
-    delay(40);
+    /* Poll for the EOI ACK directly: a fixed pre-delay shifts the sampling
+     * window with VIC badlines / raster-IRQ phase and can miss the 1541 ACK. */
     return data_check();
 }
 

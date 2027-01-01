@@ -36,7 +36,7 @@ Ultimate-specific hardware or APIs.
   font, card backs, narrow 4×5-cell full cards with full-width centre suit
   pips, 4×4-cell meld cards, rounded title cards, pips and suit symbols,
   compact 4-cell `STOCK` header, Jolly Card peeking from under the stock pile,
-  framed selection/highlight, felt dither, a horizontal felt slide-in/deal
+  framed selection/highlight with instant outline/mark recolour (no card-face repaint flash), felt dither, a horizontal felt slide-in/deal
   animation when a new game starts and animated hardware-sprite confetti
   falling top-to-bottom across the full win screen, hardware sprite arrow over
   the focused card, separate title, help,
@@ -153,7 +153,7 @@ make check-parity # verify production/scripted region, stack, source and flag pa
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
 make test       # map/parity + 57 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
 make ai-battle  # fast host AI battle suite; BATTLE_GAMES=10000 make ai-battle for a long run
-make vice-test  # 57 scripted VICE integration checks (x64sc + c1541)
+make vice-test  # 58 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only
 SKIP_SLOW=1 make vice-test                 # skip >50M-cycle scenarios
 make shots      # generate build/shots/*.png screenshots

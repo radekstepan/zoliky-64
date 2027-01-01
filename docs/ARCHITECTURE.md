@@ -34,7 +34,7 @@ optimisation + outliner + zero-page placement + extended zero page):
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (106 B in the current production build).
+  head-room now free in `main` (73 B in the current production build).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -156,8 +156,8 @@ AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
 occupy `$A51B–$B9FE` (1 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A1F7` (code 37 281 B, data 2 006 B, empty `bss`, 683 B soft stack,
-106 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A218` (code 37 314 B, data 2 006 B, empty `bss`, 683 B soft stack,
+73 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -243,7 +243,7 @@ masks) cheap on a 1 MHz 6502.
 * Drawing is byte-per-cell and only dirty regions are repainted one bounded
   component per frame. VICE scenario `28_frame_budget` runs all 57 scheduler
   jobs for a worst-case state (13 overlapping hand cards plus a 13-card
-  table run) between monitor markers: the worst single job measured 19,267
+  table run) between monitor markers: the worst single job measured 19,264
   cycles including a raster-IRQ window, under the 19,656-cycle PAL frame
   budget. `29_key_edge_redraw` injects a hardware joystick fire edge with
   VICE `jpdb` during that same multi-frame redraw and verifies the latched
@@ -255,7 +255,11 @@ masks) cheap on a 1 MHz 6502.
   screenshot. `31_title_music` plays a game to round over and back to the
   title to require music ticks to resume with MUSIC ON, then toggles MUSIC OFF
   in Settings and verifies the title stays silent across a second finished
-  game. There is no measurable flicker in captured VICE frames.
+  game. `47_select_toggle` verifies with real FIRE input that selecting and
+  deselecting the focused hand card only recolours its outline and mark
+  while a sentinel face-bitmap byte remains untouched, so the card face is
+  never cleared/repainted during the toggle. There is no measurable flicker
+  in captured VICE frames.
 * The expensive step is the CPU AI (`ai_cpu_move`): the bounded 16-state
   beam over up to 392 generated meld candidates averages ~300 work units and
   stays under the 3,200-unit budget on ordinary turns (the 4-joker worst case
@@ -482,7 +486,11 @@ Layout constants at the top of `ui_game_render.c` mirror the reference mock-up:
   row with a yellow outline and tab (the focused card stays yellow when
   selected; unselected focus uses cyan); sprite 0 arrow above the focused
   card; zone focus (hand / actions / table) shown by the orange focus frames
-  on the stock, discard, jolly or focused meld. When focus wraps from the
+  on the stock, discard, jolly or focused meld. Selecting/deselecting the
+  focused card calls `mark_hand_toggle()`: it rewrites only the 14 border
+  colour-RAM bytes (white face with cyan/yellow outline) and the two yellow
+  mark cells above the card, without touching the face bitmap or queueing a
+  hand-band redraw. When focus wraps from the
   first card to the last or back, `mark_hand_focus()` schedules the new card's
   four-column range immediately and queues the old card in `g_handPendL`;
   `draw_hand_band_step()` paints the second disjoint range after the first
@@ -632,7 +640,10 @@ written branchlessly so 0 and 1 bits take identical cycles (an if/else saved
 one cycle on 1-bits and broke the 1541 ACK for byte patterns such as `0x64`),
 and `iec_writeb()` is 64-byte aligned with `#pragma align` so its bit-loop
 branch never crosses a 6502 page boundary (which would add one cycle per
-taken iteration and shift the serial bit clock). `ui_enter_title()` calls `music_start()`, so returning to the title after the
+taken iteration and shift the serial bit clock). The EOI handshake
+(`iec_eoib()`) polls the listener ACK directly with `data_check()` instead of
+waiting a fixed 40 delay units first, so VIC badline/raster-IRQ phase changes
+cannot shift the sampling window and miss a short 1541 ACK. `ui_enter_title()` calls `music_start()`, so returning to the title after the
 round-over screen (which calls `music_stop()`) or from the pause menu
 restarts the theme when MUSIC is ON and stays silent when it is OFF. MUSIC
 OFF/ON in Settings therefore yields clean silence and a clean restart; the
@@ -795,8 +806,8 @@ rebuilding it), so high scores and settings survive emulator restarts.
   staging; the code section is after all BSS and never overwritten by the
   loader. `check_map.py` includes `ai_code` code objects in its
   call-graph/stack analysis and validates the section inside the `bss_ai`
-  region; production `main` code+data is 39 287 B (code 37 281 B, data
-  2 006 B, empty BSS) with 106 B free before the stack at `$A261`; dynamic
+  region; production `main` code+data is 39 320 B (code 37 314 B, data
+  2 006 B, empty BSS) with 73 B free before the stack at `$A261`; dynamic
   STACK usable is 265 B (worst path 0 B, margin 265 B), PRG 51 201 B.
 * **Verification**: `make test` runs 57 engine tests (including complete
   generation, lay-offs, discard pickup, Jolly, swap obligations and

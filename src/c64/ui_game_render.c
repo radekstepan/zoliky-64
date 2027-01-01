@@ -84,13 +84,17 @@ void mark_hand_full(void)
     g_dirty |= DIRTY_HAND;
 }
 
+/* callers validate idx against the (non-empty) hand first; the closed-form
+ * 8-bit arithmetic avoids Oscar64's 16-bit multiply helper */
 static uint8_t hand_x(uint8_t idx)
 {
     uint8_t n = game.pCount;
-    uint8_t pitch = (n <= 13) ? 3 : 2;
-    uint8_t total = (n > 0) ? (uint8_t)(CARD_FULL_W + (n - 1) * pitch) : 0;
-    uint8_t x0 = (n > 0) ? (uint8_t)((40 - total) >> 1) : 0;
-    return (uint8_t)(x0 + idx * pitch);
+    uint8_t n3, i3, x;
+    if (n > 13) return (uint8_t)(19 - n + (uint8_t)(idx + idx));
+    n3 = (uint8_t)(n + n + n);
+    i3 = (uint8_t)(idx + idx + idx);
+    x = (uint8_t)((39 - n3) >> 1);
+    return (uint8_t)(x + i3);
 }
 
 void mark_hand_tail(uint8_t idx)
@@ -113,6 +117,29 @@ void mark_hand_card(int8_t idx)
     if (idx < 0 || idx >= (int8_t)game.pCount) return;
     c = hand_x((uint8_t)idx);
     mark_hand_cols(c, (uint8_t)(c + 3));
+}
+
+/* Selection toggle only changes the focused card's outline colour and the
+ * yellow mark cells above it. Hand cards always have rep=NO_REP (white face),
+ * so their border colour byte is 0x1?; rewrite only those 14 colour-RAM bytes
+ * and the two solid mark cells directly instead of clearing/repainting the
+ * whole card face over the active display. */
+void mark_hand_toggle(int8_t idx, bool selected)
+{
+    uint8_t c, cb;
+    volatile uint8_t *p;
+    if (idx < 0 || idx >= (int8_t)game.pCount) return;
+    c = hand_x((uint8_t)idx);
+    p = (volatile uint8_t *)0xCEF8u + c;
+    cb = (uint8_t)((selected ? COL_YELLOW : COL_CYAN) | 0x10u);
+    p[0] = cb; p[1] = cb; p[2] = cb; p[3] = cb;
+    p[40] = cb; p[43] = cb;
+    p[80] = cb; p[83] = cb;
+    p[120] = cb; p[123] = cb;
+    p[160] = cb; p[161] = cb; p[162] = cb; p[163] = cb;
+    p = (volatile uint8_t *)0xCED0u + c;
+    cb = selected ? 0x77u : 0x00u;
+    p[0] = cb; p[1] = cb;
 }
 
 void mark_hand_focus(int8_t oldi, int8_t newi)
@@ -1051,6 +1078,34 @@ uint8_t ui_hook_meld_focus_test(void)
     if (n != 7 || (g_dirty | g_dirty2)) return 0;
     game_schedule_full();
     return 1;
+}
+#endif
+
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 47)
+/* regression: toggling selection of the focused hand card only recolours its
+ * outline and yellow mark in colour RAM; the card face/bitmap must not be
+ * cleared/redrawn (a sentinel face bitmap byte proves no full redraw ran) */
+uint8_t ui_hook_select_step(uint8_t phase)
+{
+    uint8_t c = hand_x(0), want;
+    volatile uint8_t *cell = (volatile uint8_t *)0xCC00u +
+        (uint16_t)(HAND_ROW - 1) * 40u + c;
+    volatile uint8_t *mark = cell - 40;
+    volatile uint8_t *bm = (volatile uint8_t *)0xE000u +
+        ((uint16_t)(HAND_ROW + 2) * 40u + c + 1) * 8u;
+    if (phase == 0) {
+        if (cell[0] != 0x13 || mark[0] != 0x00) return 0;
+        bm[0] = 0xFF;
+        return 1;
+    }
+    if (bm[0] != 0xFF || sel_get(game.pHand[0].id) != (phase == 1)) return 0;
+    want = (phase == 1) ? 0x17 : 0x13;
+    if (cell[0] != want || cell[1] != want || cell[2] != want || cell[3] != want ||
+        cell[40] != want || cell[43] != want || cell[80] != want || cell[83] != want ||
+        cell[120] != want || cell[123] != want || cell[160] != want ||
+        cell[161] != want || cell[162] != want || cell[163] != want) return 0;
+    want = (phase == 1) ? 0x77 : 0x00;
+    return mark[0] == want && mark[1] == want;
 }
 #endif
 

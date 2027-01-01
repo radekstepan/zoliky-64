@@ -65,6 +65,8 @@ extern uint8_t ui_hook_joker_add_ok(void);
 extern void ui_hook_sort_demo(void);
 extern uint8_t ui_hook_sort_ok(void);
 extern uint8_t ui_hook_ghost_suit_ok(void);
+extern uint8_t ui_hook_select_step(uint8_t phase);
+extern void game_start_new(void);
 extern uint8_t ui_hook_screen(void);
 extern uint16_t sound_hook_get_ticks(void);
 extern void ui_hook_cpu_ai_setup(void);
@@ -501,6 +503,22 @@ static void script(uint16_t f)
     default: break;
     }
     return;
+#elif SCRIPT_STEP == 47
+    /* selecting/deselecting the focused hand card must recolour only its
+     * outline/mark in colour RAM without clearing/redrawing the card face */
+    switch (f) {
+    case 40: game_start_new(); break;
+    case 60: if (!ui_hook_select_step(0)) goto fail47; break;
+    case 61: input_inject(EV(IN_FIRE)); break;
+    case 70: if (!ui_hook_select_step(1)) goto fail47; break;
+    case 71: input_inject(EV(IN_FIRE)); break;
+    case 80: if (!ui_hook_select_step(2)) goto fail47; break;
+    default: return;
+    }
+    return;
+fail47:
+    gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
+    for (;;) gfx_wait_frame();
 #endif
     switch (f) {
 #if SCRIPT_STEP == 0
