@@ -132,10 +132,13 @@ completes the opening in the same turn.
   * melds and additions placed this turn can be taken back while the player
     is still unopened (the UI calls `game_cancel_turn_melds()`); if restoring
     them would exceed `MAX_HAND`, the call returns `RES_ERR_TABLE_FULL` and
-    leaves the state untouched instead of dropping cards. Joker swaps are not
-    undone and a swapped joker's meld obligation remains; cancelling after a
-    discard-take swap keeps `discardCardUsed` set because that card stays on
-    the table.
+    leaves the state untouched instead of dropping cards. When reverting an
+    addition, all remaining table cards have their joker `rep` cleared before
+    `rules_organize()` rebuilds the meld from the remaining natural cards, so
+    a removed rank cannot leave a stale ghost-joker representation. Joker
+    swaps are not undone and a swapped joker's meld obligation remains;
+    cancelling after a discard-take swap keeps `discardCardUsed` set because
+    that card stays on the table.
 
 ### Hand sorting
 
@@ -297,9 +300,11 @@ compiles unchanged on a host with any C99 compiler.
 
 ## Fidelity verification
 
-* `tests/host/test_engine.c` – **57** unit/integration tests covering the card
+* `tests/host/test_engine.c` – **58** unit/integration tests covering the card
   model and colour-alternating hand sorting, deck creation, deterministic Joker hunt, set/run
-  validation and joker organisation (including the 14-card run legality pin,
+  validation and joker organisation (including cancelling an added-card
+  sequence restoring the joker's original run representation and the 14-card
+  run legality pin,
   duplicate-Ace joker rep and 15-card rejection through `rules_validate()`,
   `rules_organize()` and `game_add_to_meld()`), opening checks (including
   additions to old and newly created melds), drawing from stock/discard and

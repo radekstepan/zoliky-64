@@ -34,7 +34,7 @@ optimisation + outliner + zero-page placement + extended zero page):
 * The default `heap` region silently takes all free space before the stack
   unless `heap` is left out of the `main` region list (`heapsize(0)` alone
   still produced a 664-byte heap). Removing `heap` from the region gave the
-  head-room now free in `main` (73 B in the current production build).
+  head-room now free in `main` (74 B in the current production build).
 * Some `#pragma` region/section constructs require the pragmas to appear after
   all includes in the translation unit that declares the regions (`main.c`).
 * Writing to `$E000–$FFFF` always reaches the RAM under the KERNAL ROM even
@@ -156,8 +156,8 @@ AI/UI/sound/input working region (`bss_ai` 2 166 B including the 2 019 B
 occupy `$A51B–$B9FE` (1 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$A218` (code 37 314 B, data 2 006 B, empty `bss`, 683 B soft stack,
-73 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
+in `$0880–$A217` (code 37 313 B, data 2 006 B, empty `bss`, 683 B soft stack,
+74 B free before the stack at `$A261`). The PRG also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
 disjoint and `tools/check_map.py` validates every production and scripted
@@ -243,7 +243,7 @@ masks) cheap on a 1 MHz 6502.
 * Drawing is byte-per-cell and only dirty regions are repainted one bounded
   component per frame. VICE scenario `28_frame_budget` runs all 57 scheduler
   jobs for a worst-case state (13 overlapping hand cards plus a 13-card
-  table run) between monitor markers: the worst single job measured 19,264
+  table run) between monitor markers: the worst single job measured 19,266
   cycles including a raster-IRQ window, under the 19,656-cycle PAL frame
   budget. `29_key_edge_redraw` injects a hardware joystick fire edge with
   VICE `jpdb` during that same multi-frame redraw and verifies the latched
@@ -569,8 +569,11 @@ failure. The Jolly take keeps its card id in `bottom` and
 turn); failed draws at `MAX_HAND` return before popping or reshuffling; joker
 swaps are bounded by `MAX_SWAPS` (4) and block draw/Jolly undo while pending;
 and `game_cancel_turn_melds()` preflights hand capacity and returns
-`RES_ERR_TABLE_FULL` instead of dropping cards (it does not undo swaps, so a
-discard-take card swapped onto the table stays fulfilled).
+`RES_ERR_TABLE_FULL` instead of dropping cards; when it reverts an addition
+it clears the remaining table cards' joker `rep` before `rules_organize()`, so
+the meld is rebuilt from its remaining natural cards without a stale ghost
+representation (it does not undo swaps, so a discard-take card swapped onto
+the table stays fulfilled).
 
 CPU turns are paced by `cpu_tick()` with `g_cpuState` 0 draw → 1 think →
 2 discard → 3 wrap-up and `g_cpuTimer` delays; `g_cpuFlashTimer` flashes newly
@@ -806,10 +809,10 @@ rebuilding it), so high scores and settings survive emulator restarts.
   staging; the code section is after all BSS and never overwritten by the
   loader. `check_map.py` includes `ai_code` code objects in its
   call-graph/stack analysis and validates the section inside the `bss_ai`
-  region; production `main` code+data is 39 320 B (code 37 314 B, data
-  2 006 B, empty BSS) with 73 B free before the stack at `$A261`; dynamic
+  region; production `main` code+data is 39 319 B (code 37 313 B, data
+  2 006 B, empty BSS) with 74 B free before the stack at `$A261`; dynamic
   STACK usable is 265 B (worst path 0 B, margin 265 B), PRG 51 201 B.
-* **Verification**: `make test` runs 57 engine tests (including complete
+* **Verification**: `make test` runs 58 engine tests (including complete
   generation, lay-offs, discard pickup, Jolly, swap obligations and
   alternating-colour hand sorting), a 401-case legality/baseline-dominance
   check over the original zoliky-95 AI positions (0 legal/card/opening

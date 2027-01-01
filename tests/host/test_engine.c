@@ -1788,6 +1788,49 @@ TEST(turn_adds_points_and_cancel_mixed)
     }
 }
 
+TEST(cancel_addition_restores_joker_rep)
+{
+    GameState g;
+    Card table[] = { C(0, 2, 0), C(0, 3, 0), C(0, 4, 0), JKR(0, 0) };
+    uint8_t ids[6];
+    uint8_t i, jidx = NO_CARD;
+
+    /* CPU table run 4H 5H 6H + joker organized as 7H */
+    blank_state(&g);
+    add_table_meld(&g, table, 4, true);
+    CHECK(g.meldLen[0] == 4 && g.melds[0][3].id == 52 &&
+          g.melds[0][3].rep == suit_rank_code(SUIT_HEARTS, 5));     /* 7H */
+
+    /* Unopened human opening turn: pure 9C-10C-JC-QC-KC opens the gate,
+     * then adding AH + 3H to the existing meld makes A-2(joker)-3-4-5-6. */
+    for (i = 46; i <= 50; i++) add_hand_id(&g, i);
+    add_hand_id(&g, 12);                                      /* AH */
+    add_hand_id(&g, 1);                                       /* 3H */
+    add_hand_id(&g, 37);                                      /* KD junk */
+    ids[0] = 46; ids[1] = 47; ids[2] = 48; ids[3] = 49; ids[4] = 50;
+    CHECK(game_attempt_meld(&g, ids, 5) == RES_OK);
+    CHECK(g.turnPoints == 49 && !g.hasOpenedHuman);
+    ids[0] = 12; ids[1] = 1;
+    CHECK(game_add_to_meld(&g, 0, ids, 2) == RES_OK);
+    CHECK(g.meldLen[0] == 6 && g.melds[0][1].id == 52 &&
+          g.melds[0][1].rep == suit_rank_code(SUIT_HEARTS, RANK_TWO)); /* 2H */
+
+    /* Undo must restore the original 4-5-6-7H run, not leave the joker's
+     * stale 2H representation creating a missing-3 gap (2,4,5,6). */
+    CHECK(game_undo_kind(&g) == GAME_UNDO_MELDS);
+    CHECK(game_undo(&g) == GAME_UNDO_MELDS);
+    CHECK(g.meldCount == 1 && g.meldLen[0] == 4);
+    CHECK(g.melds[0][0].id == table[0].id && g.melds[0][1].id == table[1].id &&
+          g.melds[0][2].id == table[2].id);
+    for (i = 0; i < g.meldLen[0]; i++) {
+        if (card_is_joker(&g.melds[0][i])) jidx = i;
+    }
+    CHECK(jidx == 3 && g.melds[0][jidx].rep == suit_rank_code(SUIT_HEARTS, 5));
+    CHECK(rules_validate(g.melds[0], g.meldLen[0]).valid);
+    CHECK(game_find_in_hand(g.pHand, g.pCount, 12) != NO_CARD);
+    CHECK(game_find_in_hand(g.pHand, g.pCount, 1) != NO_CARD);
+}
+
 TEST(joker_swap_errors)
 {
     GameState g, before, g2, gs;
@@ -3058,6 +3101,7 @@ int main(void)
     ok &= run_test(opening_add_gate, "opening_add_gate");
     ok &= run_test(opening_add_to_created_meld_points, "opening_add_to_created_meld_points");
     ok &= run_test(turn_adds_points_and_cancel_mixed, "turn_adds_points_and_cancel_mixed");
+    ok &= run_test(cancel_addition_restores_joker_rep, "cancel_addition_restores_joker_rep");
     ok &= run_test(joker_swap_errors, "joker_swap_errors");
     ok &= run_test(discard_take_joker_swap, "discard_take_joker_swap");
     ok &= run_test(draw_and_undo_edge_cases, "draw_and_undo_edge_cases");

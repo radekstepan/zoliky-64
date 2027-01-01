@@ -673,7 +673,11 @@ uint8_t game_cancel_turn_melds(GameState *g)
                 for (q = 0; q < a->count; q++) {
                     if (g->addCards[a->start + q].id == c->id) { remove = true; break; }
                 }
-                if (!remove) tmp[lm++] = *c;
+                if (!remove) {
+                    tmp[lm] = *c;
+                    tmp[lm].rep = NO_REP;
+                    lm++;
+                }
             }
             memcpy(g->melds[mi], tmp, (unsigned int)lm * sizeof(Card));
             g->meldLen[mi] = lm;
