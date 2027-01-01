@@ -31,10 +31,11 @@ Ultimate-specific hardware or APIs.
   zoliky-95 fixture now checks legality and baseline dominance (0 legal, card
   or opening regressions; 213 cases play more cards). Rules validation and
   meld organisation are still checked against the TypeScript engine on 1,500
-  exported cases (0 mismatches; four stale-joker-representation expectations
-  were intentionally corrected to the canonical organiser output after the C
-  organiser stopped preserving stale ghost ranks and now follows the
-  high-first ace orientation from validation).
+  exported cases (0 mismatches; 20 stale-joker or non-canonical multi-joker
+  placement expectations were intentionally corrected to the canonical C
+  organiser output after the organiser stopped preserving stale ghost ranks,
+  validates set joker ranks/suits, follows the high-first ace orientation
+  from validation and places end jokers on opposite ends like validation).
 * **Hires bitmap card table** (320×200, 2 colours per cell): custom 80-glyph
   font, card backs, narrow 4×5-cell full cards with full-width centre suit
   pips, 4×4-cell meld cards, rounded title cards, pips and suit symbols,
@@ -161,7 +162,8 @@ make            # build build/zoliky64.prg; runs tools/check_map.py on the map/a
 make check-map  # re-check production regions, music bounds and stack margin
 make check-parity # verify production/scripted region, stack, source and flag parity
 make d64        # create build/zoliky64.d64 (needs VICE's c1541)
-make test       # map/parity + 60 engine + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
+make core-test  # fastest host-C core checks (61 engine + 5 ASan property tests; <1 s, no UI/VICE)
+make test       # map/parity + 61 engine + 5 core property + 4 ASan UI text + rules (1,500) + AI baseline (401) + 200-game battle
 make ai-battle  # fast host AI battle suite; BATTLE_GAMES=10000 make ai-battle for a long run
 make vice-test  # 59 scripted VICE integration checks (x64sc + c1541)
 make vice-test VICE_FILTER=02_human_turn   # run matching scenario id(s) only

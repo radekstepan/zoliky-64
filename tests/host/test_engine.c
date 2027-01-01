@@ -13,6 +13,7 @@
 #include "../../src/game/rules.h"
 #include "../../src/game/engine.h"
 #include "../../src/game/ai.h"
+#include "meld_invariants.h"
 
 /* ---------- deterministic RNG for host tests (with optional forced bytes) ---------- */
 static uint32_t rng_state = 0x12345678u;
@@ -226,6 +227,7 @@ static bool full_state_invariants(const GameState *g)
         }
         mi = rules_validate(g->melds[i], g->meldLen[i]);
         if (!mi.valid) return false;
+        if (!meld_canonical(g->melds[i], g->meldLen[i])) return false;
     }
     for (i = 0; i < NUM_CARDS; i++) {
         if (seen[i] != 1) return false;
@@ -1681,10 +1683,10 @@ TEST(rules_organize_stale_jokers_and_high_ace)
     rules_organize(r, 4);
     CHECK(rules_validate(r, 4).valid);
     CHECK(rules_validate(r, 4).type == MELD_RUN);
-    CHECK(!card_is_joker(&r[0]) && card_rank(&r[0]) == 2);
-    CHECK(!card_is_joker(&r[1]) && card_rank(&r[1]) == 3);
-    CHECK(card_is_joker(&r[2]) && r[2].rep == suit_rank_code(SUIT_CLUBS, 4));
-    CHECK(card_is_joker(&r[3]) && r[3].rep == suit_rank_code(SUIT_CLUBS, 5));
+    CHECK(card_is_joker(&r[0]) && r[0].rep == suit_rank_code(SUIT_CLUBS, 1));
+    CHECK(!card_is_joker(&r[1]) && card_rank(&r[1]) == 2);
+    CHECK(!card_is_joker(&r[2]) && card_rank(&r[2]) == 3);
+    CHECK(card_is_joker(&r[3]) && r[3].rep == suit_rank_code(SUIT_CLUBS, 4));
 
     /* stale ace claim on 3H 4H + joker is recomputed to 5H */
     Card a[] = { C(0, 1, 0), C(0, 2, 0), JKR(0, 0) };
@@ -1708,10 +1710,10 @@ TEST(rules_organize_stale_jokers_and_high_ace)
         CHECK(g.meldLen[0] == 4);
         CHECK(rules_validate(g.melds[0], 4).valid);
         CHECK(rules_validate(g.melds[0], 4).type == MELD_RUN);
-        CHECK(card_is_joker(&g.melds[0][2]) &&
-              g.melds[0][2].rep == suit_rank_code(SUIT_CLUBS, 4));
+        CHECK(card_is_joker(&g.melds[0][0]) &&
+              g.melds[0][0].rep == suit_rank_code(SUIT_CLUBS, 1));
         CHECK(card_is_joker(&g.melds[0][3]) &&
-              g.melds[0][3].rep == suit_rank_code(SUIT_CLUBS, 5));
+              g.melds[0][3].rep == suit_rank_code(SUIT_CLUBS, 4));
     }
 
     /* a high run 3..A must stay in high order, not be misread as ace-low
@@ -2996,6 +2998,36 @@ TEST(error_paths_leave_state_unchanged)
     CHECK(same_game_state(&tf, &tfb));
 }
 
+TEST(cpu_layoff_repairs_set_to_run_jokers)
+{
+    GameState g;
+    Card set[] = { C(SUIT_CLUBS, 3, 0), JKR(0, 0), JKR(0, 1) }; /* 5C + 2 jokers */
+    Card add = C(SUIT_CLUBS, 2, 0);                              /* 4C */
+    blank_state(&g);
+    g.round = 3;
+    g.turn = TURN_CPU;
+    g.phase = PHASE_ACTION;
+    g.difficulty = DIFF_HARD;
+    g.hasOpenedCpu = true;
+    add_table_meld(&g, set, 3, true);
+    CHECK(meld_canonical(g.melds[0], 3));
+    add_hand(&g, add); /* CPU hand via helper (same Card layout) */
+    g.cHand[0] = g.pHand[0];
+    g.cCount = 1;
+    g.pCount = 0;
+    ai_work_used = 0;
+    game_cpu_think(&g);
+    CHECK(g.meldCount == 1);
+    CHECK(g.meldLen[0] == 4);
+    CHECK(g.cCount == 0);
+    CHECK(rules_validate(g.melds[0], 4).type == MELD_RUN);
+    CHECK(meld_canonical(g.melds[0], 4));
+    CHECK(card_is_joker(&g.melds[0][0]) &&
+          g.melds[0][0].rep == suit_rank_code(SUIT_CLUBS, 1)); /* 3C */
+    CHECK(card_is_joker(&g.melds[0][3]) &&
+          g.melds[0][3].rep == suit_rank_code(SUIT_CLUBS, 4)); /* 6C */
+}
+
 /* ============================================================
  *  Full random game simulation (engine + AI both seats)
  * ============================================================ */
@@ -3250,6 +3282,7 @@ int main(void)
     ok &= run_test(save_validation_accepts_valid_states, "save_validation_accepts_valid_states");
     ok &= run_test(save_validation_corrupt_corpus_rejected, "save_validation_corrupt_corpus_rejected");
     ok &= run_test(ai_work_budget_and_difficulty_pruning, "ai_work_budget_and_difficulty_pruning");
+    ok &= run_test(cpu_layoff_repairs_set_to_run_jokers, "cpu_layoff_repairs_set_to_run_jokers");
     ok &= run_test(full_random_games, "full_random_games");
     printf("\n%d tests, %d failures\n", tests_run, tests_failed);
     return ok && tests_failed == 0 ? 0 : 1;

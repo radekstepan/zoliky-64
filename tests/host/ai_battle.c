@@ -17,6 +17,7 @@
 #include "../../src/game/rules.h"
 #include "../../src/game/engine.h"
 #include "../../src/game/ai.h"
+#include "meld_invariants.h"
 
 static uint32_t rng_state = 0x12345678u;
 uint8_t rng_next(void)
@@ -76,7 +77,7 @@ static int check_invariants(const GameState *g)
     for (i = 0; i < g->meldCount; i++) {
         if (g->meldLen[i] < 3 || g->meldLen[i] > MAX_MELD_CARDS) return 0;
         for (j = 0; j < g->meldLen[i]; j++) seen[g->melds[i][j].id]++;
-        if (!rules_validate(g->melds[i], g->meldLen[i]).valid) return 0;
+        if (!meld_canonical(g->melds[i], g->meldLen[i])) return 0;
     }
     for (i = 0; i < NUM_CARDS; i++) {
         if (seen[i] != 1) return 0;

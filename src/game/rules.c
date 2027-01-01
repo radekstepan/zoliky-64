@@ -91,6 +91,7 @@ MeldInfo rules_validate(const Card *cards, uint8_t n)
         }
     }
     if (non == 0) return res;
+    if (jokers > 4) return res;      /* the deck only contains four jokers */
 
     /* 1. Set check */
     uint8_t first_rank = ranks[0];
@@ -171,7 +172,15 @@ uint8_t rules_organize(Card *cards, uint8_t n)
         }
         for (i = 0; i < n; i++) {
             if (!card_is_joker(&cards[i])) used |= (uint8_t)(1 << card_suit(&cards[i]));
-            else if (cards[i].rep != NO_REP) used |= (uint8_t)(1 << code_suit(cards[i].rep));
+        }
+        for (i = 0; i < n; i++) {
+            if (card_is_joker(&cards[i]) && cards[i].rep != NO_REP) {
+                uint8_t su = code_suit(cards[i].rep);
+                if (code_rank(cards[i].rep) != first_rank || (used & (uint8_t)(1 << su)))
+                    cards[i].rep = NO_REP;
+                else
+                    used |= (uint8_t)(1 << su);
+            }
         }
         for (k = 0; k < 4; k++) {
             uint8_t su = assign_order[k];
@@ -256,13 +265,16 @@ uint8_t rules_organize(Card *cards, uint8_t n)
                                                    : run_index(card_rank(&last), ace_low);
             int8_t first_idx = card_is_joker(&first) ? run_index(code_rank(first.rep), ace_low)
                                                      : run_index(card_rank(&first), ace_low);
+            bool added_r = false, added_l = false;
             while (next < nav) {
                 Card jc = o_item[ni + next++];
-                if (last_idx < RANK_ACE) {
+                if (!added_r && last_idx < RANK_ACE) {
+                    added_r = true;
                     last_idx++;
                     jc.rep = suit_rank_code(suit, rank_from_run_index(last_idx));
                     cards[nf++] = jc;
-                } else if (first_idx - 1 >= -1) {
+                } else if (!added_l && first_idx - 1 >= (ace_low ? -1 : 0)) {
+                    added_l = true;
                     first_idx--;
                     jc.rep = suit_rank_code(suit, rank_from_run_index(first_idx));
                     for (m = nf; m > 0; m--) cards[m] = cards[m - 1];

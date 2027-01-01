@@ -4,6 +4,52 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.52 — 2027-01-01
+
+### Patch changes
+
+- Added fast C-only core property tests (`tests/host/test_core.c`, shared
+  `tests/host/meld_invariants.h`, `make core-test`, also part of `make test`
+  — a warm `make test` runs in ~0.4 s with no UI/VICE; core tests build
+  and run under ASan/UBSan): 5 deterministic
+  tests over 3,796 valid runs, 377 valid sets, every valid one-card
+  transition, stale joker reps 0–51/NO_REP, 8,000-iteration meld fuzzing,
+  the crafted CPU set-to-run lay-off and >4-joker rejection (217,531 checks
+  / 133,738 organizer calls in ~0.3 s).
+- `meld_canonical()` now enforces canonical order, exact joker suit/rank per
+  displayed position, unique set suits, natural reps clear and displayed
+  values equal to `rules_validate().points` in `ai_battle.c` and
+  `full_random_games`.
+- Fixed `rules_organize()` to validate set joker rank/suit claims instead of
+  keeping stale wrong-rank ghost faces, place multi-joker run ends one per
+  end matching validation (`3♣(joker),4♣,5♣,6♣(joker)` rather than
+  `4,5,6,7`), and reject melds with more than four jokers in
+  `rules_validate()` (fixing the `jstore` overflow found by ASan).
+- Added engine test `cpu_layoff_repairs_set_to_run_jokers` (61 engine tests);
+  corrected 20 exported `rules_cases.txt` organizer expectations to canonical
+  output (1,500 cases, 0 mismatches).
+- Layout: production code 37,345 B (+160), data 1,894 B, BSS 0 B, 39,239 B
+  code+data (+160), 154 B free before the 683 B soft stack (251 B STACK
+  `$A261–$A35C` / 249 B usable, 423 B static frames, 9 B `sstack`);
+  `ai_code`/`bss_ai` end `$B9FF`, `bss_high` ends `$C61F`, PRG 51,201 B.
+  Tightest scripted build `38_meld_focus_redraw` (step 33) ends `$A20E` with
+  83 B free (37,416 B code + 1,894 B data, STACK 286 B usable);
+  `22_read_wedge` ends `$A1ED` with 116 B free (37,383 B code + 1,894 B
+  data, STACK 247 B usable); `44_joker_add` ends `$A1DF` with 130 B free
+  (37,350 B code + 1,913 B data); `48_focus_add_jump` ends `$A1D5` (140 B
+  free), `47_select_toggle` ends `$A1D1` (144 B free), `45_sort_alt` ends
+  `$A161` (256 B free), `46_ghost_suit` ends `$A13C` (293 B free),
+  `30_wide_meld` ends `$A1C6` (155 B free), `31_title_music` ends `$A1AF`
+  (178 B free), `27_cpu_ai_budget` ends `$A17B` (230 B free, STACK 199 B
+  usable), `19_cpu_ai_hard` ends `$A15F` (258 B free). Verified `make`,
+  `make check-map`, `make check-parity`, `make core-test`, `make test` (61
+  engine + 5 ASan core property + 4 ASan UI text tests, 1,500 rules, 401 AI
+  baseline, 200-game battle), `make d64` and full `make vice-test` (49
+  scenarios, 59/59 checks); `27_cpu_ai_budget` measured 2,712,977 cycles <=
+  2,948,400 and `28_frame_budget` ran 57 jobs with worst 19,305 cycles <=
+  19,656 (min 379). Changeset:
+  [`0053-core-property-tests.md`](.changeset/0053-core-property-tests.md)
+
 ## 0.1.51 — 2027-01-01
 
 ### Patch changes
@@ -14,7 +60,8 @@ file.
   one natural card plus two jokers was reinterpreted as a run by a lay-off
   (adding `4♣` to `5♣` + two jokers previously kept both ghost jokers
   claiming the old set rank and displayed `4,5,5,5`; it now rebuilds the
-  canonical same-suit run `4♣,5♣,6♣(joker),7♣(joker)`). Stale joker claims
+  canonical same-suit run (multi-joker end placement refined in 0.1.52).
+  Stale joker claims
   from old saves/undo or direct organiser calls are also corrected.
 - Follow validation's high-first Ace orientation in `rules_organize()`: a
   valid high run `3..A` stays in `3,4,...,K,A` order instead of being

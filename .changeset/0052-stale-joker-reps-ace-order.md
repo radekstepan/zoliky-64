@@ -10,7 +10,7 @@ Recompute run joker representations and preserve high-ace ordering:
   that reinterpret a table set with one natural card plus two jokers as a
   run (for example adding `4♣` to `5♣` + two jokers) can no longer leave
   both ghost jokers claiming the old set rank (`4,5,5,5`); they are rebuilt
-  deterministically as the same-suit run (`4♣,5♣,6♣(joker),7♣(joker)`).
+  deterministically as a canonical same-suit run (multi-joker end placement refined in 0053).
   Stale joker claims from other paths (old saves/undo or direct organiser
   calls) are likewise corrected.
 - `rules_validate()` records the chosen ace-low orientation in a zero-page

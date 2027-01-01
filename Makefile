@@ -40,7 +40,7 @@ C64_SRCS  := src/c64/random.c src/c64/gfx.c src/c64/cards_render.c src/c64/input
 PROD_SRCS := src/main.c $(GAME_SRCS) $(C64_SRCS)
 HEADERS   := $(wildcard src/game/*.h src/c64/*.h)
 
-.PHONY: all d64 test vice-test shots run assets clean check-map check-parity ai-battle
+.PHONY: all d64 test core-test vice-test shots run assets clean check-map check-parity ai-battle
 
 all: $(PRG)
 
@@ -94,6 +94,10 @@ $(BUILD)/ui_text_tests: tests/host/test_ui_text.c src/game/text.c src/game/text.
                          src/game/cards.c src/game/cards.h src/c64/assets.h | $(BUILD)
 	$(CC) $(ASAN_CFLAGS) -o $@ $(filter %.c,$^)
 
+# Fast C-only core logic property tests (exhaustive rules/organizer, CPU regression)
+$(BUILD)/core_tests: tests/host/test_core.c tests/host/meld_invariants.h $(GAME_SRCS) $(HEADERS) | $(BUILD)
+	$(CC) $(ASAN_CFLAGS) -o $@ $(filter %.c,$^)
+
 # Fast host-only AI battle test (full games through the real engine).
 $(BUILD)/ai_battle: tests/host/ai_battle.c $(GAME_SRCS) $(HEADERS) | $(BUILD)
 	$(CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
@@ -103,11 +107,20 @@ BATTLE_GAMES ?= 2000
 ai-battle: $(BUILD)/ai_battle
 	./$(BUILD)/ai_battle --games $(BATTLE_GAMES) --cpu hard --human hard
 
-test: check-map check-parity $(BUILD)/host_tests $(BUILD)/diff_ai $(BUILD)/diff_rules $(BUILD)/ui_text_tests $(BUILD)/ai_battle
+test: check-map check-parity $(BUILD)/host_tests $(BUILD)/core_tests $(BUILD)/diff_ai $(BUILD)/diff_rules $(BUILD)/ui_text_tests $(BUILD)/ai_battle
 	./$(BUILD)/host_tests
+	./$(BUILD)/core_tests
 	./$(BUILD)/ui_text_tests
 	./$(BUILD)/diff_ai tests/host/data/ai_cases.txt
 	./$(BUILD)/diff_rules tests/host/data/rules_cases.txt
+	./$(BUILD)/ai_battle --games 200 --cpu hard --human hard
+
+# Core logic only: fastest host C checks (no UI/VICE)
+core-test: $(BUILD)/host_tests $(BUILD)/core_tests $(BUILD)/diff_rules $(BUILD)/diff_ai $(BUILD)/ai_battle
+	./$(BUILD)/host_tests
+	./$(BUILD)/core_tests
+	./$(BUILD)/diff_rules tests/host/data/rules_cases.txt
+	./$(BUILD)/diff_ai tests/host/data/ai_cases.txt
 	./$(BUILD)/ai_battle --games 200 --cpu hard --human hard
 
 # ---------------------------------------------------------------------------
