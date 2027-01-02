@@ -7,12 +7,21 @@
 # rendering, so -exitscreenshot captures a blank frame.
 # Linux: run under xvfb-run when available (no host window at all).
 #
+# The automated runner also shrinks the VICE GTK window to 32x32 and moves it
+# off-screen (-windowxpos/-windowypos -4000) so nothing pops over the desktop.
+# GTK3/VICE 3.10 on macOS only has the quartz backend (no broadway), and a
+# hidden or minimised window stops rendering (blank -exitscreenshot), but a
+# tiny off-screen window still renders the full frame; the four flags are
+# defaults and caller arguments can override them.
+#
 # All arguments are passed to x64sc unchanged. Set X64SC=/path/to/x64sc to
 # override the emulator binary.
 set -u
 # Deterministic power-on start phase/RAM init (real hardware boot timing is
 # repeatable); caller arguments follow and can override these defaults.
-set -- +autostart-delay-random -raminitrandomchance 0 "$@"
+set -- +autostart-delay-random -raminitrandomchance 0 \
+    -windowwidth 32 -windowheight 32 -windowxpos -4000 -windowypos -4000 \
+    "$@"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 X64SC_REAL=${X64SC:-x64sc}
 

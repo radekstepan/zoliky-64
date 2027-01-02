@@ -386,7 +386,8 @@ unopened lay-offs could reduce a new meld's points or destroy its pure run
   The VICE wrapper
   (`tests/vice/x64sc_bg.sh`) disables VICE's random autostart delay and RAM
   init by default so the 50 Hz raster/DOS timing is repeatable like real
-  hardware; callers can override the options.
+  hardware, and shrinks the emulator window to 32x32 off-screen so automated
+  runs stay out of the way; callers can override the options.
 * It injects logical input events at exact frame numbers via
   `input_inject()` (a test hook in `input.c`) and can freeze the main loop
   after a chosen frame (`-DSCRIPT_FREEZE=n`) so a screenshot taken when VICE
@@ -516,11 +517,16 @@ unopened lay-offs could reduce a new meld's points or destroy its pure run
   scenarios (settings/save/music toggles) always restart from a pristine disk
   instead of toggling a file written by the failed attempt.
 * Automated VICE runs go through `tests/vice/x64sc_bg.sh` so the emulator
-  never steals focus. On macOS it wraps `x64sc` in a background-only app
-  bundle (`LSBackgroundOnly`) and launches it with `open -g -n -W`; on Linux
-  it runs `x64sc` under `xvfb-run` when available. (`-minimized` is not used:
-  a minimised VICE window stops rendering and `-exitscreenshot` is blank.)
-  `make run` / `./zoliky64.sh` still opens interactive VICE normally.
+  never steals focus or pops a window over the desktop. On macOS it wraps
+  `x64sc` in a background-only app bundle (`LSBackgroundOnly`) and launches
+  it with `open -g -n -W`; on Linux it runs `x64sc` under `xvfb-run` when
+  available. The wrapper also passes `-windowwidth 32 -windowheight 32
+  -windowxpos -4000 -windowypos -4000` by default: GTK3/VICE 3.10 on macOS
+  has only the quartz backend (no broadway), and a hidden or minimised
+  window (`open -g -j`, `-minimized`) stops rendering so `-exitscreenshot`
+  captures a blank frame, while a tiny off-screen window still renders the
+  identical full frame. Caller arguments follow and can override the four
+  flags. `make run` / `./zoliky64.sh` still opens interactive VICE normally.
 
 **Important VICE detail:** most scenarios attach a blank D64 (`-8 boot.d64`)
 so the emulated 1541 is present; `21_no_drive` explicitly uses

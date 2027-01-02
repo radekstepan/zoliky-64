@@ -4,6 +4,20 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.57 — 2027-01-02
+
+### Patch changes
+
+- Keep automated VICE test windows from popping over the desktop: the
+  background launcher `tests/vice/x64sc_bg.sh` now passes `-windowwidth 32
+  -windowheight 32 -windowxpos -4000 -windowypos -4000` by default (caller
+  arguments follow and can override). GTK3/VICE 3.10 on macOS has only the
+  quartz backend (no broadway), and a hidden or minimised window stops
+  rendering (`-exitscreenshot` blank), while a 32x32 off-screen window
+  renders the identical frame (02_human_turn: colours=11 ink=25.47% either
+  way, 384x272 raw PNG unchanged). Docs updated; automated suites should be
+  started detached in the background.
+
 ## 0.1.56 — 2027-01-02
 
 ### Minor changes
