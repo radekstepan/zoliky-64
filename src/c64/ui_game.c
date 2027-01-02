@@ -138,14 +138,12 @@ void ui_hook_game_over(uint8_t won, int8_t score)
 }
 #endif
 
-#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 13 || SCRIPT_STEP == 14 || SCRIPT_STEP == 44)
+#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 13 || SCRIPT_STEP == 14)
 /* crafted mid-game position for testing the melding UI with real inputs:
  * round 3, human action phase, unopened; hand has the pure run 9-10-J-Q-K of
  * clubs (49 pts, opens), 8 of clubs (adds to the table set of 8s) and 6 of
  * hearts (swaps the joker in the table run 5-joker-7 of hearts). Natural
- * cards' rep is ignored by the UI and engine, so only ids are set.
- * opened == 2 leaves the player unopened but opening-met via a pure run meld
- * so adding 6H to the joker run must return the joker during the opening turn. */
+ * cards' rep is ignored by the UI and engine, so only ids are set. */
 void ui_hook_meld_demo(uint8_t opened)
 {
     static const uint8_t setup[19] = {
@@ -173,57 +171,7 @@ void ui_hook_meld_demo(uint8_t opened)
      * the run instead of writing the representation by hand */
     rules_organize(game.melds[1], 3);
 
-    if (opened == 2) {
-        game.meldCount = 3;
-        game.meldLen[2] = 4;
-        for (i = 0; i < 4; i++) game.melds[2][i].id = (uint8_t)(46 + i);
-        game.turnMeldCount = 1;
-        game.turnMelds[0] = 2;
-        game.turnPoints = 40;          /* pure 10-J-Q-K clubs, opening met */
-    }
     ui_enter_game_loaded();
-}
-#endif
-
-#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 44)
-uint8_t ui_hook_joker_add_ok(void)
-{
-    uint8_t i;
-    if (game.meldLen[1] != 3 || game.swappedJokerCount != 1 ||
-        game.swappedJokerIds[0] != 52) return 0;
-    for (i = 0; i < 3; i++)
-        if (game.melds[1][i].id != (uint8_t)(3 + i)) return 0;
-    if (game_find_in_hand(game.pHand, game.pCount, 52) == NO_CARD) return 0;
-    if (game_attempt_discard(&game, 0) != RES_ERR_MUST_MELD_JOKER) return 0;
-    return 1;
-}
-#endif
-
-#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 45)
-/* sort scenario: hand has hearts, clubs and diamonds (no spades); pressing
- * SORT must alternate red/black as H,C,D with jokers first and ranks ascending */
-void ui_hook_sort_demo(void)
-{
-    static const uint8_t setup[8] = { 37, 0, 52, 46, 12, 29, 39, 51 };
-    uint8_t i;
-    game_init(&game);
-    game.round = 3;
-    game.hasBottom = false;
-    game.pCount = 8;
-    for (i = 0; i < 8; i++) {
-        game.pHand[i].id = setup[i];
-        game.pHand[i].rep = NO_REP;
-    }
-    ui_enter_game_loaded();
-}
-
-uint8_t ui_hook_sort_ok(void)
-{
-    static const uint8_t want[8] = { 52, 0, 12, 39, 46, 51, 29, 37 };
-    uint8_t i;
-    for (i = 0; i < 8; i++)
-        if (game.pHand[i].id != want[i]) return 0;
-    return 1;
 }
 #endif
 
@@ -312,103 +260,6 @@ uint8_t ui_hook_win_ok(void)
     return (screen == SCR_OVER && game.lastWinner == WIN_HUMAN &&
             over_won && over_score == -5 && game.pCount == 0 &&
             game.meldCount == 1) ? 1 : 0;
-}
-#endif
-
-#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 48)
-/* focus-jump demo: hand holds 7H selected; table meld 0 is a set of 8s,
- * meld 1 is the 4-5-6H run (first fit), meld 2 is an 8-9-10H run (also fits);
- * pressing up from the action bar must land on meld 1, then Fire adds 7H */
-void ui_hook_focus_jump_demo(void)
-{
-    static const uint8_t setup[11] = {
-        5, 39,             /* hand: 7H, 2C */
-        19, 32, 45,        /* meld 0: 8S 8D 8C */
-        2, 3, 4,           /* meld 1: 4H 5H 6H */
-        6, 7, 8            /* meld 2: 8H 9H 10H */
-    };
-    uint8_t i;
-
-    memset(&game, 0, sizeof(game));
-    game.turn = TURN_HUMAN;
-    game.phase = PHASE_ACTION;
-    game.round = 3;
-    game.hasOpenedHuman = 1;
-    game.pCount = 2;
-    game.pHand[0].id = setup[0];
-    game.pHand[1].id = setup[1];
-    game.meldCount = 3;
-    for (i = 0; i < 3; i++) {
-        game.meldLen[i] = 3;
-        game.melds[0][i].id = setup[2 + i];
-        game.melds[1][i].id = setup[5 + i];
-        game.melds[2][i].id = setup[8 + i];
-    }
-    ui_enter_game_loaded();
-}
-
-uint8_t ui_hook_focus_jump_ok(uint8_t phase)
-{
-    if (g_zone != ZONE_TABLE || g_tableFocus != 1) return 0;
-    if (phase == 0) return game.meldLen[1] == 3 ? 1 : 2;
-    return (game.meldLen[1] == 4 && game.pCount == 1 &&
-            game_find_in_hand(game.melds[1], 4, 5) != NO_CARD) ? 1 : 2;
-}
-#endif
-
-#if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 50)
-/* table navigation demo: round-3 draw phase with stock, discard, face-up
- * Jolly Card and two table melds; Up/Down moves hand -> action bar -> melds
- * only, Left/Right wraps across the two melds, and Up with no melds stays on
- * the action bar */
-void ui_hook_nav_demo(void)
-{
-    static const uint8_t setup[8] = {
-        5, 39,             /* hand: 7H, 2C */
-        19, 32, 45,        /* meld 0: 8S 8D 8C */
-        2, 3, 4            /* meld 1: 4H 5H 6H */
-    };
-    uint8_t i;
-
-    memset(&game, 0, sizeof(game));
-    game.turn = TURN_HUMAN;
-    game.phase = PHASE_DRAW;
-    game.round = 3;
-    game.pCount = 2;
-    game.deckLen = 1;
-    game.deck[0].id = 40;
-    game.discardLen = 1;
-    game.discard[0].id = 41;
-    game.hasBottom = true;
-    game.bottom.id = 52;
-    game.pHand[0].id = setup[0];
-    game.pHand[1].id = setup[1];
-    game.meldCount = 2;
-    game.meldLen[0] = 3;
-    game.meldLen[1] = 3;
-    for (i = 0; i < 3; i++) {
-        game.melds[0][i].id = setup[2 + i];
-        game.melds[1][i].id = setup[5 + i];
-    }
-    ui_enter_game_loaded();
-    g_zone = ZONE_HAND;             /* new-game hand focus during draw phase */
-}
-
-uint8_t ui_hook_nav_check(uint8_t phase)
-{
-    if (phase == 0)
-        return (g_zone == ZONE_ACTIONS && g_actionFocus == 0) ? 1 : 0;
-    if (phase == 3)
-        return (g_zone == ZONE_ACTIONS && g_actionFocus == 0 &&
-                game.meldCount == 0) ? 1 : 0;
-    if (g_zone != ZONE_TABLE || game.meldCount != 2) return 0;
-    return (g_tableFocus == (uint8_t)(phase - 1)) ? 1 : 0;
-}
-
-void ui_hook_nav_nomeld(void)
-{
-    game.meldCount = 0;
-    mark_melds_full();
 }
 #endif
 

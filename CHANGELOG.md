@@ -31,7 +31,16 @@ file.
 - Move IEC timing functions into a fixed `iec_code` section at `$0880–$092D`
   enforced by `tools/check_map.py`; scripted VICE monitors derive `main` from
   the map. Layout: main `$092D–$A171`, 240 B free before the 683 B stack
-  (730 B baseline), stack 236 B dynamic usable, PRG 51,201 B.
+  (730 B baseline: the fixed 173 B `iec_code` block took `$0880–$092D` and
+  the session/view split plus tests grew `main` by 317 B), stack 236 B
+  dynamic usable, PRG 51,201 B.
+- Retire four scripted VICE scenarios whose assertions now run as host tests
+  (`44_joker_add`, `45_sort_alt`, `48_focus_add_jump`, `50_meld_nav`); the
+  suite keeps 47 scenarios and drops their hooks from `script_main.c` and
+  `ui_game.c`. Screenshot checks decode every PNG (`tests/vice/check_shot.py`,
+  >= 4 colours and >= 2 % ink) so blank frames fail above the size floor.
+  Warm `SKIP_SLOW=1` VICE timing is unchanged at 2m16.9 s (2m16.99 s on
+  2c284d0 vs 2m16.87 s now); the full suite passes 57/57 checks in 5m27.0 s.
 
 ## 0.1.55 — 2027-01-01
 

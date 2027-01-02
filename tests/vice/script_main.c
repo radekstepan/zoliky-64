@@ -63,16 +63,8 @@ extern void input_inject(uint16_t ev);
 #ifdef VICE_HOOKS
 extern void ui_hook_game_over(uint8_t won, int8_t score);
 extern void ui_hook_meld_demo(uint8_t opened);
-extern uint8_t ui_hook_joker_add_ok(void);
-extern void ui_hook_sort_demo(void);
-extern uint8_t ui_hook_sort_ok(void);
 extern uint8_t ui_hook_ghost_suit_ok(void);
 extern uint8_t ui_hook_select_step(uint8_t phase);
-extern void ui_hook_focus_jump_demo(void);
-extern uint8_t ui_hook_focus_jump_ok(uint8_t phase);
-extern void ui_hook_nav_demo(void);
-extern uint8_t ui_hook_nav_check(uint8_t phase);
-extern void ui_hook_nav_nomeld(void);
 extern void game_start_new(void);
 extern uint8_t ui_hook_screen(void);
 extern uint16_t sound_hook_get_ticks(void);
@@ -483,44 +475,12 @@ static void script(uint16_t f)
     default: break;
     }
     return;
-#elif SCRIPT_STEP == 45
-    /* sorting H,D,C must alternate colours as H,C,D with jokers first */
-    switch (f) {
-    case 40: ui_hook_sort_demo(); break;
-    case 60: input_inject(EV(IN_SORT)); break;
-    case 110:
-        if (!ui_hook_sort_ok()) {
-            gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
-            for (;;) gfx_wait_frame();
-        }
-        break;
-    default: break;
-    }
-    return;
 #elif SCRIPT_STEP == 46
     /* ghost joker mini cards must show the represented suit in the visible
      * left half of an overlapped table meld card */
     if (f == 40 && !ui_hook_ghost_suit_ok()) {
         gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
         for (;;) gfx_wait_frame();
-    }
-    return;
-#elif SCRIPT_STEP == 44
-    /* adding the card represented by a table joker during the unopened
-     * opening turn returns the joker to hand with the must-meld obligation */
-    switch (f) {
-    case 40: ui_hook_meld_demo(2); break;
-    case 60: input_inject(EV(IN_FIRE)); break;  /* select 6H */
-    case 64: input_inject(EV(IN_UP)); break;    /* hand -> actions */
-    case 68: input_inject(EV(IN_UP)); break;    /* actions -> table (jumps to meld 1) */
-    case 76: input_inject(EV(IN_FIRE)); break;  /* add 6H, returns joker */
-    case 110:
-        if (!ui_hook_joker_add_ok()) {
-            gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
-            for (;;) gfx_wait_frame();
-        }
-        break;
-    default: break;
     }
     return;
 #elif SCRIPT_STEP == 47
@@ -537,23 +497,6 @@ static void script(uint16_t f)
     }
     return;
 fail47:
-    gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
-    for (;;) gfx_wait_frame();
-#elif SCRIPT_STEP == 48
-    /* selecting 7H and navigating up from the action bar must focus the
-     * first meld that can take it (meld 1, skipping the set of 8s) */
-    switch (f) {
-    case 40: ui_hook_focus_jump_demo(); break;
-    case 60: input_inject(EV(IN_FIRE)); break;  /* select 7H */
-    case 64: input_inject(EV(IN_UP)); break;    /* hand -> actions */
-    case 68: input_inject(EV(IN_UP)); break;    /* actions -> table -> meld 1 */
-    case 80: if (!ui_hook_focus_jump_ok(0)) goto fail48; break;
-    case 90: input_inject(EV(IN_FIRE)); break;  /* add 7H to meld 1 */
-    case 120: if (!ui_hook_focus_jump_ok(1)) goto fail48; break;
-    default: return;
-    }
-    return;
-fail48:
     gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
     for (;;) gfx_wait_frame();
 #elif SCRIPT_STEP == 49
@@ -574,34 +517,6 @@ fail48:
     }
     return;
 fail49:
-    gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
-    for (;;) gfx_wait_frame();
-#elif SCRIPT_STEP == 50
-    /* hand -> action bar -> table must focus table melds only: with stock,
-     * discard and a face-up Jolly Card present, Up twice lands on meld 0,
-     * Right/Left cycle only the two melds, Down returns to the action bar,
-     * and Up with no melds stays on the action bar (fail blanks the screen) */
-    switch (f) {
-    case 40: ui_hook_nav_demo(); break;
-    case 60: input_inject(EV(IN_UP)); break;      /* hand -> actions */
-    case 70: if (!ui_hook_nav_check(0)) goto fail50; break;
-    case 72: input_inject(EV(IN_UP)); break;      /* actions -> meld 0 */
-    case 82: if (!ui_hook_nav_check(1)) goto fail50; break;
-    case 84: input_inject(EV(IN_RIGHT)); break;   /* meld 0 -> meld 1 */
-    case 94: if (!ui_hook_nav_check(2)) goto fail50; break;
-    case 96: input_inject(EV(IN_RIGHT)); break;   /* wrap -> meld 0 */
-    case 106: if (!ui_hook_nav_check(1)) goto fail50; break;
-    case 108: input_inject(EV(IN_LEFT)); break;   /* wrap -> meld 1 */
-    case 118: if (!ui_hook_nav_check(2)) goto fail50; break;
-    case 120: input_inject(EV(IN_DOWN)); break;   /* table -> actions */
-    case 130: if (!ui_hook_nav_check(0)) goto fail50; break;
-    case 132: ui_hook_nav_nomeld(); break;
-    case 134: input_inject(EV(IN_UP)); break;     /* no melds: stay actions */
-    case 144: if (!ui_hook_nav_check(3)) goto fail50; break;
-    default: return;
-    }
-    return;
-fail50:
     gfx_box(0, 0, 40, 25, COL_BLACK, COL_BLACK);
     for (;;) gfx_wait_frame();
 #endif

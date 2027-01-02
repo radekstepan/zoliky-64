@@ -35,7 +35,7 @@ PASSES=0
 SKIPPED=0
 SLOW_CYCLES=50000000
 
-SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save 38_meld_focus_redraw 39_title_menu_redraw 40_menu_redraw 41_help_redraw 42_intro_slide 43_confetti_fall 44_joker_add 45_sort_alt 46_ghost_suit 47_select_toggle 48_focus_add_jump 49_round_counter 50_meld_nav"
+SCENARIO_NAMES="title d64boot 02_human_turn 03_cpu_turn 04_help 05_menu 09_diag 10_hof 11_meld_open 12_meld_add 13_meld_swap 14_hand_wrap 15_pause_resume 16_pause_resume_direct 17_sound_irq_io 06_settings 07_round_over 08_saved_game 18_music_toggle 19_cpu_ai_hard 20_joystick_port2 21_no_drive 22_read_wedge 23_disk_fail 24_disk_full 25_dos_status 26_cfg_coalesce 27_cpu_ai_budget 28_frame_budget 29_key_edge_redraw 30_wide_meld 31_title_music 32_meld_all_win 33_async_save 34_hand_wrap_frames 35_settings_redraw 36_over_redraw 37_corrupt_save 38_meld_focus_redraw 39_title_menu_redraw 40_menu_redraw 41_help_redraw 42_intro_slide 43_confetti_fall 46_ghost_suit 47_select_toggle 49_round_counter"
 
 pass() { PASSES=$((PASSES + 1)); echo "ok   $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
@@ -121,14 +121,53 @@ run_shot() {
         d64bak="${d64}.runbak"
         cp "$d64" "$d64bak"
     fi
+    LAST_CHECK_PNG=""
+    LAST_CHECK_INFO=""
+    LAST_CHECK_OK=0
     while :; do
         "$VICE_RUN" "$@" -warp -limitcycles "$cycles" -exitscreenshot "$raw" >/dev/null 2>&1
         crop "$raw" "$out"
-        if [ "$(wc -c < "$out" | tr -d ' ')" -ge 10000 ] || [ "$tries" -ge 2 ]; then break; fi
+        local csize cout
+        csize=$(wc -c < "$out" 2>/dev/null | tr -d ' ')
+        if [ "${csize:-0}" -ge 10000 ] && cout=$(python3 "$ROOT/tests/vice/check_shot.py" "$out" 2>&1); then
+            LAST_CHECK_PNG=$out; LAST_CHECK_INFO=$cout; LAST_CHECK_OK=1
+            break
+        fi
+        LAST_CHECK_PNG=$out; LAST_CHECK_INFO=$cout; LAST_CHECK_OK=0
+        [ "$tries" -ge 2 ] && break
         tries=$((tries + 1))
         if [ -n "$d64bak" ]; then cp "$d64bak" "$d64"; fi
     done
     if [ -n "$d64bak" ]; then rm -f "$d64bak"; fi
+}
+
+# shot_check <png> [min-bytes]
+# Sets $size to the file size and $shot_ok to 1 only when the shot is at least
+# min-bytes (default 10000) and tests/vice/check_shot.py confirms it is a
+# rendered screen rather than a blank/flat frame. $shot_info describes it.
+shot_check() {
+    local png=$1 min=${2:-10000} info
+    size=$(wc -c < "$png" 2>/dev/null | tr -d ' ')
+    size=${size:-0}
+    shot_ok=0
+    shot_info="too small ($size bytes)"
+    [ "$size" -lt "$min" ] && return 1
+    if [ "${LAST_CHECK_PNG:-}" = "$png" ]; then
+        if [ "${LAST_CHECK_OK:-0}" = "1" ]; then
+            shot_ok=1
+            shot_info="$size bytes, $LAST_CHECK_INFO"
+            return 0
+        fi
+        shot_info="blank or flat ($size bytes: $LAST_CHECK_INFO)"
+        return 1
+    fi
+    if ! info=$(python3 "$ROOT/tests/vice/check_shot.py" "$png" 2>&1); then
+        shot_info="blank or flat ($size bytes: $info)"
+        return 1
+    fi
+    shot_ok=1
+    shot_info="$size bytes, $info"
+    return 0
 }
 
 # shot <name> <script-step> <freeze> [d64] [script-defs] [cycles]
@@ -148,8 +187,7 @@ shot() {
     run_shot "$raw" "$out" "$cycles" "${args[@]}"
     if [ "$MODE" = "shots" ]; then cp "$out" "$SHOTS/$name.png"; fi
     local size
-    size=$(wc -c < "$out" | tr -d ' ')
-    if [ "$size" -lt 10000 ]; then fail "$name screenshot too small ($size bytes)"; else pass "$name screenshot ($size bytes)"; fi
+    if shot_check "$out"; then pass "$name screenshot ($shot_info)"; else fail "$name screenshot $shot_info"; fi
     return 0
 }
 
@@ -173,8 +211,7 @@ mkd64 "$BOOT"
 if scenario_selected title 25000000; then
     raw="$VICE/title.png"
     run_shot "$raw" "$VICE/title_2x.png" 25000000 -sounddev dummy -autostartprgmode 1 -autostart "$ROOT/build/zoliky64.prg" -8 "$BOOT"
-    size=$(wc -c < "$VICE/title_2x.png" | tr -d ' ')
-    if [ "$size" -ge 10000 ]; then pass "production PRG title screen ($size bytes)"; else fail "production PRG title screen ($size bytes)"; fi
+    if shot_check "$VICE/title_2x.png"; then pass "production PRG title screen ($shot_info)"; else fail "production PRG title screen $shot_info"; fi
     [ "$MODE" = "shots" ] && cp "$VICE/title_2x.png" "$SHOTS/01_title.png"
 fi
 
@@ -185,8 +222,7 @@ if scenario_selected d64boot 600000000; then
     "$C1541" "$ROOT/build/zoliky64.d64" -write "$ROOT/build/zoliky64.prg" zoliky64.prg >/dev/null 2>&1
     raw="$VICE/d64boot.png"
     run_shot "$raw" "$VICE/d64boot_2x.png" 600000000 -sounddev dummy -autostart "$ROOT/build/zoliky64.d64"
-    size=$(wc -c < "$VICE/d64boot_2x.png" | tr -d ' ')
-    if [ "$size" -ge 20000 ]; then pass "D64 image boots via IEC LOAD ($size bytes)"; else fail "D64 image boot ($size bytes)"; fi
+    if shot_check "$VICE/d64boot_2x.png" 20000; then pass "D64 image boots via IEC LOAD ($shot_info)"; else fail "D64 image boot $shot_info"; fi
 fi
 
 # 2. UI / gameplay scenarios (frame-exact freezes)
@@ -199,13 +235,9 @@ shot 10_hof        5 240
 shot 11_meld_open  13 120 "$BOOT" "-DVICE_HOOKS"
 shot 12_meld_add   13 168 "$BOOT" "-DVICE_HOOKS"
 shot 13_meld_swap  14 84  "$BOOT" "-DVICE_HOOKS"
-shot 44_joker_add  44 115 "$BOOT" "-DVICE_HOOKS"
-shot 45_sort_alt  45 115 "$BOOT" "-DVICE_HOOKS"
 shot 46_ghost_suit 46 115 "$BOOT" "-DVICE_HOOKS"
 shot 47_select_toggle 47 100 "$BOOT" "-DVICE_HOOKS"
-shot 48_focus_add_jump 48 130 "$BOOT" "-DVICE_HOOKS"
 shot 49_round_counter 49 900 "$BOOT"
-shot 50_meld_nav 50 150 "$BOOT" "-DVICE_HOOKS"
 shot 14_hand_wrap  15 130
 if should_run 15_pause_resume; then mkd64 "$VICE/menu.d64"; fi
 if shot 15_pause_resume 16 450 "$VICE/menu.d64" "-DVICE_HOOKS" 60000000; then
@@ -284,9 +316,9 @@ if scenario_selected 20_joystick_port2 25000000; then
             -sounddev dummy -controlport1device 0 -controlport2device 37 \
             -autostartprgmode 1 -autostart "$prg" -8 "$BOOT" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
-        size=$(wc -c < "$out" | tr -d ' ')
+        shot_check "$out"
         hits=$(grep -c '(Trace  load dc00)' "$monlog" 2>/dev/null || true)
-        if [ "$size" -ge 10000 ] && [ "${hits:-0}" -ge 7 ]; then
+        if [ "$shot_ok" -eq 1 ] && [ "${hits:-0}" -ge 7 ]; then
             pass "$name joystick port-2 lines ($size bytes, $hits reads)"
         else
             fail "$name joystick port-2 lines ($size bytes, ${hits:-0} DDRA-input reads)"
@@ -299,8 +331,8 @@ if scenario_selected 21_no_drive 6500000; then
     raw="$VICE/21_no_drive.png" out="$VICE/21_no_drive_2x.png"
     run_shot "$raw" "$out" 6500000 -sounddev dummy -drive8type 0 \
         -autostartprgmode 1 -autostart "$ROOT/build/zoliky64.prg"
-    size=$(wc -c < "$out" | tr -d ' ')
-    if [ "$size" -ge 20000 ]; then pass "21_no_drive absent-drive boot ($size bytes)"; else fail "21_no_drive absent-drive boot ($size bytes)"; fi
+    shot_check "$out" 20000
+    if [ "$shot_ok" -eq 1 ]; then pass "21_no_drive absent-drive boot ($size bytes)"; else fail "21_no_drive absent-drive boot ($size bytes)"; fi
 fi
 
 # 10. mid-read wedge: a marker written inside iec_read's bit loop resets the
@@ -323,9 +355,9 @@ if scenario_selected 22_read_wedge 20000000; then
         run_shot "$raw" "$out" 20000000 -sounddev dummy \
             -autostartprgmode 1 -autostart "$prg" -8 "$img" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
-        size=$(wc -c < "$out" | tr -d ' ')
+        shot_check "$out" 20000
         hits=$(grep -c 'Executing: reset 8' "$monlog" 2>/dev/null || true)
-        if [ "$size" -ge 20000 ] && [ "${hits:-0}" -ge 1 ]; then
+        if [ "$shot_ok" -eq 1 ] && [ "${hits:-0}" -ge 1 ]; then
             pass "$name read-wedge recovery ($size bytes, $hits reset)"
         else
             fail "$name read-wedge recovery ($size bytes, ${hits:-0} resets)"
@@ -341,8 +373,8 @@ if scenario_selected 23_disk_fail 10000000; then
     if [ ! -f "$prg" ]; then fail "build $name"; else
         run_shot "$raw" "$out" 10000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg"
-        size=$(wc -c < "$out" | tr -d ' ')
-        if [ "$size" -ge 10000 ]; then pass "$name settings write error shown ($size bytes)"; else fail "$name settings write error ($size bytes)"; fi
+        shot_check "$out"
+        if [ "$shot_ok" -eq 1 ]; then pass "$name settings write error shown ($size bytes)"; else fail "$name settings write error ($size bytes)"; fi
     fi
 fi
 
@@ -359,8 +391,8 @@ if scenario_selected 24_disk_full 40000000; then
     if [ ! -f "$prg" ]; then fail "build $name"; else
         run_shot "$raw" "$out" 40000000 -sounddev dummy \
             -autostartprgmode 1 -autostart "$prg" -8 "$img"
-        size=$(wc -c < "$out" | tr -d ' ')
-        if [ "$size" -ge 10000 ] && ! d64_has "$img" "zoliky.cfg"; then
+        shot_check "$out"
+        if [ "$shot_ok" -eq 1 ] && ! d64_has "$img" "zoliky.cfg"; then
             pass "$name full-disk status rejected ($size bytes)"
         else
             fail "$name full-disk status rejected ($size bytes, cfg=$(d64_has "$img" zoliky.cfg && echo yes || echo no))"
@@ -383,8 +415,8 @@ if scenario_selected 25_dos_status 30000000; then
     if [ ! -f "$prg" ]; then fail "build $name"; else
         run_shot "$raw" "$out" 30000000 -sounddev dummy \
             -autostartprgmode 1 -autostart "$prg" -8 "$img"
-        size=$(wc -c < "$out" | tr -d ' ')
-        if [ "$size" -ge 20000 ]; then pass "$name non-00 DOS status rejected ($size bytes)"; else fail "$name non-00 DOS status rejected ($size bytes)"; fi
+        shot_check "$out" 20000
+        if [ "$shot_ok" -eq 1 ]; then pass "$name non-00 DOS status rejected ($size bytes)"; else fail "$name non-00 DOS status rejected ($size bytes)"; fi
     fi
 fi
 
@@ -427,11 +459,11 @@ if scenario_selected 27_cpu_ai_budget 12000000; then
         run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
-        size=$(wc -c < "$out" | tr -d ' ')
+        shot_check "$out"
         c0=$(awk '/STA .CFF0/ && /A:11/ {c=$NF} END{print c}' "$monlog" 2>/dev/null)
         c1=$(awk '/STA .CFF0/ && /A:22/ {c=$NF} END{print c}' "$monlog" 2>/dev/null)
         max=$((150 * 19656))
-        if [ "$size" -ge 10000 ] && [ -n "$c0" ] && [ -n "$c1" ] && \
+        if [ "$shot_ok" -eq 1 ] && [ -n "$c0" ] && [ -n "$c1" ] && \
            [ "$c1" -gt "$c0" ] && [ $((c1 - c0)) -le "$max" ]; then
             pass "$name worst-case AI $((c1 - c0)) cycles <= $max (150 frames)"
         else
@@ -454,7 +486,7 @@ if scenario_selected 28_frame_budget 8000000; then
         run_shot "$raw" "$out" 8000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
-        size=$(wc -c < "$out" | tr -d ' ')
+        shot_check "$out"
         stats=$(awk '
             /ST[AXY] .CFF0/ { c0=$NF; have=1; next }
             /ST[AXY] .CFF1/ && have {
@@ -466,7 +498,7 @@ if scenario_selected 28_frame_budget 8000000; then
         mn=$(echo "$stats" | awk '{print $2}')
         n=$(echo "$stats" | awk '{print $3}')
         max=19656
-        if [ "$size" -ge 10000 ] && [ "${n:-0}" -ge 40 ] && \
+        if [ "$shot_ok" -eq 1 ] && [ "${n:-0}" -ge 40 ] && \
            [ "${mx:-0}" -gt 0 ] && [ "${mx:-0}" -le "$max" ]; then
             pass "$name $n jobs, worst $mx cycles <= $max (min $mn)"
         else
@@ -494,9 +526,9 @@ if scenario_selected 29_key_edge_redraw 12000000; then
             -controlport1device 0 -controlport2device 37 \
             -autostartprgmode 1 -autostart "$prg" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
-        size=$(wc -c < "$out" | tr -d ' ')
+        shot_check "$out"
         fired=$(grep -c 'Executing: jpdb 1 \$0f' "$monlog" 2>/dev/null || true)
-        if [ "$size" -ge 10000 ] && [ "${fired:-0}" -ge 1 ]; then
+        if [ "$shot_ok" -eq 1 ] && [ "${fired:-0}" -ge 1 ]; then
             pass "$name key edge survived heavy redraw ($size bytes, $fired injection)"
         else
             fail "$name key edge lost or redraw failed (size $size, injections=${fired:-0})"
@@ -515,8 +547,8 @@ if scenario_selected 30_wide_meld 12000000; then
     if [ ! -f "$prg" ]; then fail "build $name"; else
         run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg"
-        size=$(wc -c < "$out" | tr -d ' ')
-        if [ "$size" -ge 10000 ]; then
+        shot_check "$out"
+        if [ "$shot_ok" -eq 1 ]; then
             pass "$name 14-card meld clipped without spillover ($size bytes)"
         else
             fail "$name 14-card meld spillover or blank ($size bytes)"
@@ -535,8 +567,8 @@ if scenario_selected 31_title_music 30000000; then
     if [ ! -f "$prg" ]; then fail "build $name"; else
         run_shot "$raw" "$out" 30000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg"
-        size=$(wc -c < "$out" | tr -d ' ')
-        if [ "$size" -ge 10000 ]; then
+        shot_check "$out"
+        if [ "$shot_ok" -eq 1 ]; then
             pass "$name title music restarts ON and stays silent OFF ($size bytes)"
         else
             fail "$name title music state or blank screenshot ($size bytes)"
@@ -554,8 +586,8 @@ if scenario_selected 32_meld_all_win 12000000; then
     if [ ! -f "$prg" ]; then fail "build $name"; else
         run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg"
-        size=$(wc -c < "$out" | tr -d ' ')
-        if [ "$size" -ge 10000 ]; then
+        shot_check "$out"
+        if [ "$shot_ok" -eq 1 ]; then
             pass "$name meld-all win opens round-over ($size bytes)"
         else
             fail "$name meld-all win stuck or blank ($size bytes)"
@@ -575,8 +607,8 @@ if scenario_selected 33_async_save 50000000; then
     if [ ! -f "$prg" ]; then fail "build $name"; else
         run_shot "$raw" "$out" 50000000 -sounddev dummy \
             -autostartprgmode 1 -autostart "$prg" -8 "$img"
-        size=$(wc -c < "$out" | tr -d ' ')
-        if [ "$size" -ge 10000 ]; then
+        shot_check "$out"
+        if [ "$shot_ok" -eq 1 ]; then
             pass "$name UI responsive during background save ($size bytes)"
         else
             fail "$name background save blocked UI or blank ($size bytes)"
@@ -601,8 +633,8 @@ if scenario_selected 34_hand_wrap_frames 12000000; then
     if [ ! -f "$prg" ]; then fail "build $name"; else
         run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg"
-        size=$(wc -c < "$out" | tr -d ' ')
-        if [ "$size" -ge 10000 ]; then
+        shot_check "$out"
+        if [ "$shot_ok" -eq 1 ]; then
             pass "$name hand wrap redraws in 4 frames ($size bytes)"
         else
             fail "$name hand wrap took more than 4 jobs or blank ($size bytes)"
@@ -627,10 +659,10 @@ if scenario_selected 35_settings_redraw 40000000; then
         run_shot "$raw" "$out" 40000000 -sounddev dummy \
             -autostartprgmode 1 -autostart "$prg" -8 "$img" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
-        size=$(wc -c < "$out" | tr -d ' ')
+        shot_check "$out"
         ni=$(grep -c "Trace  exec $si" "$monlog" 2>/dev/null || true)
         ns=$(grep -c "Trace  exec $ss" "$monlog" 2>/dev/null || true)
-        if [ "$size" -ge 10000 ] && [ "${ni:-0}" -eq 12 ] && [ "${ns:-0}" -ge 2 ]; then
+        if [ "$shot_ok" -eq 1 ] && [ "${ni:-0}" -eq 12 ] && [ "${ns:-0}" -ge 2 ]; then
             pass "$name settings_draw_item=$ni settings_draw_status=$ns ($size bytes)"
         else
             fail "$name settings_draw_item=${ni:-0} (want 12) status=${ns:-0} (want >=2) size=$size"
@@ -653,11 +685,11 @@ if scenario_selected 36_over_redraw 60000000; then
         run_shot "$raw" "$out" 60000000 -sounddev dummy \
             -autostartprgmode 1 -autostart "$prg" -8 "$img" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
-        size=$(wc -c < "$out" | tr -d ' ')
+        shot_check "$out"
         nd=$(grep -c "Trace  exec $od" "$monlog" 2>/dev/null || true)
         nl=$(grep -c "Trace  exec $ol" "$monlog" 2>/dev/null || true)
         ns=$(grep -c "Trace  exec $os" "$monlog" 2>/dev/null || true)
-        if [ "$size" -ge 10000 ] && [ "${nd:-0}" -eq 3 ] && [ "${nl:-0}" -eq 1 ] && \
+        if [ "$shot_ok" -eq 1 ] && [ "${nd:-0}" -eq 3 ] && [ "${nl:-0}" -eq 1 ] && \
            [ "${ns:-0}" -ge 2 ] && d64_has "$img" "zoliky.cfg"; then
             pass "$name over_choice=$nd full_frame=$nl row_status=$ns ($size bytes)"
         else
@@ -678,8 +710,8 @@ if scenario_selected 37_corrupt_save 120000000; then
     if [ ! -f "$prg" ]; then fail "build $name"; else
         run_shot "$raw" "$out" 120000000 -sounddev dummy \
             -autostartprgmode 1 -autostart "$prg" -8 "$img"
-        size=$(wc -c < "$out" | tr -d ' ')
-        if [ "$size" -ge 10000 ]; then
+        shot_check "$out"
+        if [ "$shot_ok" -eq 1 ]; then
             pass "$name invalid save rejected with live game intact ($size bytes)"
         else
             fail "$name invalid save loaded or blank ($size bytes)"
@@ -708,8 +740,8 @@ if scenario_selected 38_meld_focus_redraw 12000000; then
     if [ ! -f "$prg" ]; then fail "build $name"; else
         run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg"
-        size=$(wc -c < "$out" | tr -d ' ')
-        if [ "$size" -ge 10000 ]; then
+        shot_check "$out"
+        if [ "$shot_ok" -eq 1 ]; then
             pass "$name meld focus recolours only old/new borders in 1 job ($size bytes)"
         else
             fail "$name meld focus repainted cards or blank ($size bytes)"
@@ -734,10 +766,10 @@ if scenario_selected 39_title_menu_redraw 12000000; then
         run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
-        size=$(wc -c < "$out" | tr -d ' ')
+        shot_check "$out"
         nh=$(grep -c "Trace  exec $dh" "$monlog" 2>/dev/null || true)
         ni=$(grep -c "Trace  exec $di" "$monlog" 2>/dev/null || true)
-        if [ "$size" -ge 10000 ] && [ "${nh:-0}" -eq 1 ] && [ "${ni:-0}" -eq 13 ]; then
+        if [ "$shot_ok" -eq 1 ] && [ "${nh:-0}" -eq 1 ] && [ "${ni:-0}" -eq 13 ]; then
             pass "$name hint=$nh item_draws=$ni ($size bytes)"
         else
             fail "$name hint=${nh:-0} item_draws=${ni:-0} (want 1/13) size=$size"
@@ -759,11 +791,11 @@ if scenario_selected 40_menu_redraw 15000000; then
         run_shot "$raw" "$out" 15000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
-        size=$(wc -c < "$out" | tr -d ' ')
+        shot_check "$out"
         nm=$(grep -c "Trace  exec $md" "$monlog" 2>/dev/null || true)
         ni=$(grep -c "Trace  exec $mi" "$monlog" 2>/dev/null || true)
         nx=$(grep -c "Trace  exec $mm" "$monlog" 2>/dev/null || true)
-        if [ "$size" -ge 10000 ] && [ "${nm:-0}" -eq 1 ] && [ "${ni:-0}" -eq 10 ] && [ "${nx:-0}" -eq 1 ]; then
+        if [ "$shot_ok" -eq 1 ] && [ "${nm:-0}" -eq 1 ] && [ "${ni:-0}" -eq 10 ] && [ "${nx:-0}" -eq 1 ]; then
             pass "$name menu_draw=$nm items=$ni message=$nx ($size bytes)"
         else
             fail "$name menu_draw=${nm:-0} (want 1) items=${ni:-0} (want 10) message=${nx:-0} (want 1) size=$size"
@@ -784,10 +816,10 @@ if scenario_selected 41_help_redraw 15000000; then
         run_shot "$raw" "$out" 15000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
-        size=$(wc -c < "$out" | tr -d ' ')
+        shot_check "$out"
         np=$(grep -c "Trace  exec $hp" "$monlog" 2>/dev/null || true)
         nl=$(grep -c "Trace  exec $hl" "$monlog" 2>/dev/null || true)
-        if [ "$size" -ge 10000 ] && [ "${np:-0}" -eq 4 ] && [ "${nl:-0}" -eq 1 ]; then
+        if [ "$shot_ok" -eq 1 ] && [ "${np:-0}" -eq 4 ] && [ "${nl:-0}" -eq 1 ]; then
             pass "$name help_page=$np full_frame=$nl ($size bytes)"
         else
             fail "$name help_page=${np:-0} (want 4) full=$nl (want 1) size=$size"
@@ -809,7 +841,7 @@ if scenario_selected 42_intro_slide 20000000; then
         run_shot "$raw" "$out" 20000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
-        size=$(wc -c < "$out" | tr -d ' ')
+        shot_check "$out"
         stats=$(awk -v gf="$gf" -v ds="$ds" -v cf="$cf" '
             /Trace  exec/ {
                 a=$4; sub(/\)/, "", a); n++;
@@ -823,7 +855,7 @@ if scenario_selected 42_intro_slide 20000000; then
         bad=$(echo "$stats" | awk '{print $1+0}')
         ng=$(echo "$stats" | awk '{print $2+0}')
         nc=$(echo "$stats" | awk '{print $3+0}')
-        if [ "$size" -ge 10000 ] && [ "${bad:-1}" -eq 0 ] && \
+        if [ "$shot_ok" -eq 1 ] && [ "${bad:-1}" -eq 0 ] && \
            [ "${ng:-0}" -ge 10 ] && [ "${nc:-0}" -ge 10 ]; then
             pass "$name 10 felt strips -> stock -> $nc card draws ($size bytes)"
         else
@@ -843,7 +875,7 @@ if scenario_selected 43_confetti_fall 20000000; then
         run_shot "$raw" "$out" 20000000 -sounddev dummy -drive8type 0 \
             -autostartprgmode 1 -autostart "$prg" \
             -moncommands "$mon" -monlog -monlogname "$monlog"
-        size=$(wc -c < "$out" | tr -d ' ')
+        shot_check "$out"
         en=$(grep -c 'STA \$D015.*A:FE' "$monlog" 2>/dev/null || true)
         msb=$(grep -c 'STA \$D010.*A:C0' "$monlog" 2>/dev/null || true)
         # the confetti init loop may compile to either indexed store form
@@ -859,7 +891,7 @@ if scenario_selected 43_confetti_fall 20000000; then
             fi
             prev=$y
         done
-        if [ "$size" -ge 10000 ] && [ "${en:-0}" -ge 1 ] && \
+        if [ "$shot_ok" -eq 1 ] && [ "${en:-0}" -ge 1 ] && \
            [ "${steps:-0}" -ge 80 ] && [ "$bad" -eq 0 ] && \
            [ "${msb:-0}" -ge 1 ] && [ "${xl:-0}" -ge 1 ] && [ "${xr:-0}" -ge 1 ]; then
             pass "$name sprites enabled, $steps y updates, x 0x30..0x3E, msb C0 ($size bytes)"

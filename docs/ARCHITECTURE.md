@@ -160,16 +160,19 @@ the RAM under the KERNAL ROM (`$E000–$FF3F`, VIC bank 3), the colour matrix
 at `$CC00`, game state and engine/rules scratch in `bss_high` (`$C084–$C61F`,
 1 435 B) with 29 B `ro_gap_mid` at `$C000–$C01D` and 103 B `ro_gap_hi` at
 `$C01D–$C084` before it and 3 B free before `mus_r2` at `$C622`; the
-AI/UI/sound/input working region (`bss_ai` 2 165 B including the 2 019 B
-`ai_ram`), the `ai_code` helper-code section (3 009 B) and 121 B `ro_gap_ai`
-occupy `$A51B–$B9CA` (54 B free before `mus_r1` at `$BA00`); the 15 B
+AI/UI/sound/input working region (`bss_ai` 2 173 B including the 2 019 B
+`ai_ram`), the `ai_code` helper-code section (3 000 B) and 121 B `ro_gap_ai`
+occupy `$A51B–$B9C9` (55 B free before `mus_r1` at `$BA00`); the 15 B
 `ro_gap_low` table sits at `$A50C–$A51B`. The relocated BAL8TRO music runtime
 is at `$0400–$07FF`, `$BA00–$BFFF` and `$C622–$CBFF`. The program itself is
-in `$0880–$9F86` (code 36 769 B, data 1 894 B, empty `bss`, 683 B soft stack,
-730 B free before the stack at `$A261`); the tightest scripted build
-`50_meld_nav` ends at `$9FF5` with 620 B free (code 36 871 B, data 1 902 B,
-286 B dynamic STACK usable); `38_meld_focus_redraw` ends at `$9FC8` with
-665 B free (code 36 834 B, data 1 894 B, 286 B dynamic STACK usable). The PRG
+in `$0880–$A171`: the IEC timing block (`iec_code`: `wait_line_t` 64 B at
+`$0880–$08C0`, `iec_writeb` 109 B at `$08C0–$092D`), then code 37 086 B and
+data 1 894 B at `$092D–$A171` (empty `bss`, 683 B soft stack, 240 B free
+before the stack at `$A261`); the tightest scripted build
+`38_meld_focus_redraw` ends at `$A1BE` with 163 B free (code 37 163 B,
+data 1 894 B, 286 B dynamic STACK usable); `22_read_wedge` ends at `$A1AD`
+with 180 B free (234 B dynamic STACK usable).
+The PRG
 also carries a boot-only `mus_boot` image at `$CC00–$CFFF`
 (over the colour-matrix range), copied to `$0400` before `gfx_init()` clears
 the matrix, which is why the PRG is 51 201 B. All regions are physically
@@ -276,16 +279,15 @@ masks) cheap on a 1 MHz 6502.
   with real FIRE input that selecting and deselecting the focused hand card
   only recolours its outline and mark while a sentinel face-bitmap byte
   remains untouched, so the card face is never cleared/repainted during the
-  toggle. `48_focus_add_jump` selects 7♥ with real inputs and checks that Up
-  from the action bar lands on meld 1 (the first run that accepts it,
-  skipping a non-matching set) so Fire adds the card there. `49_round_counter`
+  toggle. `49_round_counter`
   drives a new game through two real CPU discards and checks the compact
   top-right digit glyph/colour for rounds 1, 2 and 3, catching a stale top
-  bar that only full-screen schedules used to repaint. `50_meld_nav` drives
-  hand -> action bar -> table with real inputs while stock, discard and a
-  face-up Jolly Card are present, requiring table focus to land on meld 0,
-  cycle only the two melds with Left/Right and stay on the action bar when no
-  melds exist. There is no measurable flicker in captured VICE frames.
+  bar that only full-screen schedules used to repaint. The focus-jump
+  (`focus_jump_to_first_fit_meld`) and meld-only table navigation
+  (`table_nav_visits_melds_only`) assertions moved to
+  `tests/host/test_session.c` when the session core became host-testable
+  (0.1.56); their VICE scenarios `48_focus_add_jump` and `50_meld_nav` were
+  retired. There is no measurable flicker in captured VICE frames.
 * The expensive step is the CPU AI (`ai_cpu_move`): the bounded 16-state
   beam over up to 392 generated meld candidates averages ~300 work units and
   stays under the 3,200-unit budget on ordinary turns (the 4-joker worst case
@@ -923,7 +925,7 @@ rebuilding it), so high scores and settings survive emulator restarts.
   relocated UI/config/input/storage state. Because the new engine's code would
   not fit the `main` region, the hot AI helpers and `ai_cpu_move` support
   functions are placed in an `ai_code` section inside the same `$A51B–$BA00`
-  region after `bss_ai` (`ai_code` occupies `$AE09–$B9CA`, leaving 54 B free
+  region after `bss_ai` (`ai_code` occupies `$AE11–$B9C9`, leaving 55 B free
   before `mus_r1`; the UI `action_recolor()` and `diag_draw_joy()` helpers share the
   section; `dead_code()` and `pos_pts()` live in `main`; `$A000–$BFFF` is RAM
   in both `$35` and `$36`). `ai_scratch()` still returns the start of `ai_ram` for save
@@ -931,12 +933,13 @@ rebuilding it), so high scores and settings survive emulator restarts.
   loader. `check_map.py` includes `ai_code` code objects in its
   call-graph/stack analysis, validates the section inside the `bss_ai`
   region, and checks the IEC timing placement; production `main` code+data is
-  38 663 B (code 36 769 B, data 1 894 B, empty BSS) with 730 B free before the
-  stack at `$A261`; dynamic STACK usable is 250 B (worst path 0 B, margin
-  250 B), PRG 51 201 B. The tightest scripted build `50_meld_nav` uses
-  36 871 B code + 1 902 B data ending at `$9FF5` with 620 B free and 286 B
-  dynamic STACK usable (`38_meld_focus_redraw` ends at `$9FC8` with 665 B
-  free).
+  38 980 B (code 37 086 B, data 1 894 B, empty BSS) after the 173 B
+  `iec_code` block at `$0880–$092D`, with 240 B free before the
+  stack at `$A261`; dynamic STACK usable is 236 B (worst path 0 B, margin
+  236 B), PRG 51 201 B. The tightest scripted build `38_meld_focus_redraw` uses
+  37 163 B code + 1 894 B data ending at `$A1BE` with 163 B free and 286 B
+  dynamic STACK usable (`22_read_wedge` ends at `$A1AD` with 180 B free and
+  234 B usable).
 * **Verification**: `make core-test` runs the fastest C-only checks (62 engine
   tests plus 6 exhaustive/property core tests covering every valid run/set,
   one-card transitions, stale joker reps, pinned-joker expansion rules, the

@@ -43,10 +43,16 @@ three screenshot defects it exposed:
   (`tools/check_map.py` enforces the placement) so the code shrink can no
   longer open a page-crossing gap in the BMW/RAMBO routine; scripted monitors
   derive `main` from the map instead of hardcoding `$0880`.
+- Retire four VICE scenarios whose assertions moved to `test_session.c`
+  (`44_joker_add`, `45_sort_alt`, `48_focus_add_jump`, `50_meld_nav`), so the
+  scripted suite keeps 47 scenarios; docs updated to the new layout. Screenshot
+  checks now decode every PNG through `tests/vice/check_shot.py` (>= 4
+  colours, >= 2 % ink) so a flat/blank frame fails even above the 10 KB size
+  floor.
 - Verification: `make`, `make check-map` (main `$092D–$A171`, bss end
-  `$A171`, 240 B free before the 683 B stack vs 730 B baseline), `make
-  check-parity`, `make test` in 0.69 s (62 engine, 6 core/224,441 checks,
-  4 ui_text, 12 session/7,460,513 checks, 8 harness goldens, 1,500 rules,
-  401 AI, 200-game battle), `SKIP_SLOW=1` VICE suite 46 passed, 1 failed
-  (29_key_edge_redraw: fixed monitor `main` address, re-run passes), 7
-  skipped.
+  `$A171`, 240 B free before the 683 B stack vs 730 B baseline; 236 B stack
+  usable, 0 B worst path), `make check-parity`, `make test` (0.70 s warm),
+  full `make vice-test` (57 passed, 0 failed, 5m27.0 s warm). Clean warm
+  `SKIP_SLOW=1` timing on an idle machine: 2m16.99 s baseline `2c284d0` (47
+  passed, 7 skipped) vs 2m16.87 s now (43 passed, 7 skipped); the earlier
+  ~10m run was a cold rebuild alongside other builds.
