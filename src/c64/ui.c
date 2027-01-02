@@ -15,7 +15,6 @@
 
 /* shared strings (placed in data/ro_gap sections to fit the memory map) */
 #pragma data( data )
-const char *const diff_names[3] = { "EASY", "NORMAL", "HARD" };
 const char *const disk_fail_msg = "SAVE FAILED - CHECK DRIVE 8!";
 const char logo_text[] = "ZOLIKY/64";
 const char howto_play_msg[] = "HOW TO PLAY";
@@ -23,13 +22,11 @@ const char no_save_msg[] = "NO SAVED GAME ON DISK";
 const char load_fail_msg[] = "CANNOT LOAD SAVED GAME";
 /* shared strings: keep one copy of repeated literals in the main data region */
 const char txt_diff[] = "DIFF ";
-const char txt_jolly[] = "JOLLY";
 const char txt_up[] = "UP";
 const char txt_down[] = "DOWN";
 const char txt_left[] = "LEFT";
 const char txt_right[] = "RIGHT";
 const char txt_fire[] = "FIRE";
-const char txt_menu[] = "MENU";
 const char txt_on[] = "ON";
 const char txt_off[] = "OFF";
 const char txt_cards_left[] = " CARDS LEFT.";
@@ -45,7 +42,6 @@ const char loading_msg[] = "LOADING SAVED GAME...";
 #pragma section( bss_high, 0, , , bss )
 #pragma bss( bss_high )
 GameState game;
-TextBuf sbuf;
 #pragma bss( bss )
 
 /* shared screen state and message buffers live in the AI region */
@@ -59,8 +55,6 @@ uint8_t tm_msgColor;
 static uint8_t ui_status_seen;
 #pragma bss( bss )
 
-UI_STATIC_ASSERT(sbuf_cap, sizeof(sbuf.data) == TEXT_CAP);
-UI_STATIC_ASSERT(sbuf_len_u8, sizeof(sbuf.len) == 1);
 UI_STATIC_ASSERT(tm_msg_cap, sizeof(tm_msg) == UI_MSG_CAP);
 
 void ui_temp_msg(const char *s, uint8_t color)
@@ -111,14 +105,7 @@ void ui_init(void)
     table_color = cfg.table_color;
     snd_sfx_on = cfg.sfx_on ? true : false;
     snd_music_on = cfg.music_on ? true : false;
-    g_zone = ZONE_NONE;
-    g_dirty = 0;
-    g_dirty2 = 0;
-    g_msg[0] = 0;
-    g_msgTimer = 0;
-    g_cpuState = 0;
-    g_cpuTimer = 0;
-    g_cpuFlashTimer = 0;
+    sess_init(&sess);
     ui_status_seen = storage_status();
     ui_enter_title();
 }

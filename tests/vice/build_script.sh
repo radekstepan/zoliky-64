@@ -60,6 +60,8 @@ rm -f "$OUT" "$KEYFILE"
 "$OSC" -tm=c64 -Os -Oo -Oz -xz -DSCRIPT_STEP="$STEP" $EXTRA ${SCRIPT_DEFS:-} -o="$OUT" \
     "$ROOT/tests/vice/script_main.c" \
     "$ROOT/src/game/cards.c" "$ROOT/src/game/text.c" "$ROOT/src/game/rules.c" "$ROOT/src/game/engine.c" "$ROOT/src/game/ai.c" \
+    "$ROOT/src/game/session.c" \
+    "$ROOT/src/game/view.c" \
     "$ROOT/src/c64/random.c" "$ROOT/src/c64/gfx.c" "$ROOT/src/c64/cards_render.c" "$ROOT/src/c64/input.c" \
     "$ROOT/src/c64/sound.c" "$ROOT/src/c64/music_blob.c" "$ROOT/src/c64/iec.c" "$ROOT/src/c64/storage.c" \
     "$ROOT/src/c64/ui.c" "$ROOT/src/c64/ui_art.c" "$ROOT/src/c64/ui_title.c" "$ROOT/src/c64/ui_game.c" \

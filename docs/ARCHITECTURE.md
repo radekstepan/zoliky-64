@@ -335,12 +335,22 @@ compiled map/assembly pair. Details in [TESTING.md](TESTING.md).
 ```
 src/
   main.c                 entry point, memory regions, banking setup, main loop
-  game/                  portable C rules engine + AI (host-testable, no C64 headers)
+  game/                  portable C rules engine, session, view model and AI
+                         (host-testable, no C64 headers)
     cards.h/.c           card model, deck, colour-alternating stable sort, shuffle
     text.h/.c            bounded UI string builder + card name formatting
     rules.h/.c           meld validation and organisation (sets, runs, jokers)
     engine.h/.c          GameState + all turn actions, scoring, CPU glue
     ai.h/.c              deterministic AI engine (complete melds, beam planner, swaps/lay-offs)
+    input_codes.h        platform-neutral logical input codes (IN_*); included by c64/input.h
+    colors.h             neutral 16-entry palette indices (COL_*); included by c64/gfx.h
+    session.h/.c         SessionState: focus zones, selection, action bar, status
+                         message, CPU pacing, command handlers, SFX/screen requests and
+                         semantic change bits (chg/chg2); compiled unchanged into the
+                         C64 PRG and the host harness/tests
+    view.h/.c            pure display-content producers (card face with meld-only ghost
+                         rule, hand/meld/pile views, banner, status, action labels,
+                         result text, top-row content) shared by renderer and harness
   c64/                   platform layer
     random.c/.h          rng_next/rng_seed (SID noise/raster/timers)
     gfx.h/.c             VIC hires bitmap renderer, cells, boxes, sprites
@@ -355,8 +365,10 @@ src/
     ui.c                 screen dispatcher, shared UI state/strings, overlay exit
     ui_art.c             shared screen art primitives (rules, highlights, sprites)
     ui_title.c           title screen and menu
-    ui_game.c            game flow, human actions, undo UI, CPU pacing
-    ui_game_render.c     game HUD layout, dirty scheduler and bounded redraws
+    ui_game.c            thin C64 game adapter: input poll, sess_tick/sess_input/
+                         sess_cpu_tick/sess_key, SFX and screen-request side effects,
+                         chg->DIRTY mapping, timers, VICE test hooks
+    ui_game_render.c     game HUD pixel layout, dirty scheduler and bounded redraws
     ui_help.c            help screen
     ui_menu.c            pause menu overlay
     ui_settings.c        settings overlay
@@ -364,8 +376,11 @@ src/
     ui_diag.c            input diagnostic screen
     ui_over.c            round-over screen
 tests/
-  host/test_engine.c     unit + integration + random-simulation tests (59)
+  host/test_engine.c     unit + integration + random-simulation tests (62)
   host/test_ui_text.c    ASan/UBSan bounded UI string + card name tests (4)
+  host/test_session.c    ASan/UBSan session/view tests + change-bit oracle + key fuzz (12)
+  host/session_harness.c host text harness: --script golden replay, --check, --play
+  host/data/session_*.in/.txt session script fixtures and golden text screens
   host/diff_rules.c      differential rules/organisation test vs zoliky-95
   host/diff_ai.c         legality/baseline-dominance test over exported zoliky-95 results
   host/data/rules_cases.txt 1,500 exported meld validation/organisation cases
@@ -400,6 +415,26 @@ and UI. The UI is split into a small dispatcher/shared module (`ui.c`,
 string handling in `src/game/text.c`. The rules engine has no dependency on
 C64 headers; the C64 layer has no game-rule logic beyond presentation and
 input mapping.
+
+The **session/view split** is what makes the interactive game host-testable.
+`src/game/session.c` owns everything the player touches that is not pixels:
+zone and hand/table/action focus, the selection bitmap, the status message
+and its timer, the built action list, CPU turn pacing/flash state, the round
+result summary, and every command handler behind a logical `IN_*` input. It
+reports side effects as data (`sess.sfx` sound code, `sess.req` screen
+request bits, `sess.chg`/`sess.chg2` change bits, hand repaint hints) instead
+of calling C64 routines. `src/game/view.c` turns `SessionState` + `GameState`
+into the text/card content the screen shows (hand cards and selection/focus,
+meld cards with organized joker representations, pile cards, banner, status
+line, action labels, result reasons, top-row values). `src/c64/ui_game.c` is
+the thin adapter: it translates raw input into logical codes, pumps
+`sess_tick()`/`sess_input()`/`sess_cpu_tick()`/`sess_key()`, maps the change
+bits to the renderer's dirty flags, plays SFX, performs screen transitions,
+and keeps the pacing timers and VICE test hooks. `src/c64/ui_game_render.c`
+keeps only layout and pixel work and reads all content through `view_*`, so
+the host harness (`tests/host/session_harness.c`) and tests
+(`tests/host/test_session.c`) exercise the exact same session/view code as
+the PRG.
 
 ## 3. Runtime architecture
 
@@ -536,7 +571,8 @@ Layout constants at the top of `ui_game_render.c` mirror the reference mock-up:
   (four frames total) instead of redrawing every column between the ends at
   two columns per frame (20 frames).
 
-Rendering dirty flags (`g_dirty`/`g_dirty2`, 16 components) are drained by
+Rendering dirty flags (`g_dirty`/`g_dirty2`, 16 components, the session's
+`chg`/`chg2` change bits) are drained by
 `game_render_next()`, one bounded job per frame; `ui_busy()` blocks new game
 input dispatch until the queue is empty while the raster IRQ continues
 latching edges. The jobs wipe the full-screen table felt in 4-column strips
@@ -581,11 +617,21 @@ row 8 cards-left line (light blue), row 10 score (yellow on a win, light red
 on a loss, centred between the two blue lines), row 12 rounds/level (light
 blue), row 14 high-score or result line, and row 16 the two choice buttons.
 
-The human turn is driven by `game_handle_input()` using logical actions:
-hotkeys (`D`, `P`, `M`, `X`, `J`, `U`, `S`, `H`, `Q`, `DEL`, fire) or zones
-navigated with the joystick/cursor keys. Actions call `do_draw`,
-`do_meld`, `do_add_to_meld`, `do_discard`, `do_jolly`, `do_undo`, `do_sort`,
-play the matching SFX and set a status message; `enter_table_zone()` uses
+The human turn is driven by the platform-neutral session (`src/game/session.c`):
+`sess_input(s, g, in_action)` receives one logical action (hotkeys `D`, `P`,
+`M`, `X`, `J`, `U`, `S`, `H`, `Q`, `DEL`, fire, cursor keys, menu/help) and
+`src/c64/ui_game.c` is only the adapter that polls `input_event()`, calls
+`sess_tick()`/`sess_input()`/`sess_cpu_tick()`/`sess_key()`, plays the SFX code
+returned in `sess.sfx`, performs the `sess.req` screen transition, and maps the
+semantic change bits `sess.chg`/`sess.chg2` onto the renderer's `g_dirty`/
+`g_dirty2` (`DIRTY_*`/`D2_*` are the same `CHG_*`/`CHG2_*` definitions).
+Every content string the game screen shows (banner, status help, action
+labels, result reasons, top-row text, card faces) is produced by
+`src/game/view.c`, so the C64 renderer and the host text harness read the same
+source; `view_card_face()` applies the ghost rule only at `PLACE_MELD`.
+Actions call `do_draw`, `do_meld`, `do_add_to_meld`, `do_discard`, `do_jolly`,
+`do_undo`, `do_sort` in the session, set the `sess.sfx` code and a status
+message; `enter_table_zone()` uses
 `game_find_add_meld()` to jump to the first meld that can take the single
 selected card in the action phase; `do_sort()` uses
 `sort_hand()`'s packed suit/rank key to put jokers first and order present
@@ -638,23 +684,32 @@ table stays fulfilled.)
 
 CPU turns are paced by `cpu_tick()` with `g_cpuState` 0 draw → 1 think →
 2 discard → 3 wrap-up and `g_cpuTimer` delays; `g_cpuFlashTimer` flashes newly
+placed melds. `cpu_tick()` (also in the session) holds `cpuState` 0 draw → 1 think →
+2 discard → 3 wrap-up and `cpuTimer` delays; `cpuFlashTimer` flashes newly
 placed melds. `do_discard()` accepts the single selected card, or falls back
 to the focused hand card when nothing is selected, so `X` discards
-immediately. `handle_game_over()` records the score, updates the Hall of
-Fame (saving `ZOLIKY.CFG` if ranked) and enters the round-over screen; the
-Hall of Fame columns are aligned under `RANK SCORE LEVEL ROUNDS RESULT`.
+immediately. `sess_game_over()` records the winner/score/rounds and sets the
+`SESS_REQ_OVER` request together with the round-over summary (win flag, score,
+rounds); the C64 adapter then updates the Hall of Fame (saving `ZOLIKY.CFG`
+if ranked) and enters the round-over screen; the Hall of Fame columns are
+aligned under `RANK SCORE LEVEL ROUNDS RESULT`. `sess_init()` resets the
+session (and is called when a game is loaded; `SessionState` is never saved).
 
 ### 3.5 Rendering layer
 
 `gfx.c` exposes cell-granular primitives (`gfx_cell`, `gfx_cell_zero`,
 `gfx_bar`, `gfx_box`, `gfx_felt`, `gfx_text`, `gfx_text_center`,
-`gfx_text_right`, sprite helpers). `cards_render.c` uses a shared
-`card_draw_front()` for full and mini cards with direct cell blits
-(`card_put`), left-aligned corner rank/star glyphs read from `font_glyphs`
-via `rank_glyph()`/`CH_STAR` (small corner pips reuse `pip_small`) and
-`expand_nibble` for title-card/big-text
-scaling; the old
-full-screen `gfx_clear()` was removed. Two details matter:
+`gfx_text_right`, sprite helpers). `gfx.h` includes `src/game/colors.h` for
+the 16-entry `COL_*` palette indices, so the session and view modules speak
+the same colour numbers without seeing C64 headers. `cards_render.c` draws a
+card from a `ViewCard`/`CardFace` (`src/game/view.c`): the face decides
+whether a joker is a plain star face or a grey ghost of its represented card,
+and the ghost rule only applies at `PLACE_MELD` (hand, discard, pile and
+title cards never draw a ghost). `card_draw_front()` covers full and mini
+cards with direct cell blits (`card_put`), left-aligned corner rank/star
+glyphs read from `font_glyphs` via `rank_glyph()`/`CH_STAR` (small corner pips
+reuse `pip_small`) and `expand_nibble` for title-card/big-text scaling; the
+old full-screen `gfx_clear()` was removed. Two details matter:
 
 * **Cell addressing**: in hires bitmap mode the VIC fetches the 8 bytes of
   character cell `(col,row)` consecutively; cell address = `bitmap +

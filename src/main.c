@@ -58,7 +58,8 @@
 #pragma heapsize(0)
 #pragma stacksize(683)
 
-#pragma region( main, 0x0880, 0xA50C, , , {code, data, bss, stack} )
+#pragma section( iec_code, 0 )
+#pragma region( main, 0x0880, 0xA50C, , , {iec_code, code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
 #pragma section( bss_ai, 0, , , bss )
 #pragma section( ai_code, 0 )

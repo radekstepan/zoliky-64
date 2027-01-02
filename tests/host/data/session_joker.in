@@ -1,0 +1,7 @@
+# opening turn: adding the 6H represented by a table joker returns the joker
+# to the hand with the must-meld obligation (former VICE 44_joker_add)
+fixture meld 2
+IN_FIRE
+IN_UP
+IN_UP
+IN_FIRE

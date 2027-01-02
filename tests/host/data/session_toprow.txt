@@ -1,0 +1,13 @@
+--- step 1: fixture toprow
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|   YOUR TURN: MELD, EXTEND OR DISCARD
+ 3|STOCK PILE MELDS                  1 MELD
+ 4|JOLLY --       PILE --    STOCK BACK
+ 5| M0: 4C 5C (6C)
+15|ACTIONS:
+16|(MELD) (DISCARD) [UNDO] [SORT] [MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|4C^  5C   6C
+STATE zone=1 handFocus=0 tableFocus=0 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=255 req=32 chg=01 chg2=00 handOp=0 handA=0 handB=0

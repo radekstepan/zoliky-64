@@ -1,0 +1,98 @@
+--- step 1: fixture nav
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|         YOUR TURN: DRAW A CARD
+ 3|STOCK PILE MELDS                 2 MELDS
+ 4|JOLLY JK       PILE 4C    STOCK BACK
+ 5| M0: 8S 8D 8C
+ 6| M1: 4H 5H 6H
+15|ACTIONS:
+16|[DRAW] [TAKE PILE] (JOLLY) [MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|7H^  2C
+STATE zone=1 handFocus=0 tableFocus=0 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=255 req=32 chg=01 chg2=00 handOp=0 handA=0 handB=0
+--- step 2: IN_UP
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|         YOUR TURN: DRAW A CARD
+ 3|STOCK PILE MELDS                 2 MELDS
+ 4|JOLLY JK       PILE 4C    STOCK BACK
+ 5| M0: 8S 8D 8C
+ 6| M1: 4H 5H 6H
+15|ACTIONS:
+16|>DRAW< [TAKE PILE] (JOLLY) [MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|7H   2C
+STATE zone=3 handFocus=0 tableFocus=0 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=0 req=40 chg=01 chg2=00 handOp=2 handA=0 handB=0
+--- step 3: IN_UP
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|         YOUR TURN: DRAW A CARD
+ 3|STOCK PILE MELDS                 2 MELDS
+ 4|JOLLY JK       PILE 4C    STOCK BACK
+ 5|>M0: 8S 8D 8C <
+ 6| M1: 4H 5H 6H
+15|ACTIONS:
+16|[DRAW] [TAKE PILE] (JOLLY) [MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|7H   2C
+STATE zone=2 handFocus=0 tableFocus=0 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=0 req=40 chg=09 chg2=00 handOp=2 handA=0 handB=0
+--- step 4: IN_RIGHT
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|         YOUR TURN: DRAW A CARD
+ 3|STOCK PILE MELDS                 2 MELDS
+ 4|JOLLY JK       PILE 4C    STOCK BACK
+ 5| M0: 8S 8D 8C
+ 6|>M1: 4H 5H 6H <
+15|ACTIONS:
+16|[DRAW] [TAKE PILE] (JOLLY) [MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|7H   2C
+STATE zone=2 handFocus=0 tableFocus=1 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=0 req=40 chg=09 chg2=00 handOp=2 handA=0 handB=0
+--- step 5: IN_RIGHT
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|         YOUR TURN: DRAW A CARD
+ 3|STOCK PILE MELDS                 2 MELDS
+ 4|JOLLY JK       PILE 4C    STOCK BACK
+ 5|>M0: 8S 8D 8C <
+ 6| M1: 4H 5H 6H
+15|ACTIONS:
+16|[DRAW] [TAKE PILE] (JOLLY) [MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|7H   2C
+STATE zone=2 handFocus=0 tableFocus=0 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=0 req=40 chg=09 chg2=00 handOp=2 handA=0 handB=0
+--- step 6: IN_LEFT
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|         YOUR TURN: DRAW A CARD
+ 3|STOCK PILE MELDS                 2 MELDS
+ 4|JOLLY JK       PILE 4C    STOCK BACK
+ 5| M0: 8S 8D 8C
+ 6|>M1: 4H 5H 6H <
+15|ACTIONS:
+16|[DRAW] [TAKE PILE] (JOLLY) [MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|7H   2C
+STATE zone=2 handFocus=0 tableFocus=1 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=0 req=40 chg=09 chg2=00 handOp=2 handA=0 handB=0
+--- step 7: IN_DOWN
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|         YOUR TURN: DRAW A CARD
+ 3|STOCK PILE MELDS                 2 MELDS
+ 4|JOLLY JK       PILE 4C    STOCK BACK
+ 5| M0: 8S 8D 8C
+ 6| M1: 4H 5H 6H
+15|ACTIONS:
+16|>DRAW< [TAKE PILE] (JOLLY) [MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|7H   2C
+STATE zone=3 handFocus=0 tableFocus=1 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=0 req=40 chg=09 chg2=00 handOp=2 handA=0 handB=0

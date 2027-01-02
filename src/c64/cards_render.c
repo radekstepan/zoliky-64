@@ -1,6 +1,7 @@
 #include "cards_render.h"
 #include "gfx.h"
 #include "assets.h"
+#include "../game/view.h"
 #include <string.h>
 
 #define GFX_SCREEN ((volatile uint8_t *)0xCC00u)
@@ -18,11 +19,6 @@ static uint8_t rank_glyph(uint8_t r)
     case 11: return 43;
     default: return 33;
     }
-}
-
-static uint8_t suit_is_red(uint8_t s)
-{
-    return (s == SUIT_HEARTS || s == SUIT_DIAMONDS) ? 1 : 0;
 }
 
 /* blit one 8x8 cell pattern and its packed colour byte to the destination */
@@ -66,7 +62,7 @@ static void card_put(volatile uint8_t *dsp, volatile uint8_t *ddp,
 static void card_draw_front(uint8_t col, uint8_t row, const Card *c, uint8_t outline,
                             uint8_t visibleCols, uint8_t clipL, uint8_t clipR, uint8_t mini)
 {
-    uint8_t white, ghost = 0, joker, suit = 0, rank = 0, ink = 0, ink2 = 0;
+    uint8_t white, ghost, joker, suit = 0, rank = 0, ink = 0, ink2 = 0;
     uint8_t gy, cx, x0, x1, lastRow = 4;
     uint16_t rowidx;
     const Card *card = c;
@@ -74,9 +70,14 @@ static void card_draw_front(uint8_t col, uint8_t row, const Card *c, uint8_t out
     volatile uint8_t *dsp;
     volatile uint8_t *ddp;
     uint8_t ccb;
+    CardFace face;
 
-    joker = card_is_joker(card);
-    if (joker && card->rep != NO_REP) ghost = 1;
+    /* the face rule lives in src/game/view.c so the host tests assert the
+     * same ghost joker decision the C64 draws: ghost only for a meld card,
+     * never for the hand, discard pile or face-up Jolly Card */
+    view_card_face(card, mini ? PLACE_MELD : PLACE_HAND, &face);
+    joker = face.joker;
+    ghost = face.ghost;
     white = ghost ? COL_LTGREY : COL_WHITE;
     if (mini) {
         lastRow = 3;
@@ -93,20 +94,13 @@ static void card_draw_front(uint8_t col, uint8_t row, const Card *c, uint8_t out
     if (x0 >= x1) return;
 
     if (joker) {
-        ink = ghost ? COL_GREY : COL_PURPLE;
-        ink2 = ghost ? COL_GREY : COL_ORANGE;
-        /* table meld cards overlap by half a card: draw a ghost joker's
-         * represented rank/pip in the visible left half like a natural card,
-         * with the second pip filling the right half when it is the last card */
-        if (ghost && mini) {
-            suit = code_suit(card->rep);
-            rank = code_rank(card->rep);
-            joker = 0;
-        }
+        ink = COL_PURPLE;
+        ink2 = COL_ORANGE;
     } else {
-        suit = card_suit(card);
-        rank = card_rank(card);
-        ink = suit_is_red(suit) ? COL_RED : COL_BLACK;
+        suit = face.suit;
+        rank = face.rank;
+        ink = ghost ? COL_GREY : (face.red ? COL_RED : COL_BLACK);
+        ink2 = COL_GREY;
     }
 
     rowidx = (uint16_t)((uint16_t)row * 40u + col);
@@ -201,6 +195,11 @@ static __noinline void title_card_frame(uint8_t col, uint8_t row)
             gfx_cell((uint8_t)(col + x), (uint8_t)(row + y), pat, COL_WHITE, bg);
         }
     }
+}
+
+static uint8_t suit_is_red(uint8_t s)
+{
+    return (s == SUIT_HEARTS || s == SUIT_DIAMONDS) ? 1 : 0;
 }
 
 /* source cell of the 3x3 title-card face (index column + 16x16 centre pip);

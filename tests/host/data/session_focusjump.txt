@@ -1,0 +1,75 @@
+--- step 1: fixture focusjump
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|   YOUR TURN: MELD, EXTEND OR DISCARD
+ 3|STOCK PILE MELDS                 3 MELDS
+ 4|JOLLY --       PILE --    STOCK BACK
+ 5| M0: 8S 8D 8C
+ 6| M1: 4H 5H 6H
+ 7| M2: 8H 9H TH
+15|ACTIONS:
+16|(MELD) (DISCARD) [UNDO] [SORT] [MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|7H^  2C
+STATE zone=1 handFocus=0 tableFocus=0 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=255 req=32 chg=01 chg2=00 handOp=0 handA=0 handB=0
+--- step 2: IN_FIRE
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|   YOUR TURN: MELD, EXTEND OR DISCARD
+ 3|STOCK PILE MELDS                 3 MELDS
+ 4|JOLLY --       PILE --    STOCK BACK
+ 5| M0: 8S 8D 8C
+ 6| M1: 4H 5H 6H
+ 7| M2: 8H 9H TH
+15|ACTIONS:
+16|[MELD] [DISCARD] [UNDO] [SORT] [MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|[7H]^2C
+STATE zone=1 handFocus=0 tableFocus=0 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=0 req=40 chg=01 chg2=00 handOp=4 handA=0 handB=1
+--- step 3: IN_UP
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|   YOUR TURN: MELD, EXTEND OR DISCARD
+ 3|STOCK PILE MELDS                 3 MELDS
+ 4|JOLLY --       PILE --    STOCK BACK
+ 5| M0: 8S 8D 8C
+ 6| M1: 4H 5H 6H
+ 7| M2: 8H 9H TH
+15|ACTIONS:
+16|>MELD< [DISCARD] [UNDO] [SORT] [MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|[7H] 2C
+STATE zone=3 handFocus=0 tableFocus=0 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=0 req=40 chg=01 chg2=00 handOp=2 handA=0 handB=1
+--- step 4: IN_UP
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|   YOUR TURN: MELD, EXTEND OR DISCARD
+ 3|STOCK PILE MELDS                 3 MELDS
+ 4|JOLLY --       PILE --    STOCK BACK
+ 5| M0: 8S 8D 8C
+ 6|>M1: 4H 5H 6H <
+ 7| M2: 8H 9H TH
+15|ACTIONS:
+16|[MELD] [DISCARD] [UNDO] [SORT] [MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|[7H] 2C
+STATE zone=2 handFocus=0 tableFocus=1 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=0 req=40 chg=09 chg2=00 handOp=2 handA=0 handB=1
+--- step 5: IN_FIRE
+ 0| ZOLIKY/64      CPU    (EASY)    ROUND 3
+ 1| CARDS 0                      NOT OPENED
+ 2|   YOUR TURN: MELD, EXTEND OR DISCARD
+ 3|STOCK PILE MELDS                 3 MELDS
+ 4|JOLLY --       PILE --    STOCK BACK
+ 5| M0: 8S 8D 8C
+ 6|>M1: 4H 5H 6H 7H <
+ 7| M2: 8H 9H TH
+15|ACTIONS:
+16|(MELD) (DISCARD) (UNDO) (SORT) [MENU]
+17|               CARD ADDED
+19|HAND:
+20|2C
+STATE zone=2 handFocus=0 tableFocus=1 actionFocus=0 msg="CARD ADDED" msgColor=13 msgTimer=45 sfx=1 req=56 chg=09 chg2=00 handOp=1 handA=0 handB=1

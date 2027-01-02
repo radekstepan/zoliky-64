@@ -10,46 +10,33 @@
 #include "../game/cards.h"
 #include "../game/engine.h"
 #include "../game/text.h"
+#include "../game/session.h"
 
 #define UI_MSG_CAP 42
 
 #define UI_STATIC_ASSERT(name, cond) typedef char ui_assert_##name[(cond) ? 1 : -1]
 
-/* dirty flags split across two bytes so common UI updates stay compact on 6502 */
-#define DIRTY_STATUS    0x01u
-#define DIRTY_ACTION    0x02u
-#define DIRTY_HAND      0x04u
-#define DIRTY_TABLE_HL  0x08u
-#define DIRTY_BANNER    0x10u
-#define DIRTY_CPUINFO   0x20u
-#define DIRTY_MELDS     0x40u
-#define DIRTY_TOP0      0x80u
-#define DIRTY_ALL       0xFFu
+/* the renderer's redraw flags are the session's change bits: one definition
+ * (session.h) so the scheduler and the host tests cannot drift apart */
+#define DIRTY_STATUS    CHG_STATUS
+#define DIRTY_ACTION    CHG_ACTION
+#define DIRTY_HAND      CHG_HAND
+#define DIRTY_TABLE_HL  CHG_TABLE_HL
+#define DIRTY_BANNER    CHG_BANNER
+#define DIRTY_CPUINFO   CHG_CPUINFO
+#define DIRTY_MELDS     CHG_MELDS
+#define DIRTY_TOP0      CHG_TOP
+#define DIRTY_ALL       CHG_ALL
 
-#define D2_STOCK        0x01u
-#define D2_DISC         0x02u
-#define D2_JOLLY        0x04u
-#define D2_TABLE        0x08u
-#define D2_HEADERS      0x10u
-#define D2_FLASH        0x20u
-#define D2_MELD_HDR     0x40u
-#define D2_MELD_MSG     0x80u
-#define D2_ALL          0xFFu
-
-/* focus zones and action ids */
-#define ZONE_NONE     0
-#define ZONE_HAND     1
-#define ZONE_TABLE    2
-#define ZONE_ACTIONS  3
-
-#define ACT_DRAW      0
-#define ACT_TAKE      1
-#define ACT_JOLLY     2
-#define ACT_MELD      3
-#define ACT_DISCARD   4
-#define ACT_UNDO      5
-#define ACT_SORT      6
-#define ACT_MENU      7
+#define D2_STOCK        CHG2_STOCK
+#define D2_DISC         CHG2_DISC
+#define D2_JOLLY        CHG2_JOLLY
+#define D2_TABLE        CHG2_TABLE
+#define D2_HEADERS      CHG2_HEADERS
+#define D2_FLASH        CHG2_FLASH
+#define D2_MELD_HDR     CHG2_MELD_HDR
+#define D2_MELD_MSG     CHG2_MELD_MSG
+#define D2_ALL          CHG2_ALL
 
 /* shared state defined in ui.c (bss_high / bss_ai) */
 extern GameState game;
@@ -60,28 +47,31 @@ extern uint8_t table_color;
 extern char tm_msg[UI_MSG_CAP];
 extern uint8_t tm_msgColor;
 
-/* game screen state shared between ui_game.c and ui_game_render.c */
-extern uint8_t over_won;
-extern int8_t over_score;
-extern uint16_t over_rounds;
+/* the round-over summary lives in the session too (ui_over.c reads it) */
+#define over_won     sess.overWon
+#define over_score   sess.overScore
+#define over_rounds  sess.overRounds
 extern uint8_t over_rank;
 
-extern uint8_t g_dirty, g_dirty2;
-extern uint8_t g_zone;
-extern int8_t  g_handFocus;
-extern uint8_t g_tableFocus;
-extern uint8_t g_actionFocus;
-extern char g_msg[UI_MSG_CAP];
-extern uint8_t g_msgColor;
-extern uint16_t g_msgTimer;
-extern uint8_t g_cpuState;
-extern uint8_t g_cpuTimer;
-extern uint8_t g_cpuFlashBase;
-extern uint8_t g_cpuFlashTimer;
-extern uint8_t g_flashIndex;
-extern uint8_t g_actList[6];
-extern uint8_t g_actEn[6];
-extern uint8_t g_actCount;
+/* game screen state: owned by the platform-neutral session (src/game/session.c),
+ * still referenced under the renderer's historical names */
+#define g_dirty         sess.chg
+#define g_dirty2        sess.chg2
+#define g_zone          sess.zone
+#define g_handFocus     sess.handFocus
+#define g_tableFocus    sess.tableFocus
+#define g_actionFocus   sess.actionFocus
+#define g_msg           sess_msg
+#define g_msgColor      sess.msgColor
+#define g_msgTimer      sess.msgTimer
+#define g_cpuState      sess.cpuState
+#define g_cpuTimer      sess.cpuTimer
+#define g_cpuFlashBase  sess.cpuFlashBase
+#define g_cpuFlashTimer sess.cpuFlashTimer
+#define g_flashIndex    sess.flashIndex
+#define g_actList       sess.actList
+#define g_actEn         sess.actEn
+#define g_actCount      sess.actCount
 
 /* shared strings defined in ui.c */
 extern const char *const diff_names[3];
@@ -155,7 +145,6 @@ void over_draw_status(void);
 void ui_enter_game_loaded(void);
 void game_start_new(void);
 void ui_game_frame(void);
-void g_set_msg(const char *s, uint8_t color, uint16_t frames);
 void game_schedule_full(void);
 
 /* game screen render module (ui_game_render.c) exports */
@@ -168,14 +157,15 @@ void mark_hand_tail(uint8_t idx);
 void mark_hand_selected(void);
 void mark_melds_full(void);
 void action_recolor(void);
-void clamp_hand_focus(void);
-void build_actions(void);
 void game_render_next(void);
 void ui_update_sprites(void);
 
-/* selection helpers (ui_game.c) shared with the renderer */
-void sel_clear(void);
-bool sel_get(uint8_t id);
-uint8_t count_selected(void);
+/* session helpers under their historical names (src/game/session.c) */
+#define sel_clear()        sess_sel_clear(&sess)
+#define sel_get(id)        sess_sel_get(&sess, (id))
+#define count_selected()   sess_count_selected(&sess, &game)
+#define clamp_hand_focus() sess_clamp_hand_focus(&sess, &game)
+#define build_actions()    sess_build_actions(&sess, &game)
+#define g_set_msg(s, c, f) sess_set_msg(&sess, (s), (c), (f))
 
 #endif

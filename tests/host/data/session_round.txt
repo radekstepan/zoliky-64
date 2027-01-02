@@ -1,0 +1,27 @@
+--- step 1: fixture round2
+ 0| ZOLIKY/64      CPU    (NORMAL)  ROUND 2
+ 1| CARDS 3 ###            NO MELDS YET
+ 2|           CPU IS THINKING...
+ 3|STOCK PILE MELDS                 0 MELDS
+ 4|JOLLY --       PILE KC    STOCK BACK
+ 5|           NO MELDS IN ROUNDS 1-2
+15|ACTIONS:
+16|[MENU]
+17|           SAVED GAME LOADED
+19|HAND:
+20|2H   4S   6D   8C   JK
+STATE zone=0 handFocus=0 tableFocus=0 actionFocus=0 msg="SAVED GAME LOADED" msgColor=13 msgTimer=60 sfx=255 req=32 chg=01 chg2=00 handOp=0 handA=0 handB=0
+--- step 2: CPUTICK 1
+ 0| ZOLIKY/64      CPU    (NORMAL)  ROUND 3
+ 1| CARDS 2 ##                   NOT OPENED
+ 2|         YOUR TURN: DRAW A CARD
+ 3|STOCK PILE MELDS                 0 MELDS
+ 4|JOLLY --       PILE 9S    STOCK BACK
+ 5|           EMPTY TABLE
+ 6|           ROUND 3+ MELDS OPEN
+15|ACTIONS:
+16|[DRAW] [TAKE PILE] [MENU]
+17|            CPU DISCARDS 9
+19|HAND:
+20|2H   4S   6D   8C   JK
+STATE zone=0 handFocus=0 tableFocus=0 actionFocus=0 msg="CPU DISCARDS 9" msgColor=3 msgTimer=30 sfx=4 req=32 chg=B3 chg2=82 handOp=0 handA=0 handB=0

@@ -1,5 +1,13 @@
 /*
- * ui_game.c - game screen flow, human actions, undo wiring and CPU pacing
+ * ui_game.c - C64 adapter around the platform-neutral game session
+ *
+ * Everything the player can do on the game screen (focus zones, selection,
+ * command handlers, CPU pacing, status message, action bar model) lives in
+ * src/game/session.c so it can be exercised by host tests and the replay
+ * harness. This file is the thin hardware half: it feeds the frame's input
+ * mask into the session and applies what the session asks for -- sound
+ * effects, screen switches, hand repaint ranges and the redraw scheduler's
+ * dirty bits (which are the session's own change bits).
  */
 #include "ui_internal.h"
 #include "gfx.h"
@@ -11,125 +19,46 @@
 #include "../game/engine.h"
 #include "../game/ai.h"
 #include "../game/text.h"
+#include "../game/session.h"
 #include <string.h>
 
+/* the session's neutral sound codes are the C64 SFX_* enum values */
+UI_STATIC_ASSERT(sfx_code_map,
+    SESS_SFX_SELECT == SFX_SELECT && SESS_SFX_MOVE == SFX_MOVE &&
+    SESS_SFX_DEAL == SFX_DEAL && SESS_SFX_DRAW == SFX_DRAW &&
+    SESS_SFX_DISCARD == SFX_DISCARD && SESS_SFX_MELD == SFX_MELD &&
+    SESS_SFX_INVALID == SFX_INVALID && SESS_SFX_JOLLY == SFX_JOLLY &&
+    SESS_SFX_WIN == SFX_WIN && SESS_SFX_LOSE == SFX_LOSE);
 
-#pragma data( data )
-static const char *const take_round_msg = "TAKE PILE FROM ROUND 3 ON";
-#pragma data( ro_gap_hi )
-const char cpu_thinking_msg[] = "CPU IS THINKING...";
-#pragma data( ro_gap_hi )
-static const char *const res_msgs[27] = {
-    "NOT NOW",
-    "NO MELDING IN ROUNDS 1-2",
-    "INVALID MELD - CHECK CARDS",
-    "TABLE IS FULL",
-    "NEEDS 36+ POINTS TO OPEN",
-    "NEEDS A PURE RUN (NO JOKER)",
-    "DOES NOT FIT THAT MELD",
-    "OPEN FIRST, THEN SWAP JOKERS",
-    "NO JOKER IN THAT MELD",
-    "JOKER POSITION UNKNOWN",
-    "CARD NOT IN HAND",
-    "NEED THE CARD THE JOKER SHOWS",
-    "SET NEEDS 4 CARDS TO SWAP A JOKER",
-    "DECK AND PILE ARE EMPTY",
-    "PILE IS EMPTY",
-    "JOLLY HAND: MELD ALL BUT ONE",
-    "MELD THE CARD YOU TOOK FROM THE PILE",
-    "MELD THE SWAPPED JOKER FIRST",
-    "CANNOT DISCARD A SWAPPED JOKER",
-    "OPEN BEFORE GOING OUT",
-    "JOLLY HAND FROM ROUND 3 ON",
-    "ALREADY OPENED - NO JOLLY HAND",
-    "NEED 12 CARDS FOR JOLLY HAND",
-    "JOLLY CARD ALREADY TAKEN",
-    "TAKE JOLLY CARD AT TURN START",
-    "NO SUCH MELD",
-    "NOTHING TO UNDO"
-};
-#pragma data( data )
-UI_STATIC_ASSERT(res_msgs_count, sizeof(res_msgs) / sizeof(res_msgs[0]) == 27);
-UI_STATIC_ASSERT(res_msgs_order, RES_ERR_MELD_INDEX == 26 && RES_ERR_CANNOT_UNDO == 27 &&
-                 RES_ERR_JOLLY_UNDO == 28);
+/* ---------------- applying the session's outputs ---------------- */
 
-
-#pragma section( bss_ai, 0, , , bss )
-#pragma bss( bss_ai )
-uint8_t g_zone;
-int8_t  g_handFocus;
-uint8_t g_tableFocus;
-uint8_t g_actionFocus;
-static uint8_t g_sel[14];
-char g_msg[UI_MSG_CAP];
-uint8_t g_msgColor;
-uint16_t g_msgTimer;
-uint8_t g_cpuState;
-uint8_t g_cpuTimer;
-uint8_t g_cpuFlashBase;
-uint8_t g_cpuFlashTimer;
-uint8_t g_actList[6];
-uint8_t g_actEn[6];
-uint8_t g_actCount;
-#pragma bss( bss )
-UI_STATIC_ASSERT(g_msg_cap, sizeof(g_msg) == UI_MSG_CAP);
-UI_STATIC_ASSERT(g_sel_size, sizeof(g_sel) == 14);
-
-
-void sel_clear(void)
+static void apply_hand_op(void)
 {
-    memset(g_sel, 0, sizeof(g_sel));
-}
-
-bool sel_get(uint8_t id)
-{
-    return ((g_sel[id >> 3] >> (id & 7)) & 1) != 0;
-}
-
-static void sel_put(uint8_t id, bool on)
-{
-    if (on) g_sel[id >> 3] |= (uint8_t)(1u << (id & 7));
-    else g_sel[id >> 3] &= (uint8_t)~(1u << (id & 7));
-}
-
-uint8_t count_selected(void)
-{
-    uint8_t i, n = 0;
-    for (i = 0; i < game.pCount; i++) {
-        if (sel_get(game.pHand[i].id)) n++;
+    switch (sess.handOp) {
+    case HAND_OP_FULL:     mark_hand_full(); break;
+    case HAND_OP_CARD:     mark_hand_card((int8_t)sess.handA); break;
+    case HAND_OP_FOCUS:    mark_hand_focus((int8_t)sess.handA, (int8_t)sess.handB); break;
+    case HAND_OP_TOGGLE:   mark_hand_toggle((int8_t)sess.handA, sess.handB != 0); break;
+    case HAND_OP_SELECTED: mark_hand_selected(); break;
+    case HAND_OP_TAIL:     mark_hand_tail(sess.handA); break;
+    default: break;
     }
-    return n;
+    sess.handOp = HAND_OP_NONE;
 }
 
-static uint8_t collect_selected(uint8_t *ids)
+static void apply_sfx(void)
 {
-    uint8_t i, n = 0;
-    for (i = 0; i < game.pCount; i++) {
-        if (sel_get(game.pHand[i].id)) ids[n++] = game.pHand[i].id;
-    }
-    return n;
+    uint8_t id = sess.sfx;
+    if (id == SESS_SFX_NONE) return;
+    sess.sfx = SESS_SFX_NONE;
+    if (id <= SESS_SFX_LOSE) sfx_play(id);
 }
 
-void g_set_msg(const char *s, uint8_t color, uint16_t frames)
-{
-    text_copy(g_msg, UI_MSG_CAP, s);
-    g_msgColor = color;
-    g_msgTimer = frames;
-    g_dirty |= DIRTY_STATUS;
-}
-
-
-static void game_enter_common(void)
+/* game_enter_common() of the old ui_game.c: switch to the game screen */
+static void enter_game_screen(void)
 {
     table_color = cfg.table_color;
-    sel_clear();
-    clamp_hand_focus();
-    g_cpuState = 0;
-    g_cpuTimer = 0;
-    g_cpuFlashTimer = 0;
-    g_msg[0] = 0;
-    g_msgTimer = 0;
-    game_schedule_full();
+    game_schedule_full();           /* full repaint covers anything set earlier */
     screen = SCR_GAME;
     sound_init();
     snd_sfx_on = cfg.sfx_on ? true : false;
@@ -138,616 +67,55 @@ static void game_enter_common(void)
     input_flush();
 }
 
+static void apply_outputs(void)
+{
+    uint8_t req = sess.req;
+
+    sess.req = SESS_REQ_NONE;
+    apply_hand_op();
+    if (req & SESS_REQ_ENTER) enter_game_screen();
+    apply_sfx();
+    if (req & SESS_REQ_HELP) { ui_enter_help(SCR_GAME, 0); return; }
+    if (req & SESS_REQ_MENU) { ui_enter_menu(); return; }
+    if (req & SESS_REQ_OVER) {
+        uint8_t rank = hof_submit(sess_hof_score(&game, sess.overWon),
+                                  game.round, cfg.difficulty, sess.overWon);
+        over_rank = rank;
+        if (rank > 0) storage_settings_touch();
+        ui_enter_over();
+        return;
+    }
+    if (req & SESS_REQ_MELDS) mark_melds_full();
+    if (req & SESS_REQ_ACTBAR) action_recolor();
+}
+
+/* ---------------- screen entry ---------------- */
+
 void game_start_new(void)
 {
-    game_init(&game);
-    game.difficulty = cfg.difficulty;
-    g_zone = ZONE_HAND;
-    g_handFocus = 0;
-    g_tableFocus = 0;
-    g_actionFocus = 0;
-    game_enter_common();
-    sfx_play(SFX_DEAL);
-    g_set_msg("DISCARD ONE CARD TO START THE GAME", COL_YELLOW, 90);
+    sess_new_game(&sess, &game, cfg.difficulty);
+    apply_outputs();
 }
 
 void ui_enter_game_loaded(void)
 {
-    if (game.turn == TURN_HUMAN) {
-        if (game.phase == PHASE_DRAW) {
-            g_zone = ZONE_ACTIONS;
-            g_actionFocus = 0;
-        } else {
-            g_zone = ZONE_HAND;
-        }
-    } else {
-        g_zone = ZONE_NONE;
-    }
-    g_handFocus = 0;
-    g_tableFocus = 0;
-    g_actionFocus = 0;
-    game_enter_common();
-    g_set_msg("SAVED GAME LOADED", COL_LTGREEN, 60);
+    sess_resume_game(&sess, &game);
+    apply_outputs();
 }
 
-static void handle_game_over(uint8_t winner)
-{
-    uint8_t won = (winner == WIN_HUMAN) ? 1 : 0;
-    int8_t hscore;
-    uint8_t rank;
-
-    g_cpuState = 0;
-    g_zone = ZONE_NONE;
-    over_won = won;
-    over_score = game.lastScore;      /* negative in both cases */
-    over_rounds = game.round;
-    hscore = won ? (int8_t)(-game.lastScore) : game.lastScore;
-    rank = hof_submit(hscore, game.round, cfg.difficulty, won);
-    over_rank = rank;
-    if (rank > 0) storage_settings_touch();
-    if (won) sfx_play(SFX_WIN); else sfx_play(SFX_LOSE);
-    ui_enter_over();
-}
-
-static const char *res_text(uint8_t r)
-{
-    if (r == 0 || r > 27) return "NOT POSSIBLE";
-    return res_msgs[r - 1];
-}
-
-
-/* ---------------- human actions ---------------- */
-
-static void do_draw(bool fromDiscard)
-{
-    uint8_t r;
-    if (!(game.turn == TURN_HUMAN && game.phase == PHASE_DRAW)) {
-        sfx_play(SFX_INVALID);
-        if (game.turn == TURN_HUMAN) g_set_msg("DISCARD A CARD TO END YOUR TURN", COL_LTRED, 60);
-        return;
-    }
-    r = game_draw_card(&game, fromDiscard);
-    if (r != RES_OK) {
-        sfx_play(SFX_INVALID);
-        g_set_msg(res_text(r), COL_LTRED, 70);
-        return;
-    }
-    sfx_play(fromDiscard ? SFX_MOVE : SFX_DRAW);
-    if (fromDiscard) {
-        text_reset(&sbuf);
-        text_app(&sbuf, "TOOK ");
-        text_app_card(&sbuf, &game.pHand[game.pCount - 1]);
-        text_app(&sbuf, " - MUST MELD IT THIS TURN!");
-        g_set_msg(sbuf.data, COL_YELLOW, 80);
-    } else {
-        text_reset(&sbuf);
-        text_app(&sbuf, "DREW ");
-        text_app_card(&sbuf, &game.pHand[game.pCount - 1]);
-        g_set_msg(sbuf.data, COL_LTGREEN, 45);
-    }
-    g_zone = ZONE_HAND;
-    g_handFocus = (int8_t)(game.pCount - 1);
-    mark_hand_full();
-    g_dirty |= DIRTY_BANNER | DIRTY_ACTION | DIRTY_STATUS | DIRTY_TABLE_HL;
-    if (fromDiscard) g_dirty2 |= D2_DISC;
-}
-
-static void do_meld(void)
-{
-    uint8_t ids[MAX_HAND];
-    uint8_t n = collect_selected(ids);
-    uint8_t r;
-    if (n == 0) {
-        sfx_play(SFX_INVALID);
-        g_set_msg("SELECT CARDS FIRST", COL_LTRED, 60);
-        return;
-    }
-    r = game_attempt_meld(&game, ids, n);
-    if (r == RES_OK) {
-        sel_clear();
-        if (game.lastWinner == WIN_HUMAN) {
-            handle_game_over(WIN_HUMAN);
-            return;
-        }
-        sfx_play(SFX_MELD);
-        if (!game.hasOpenedHuman) g_set_msg("MELDS PLACED - CHECK OPENING", COL_LTGREEN, 60);
-        else g_set_msg("MELDED!", COL_LTGREEN, 45);
-        clamp_hand_focus();
-        mark_hand_full();
-        mark_melds_full();
-        action_recolor();
-        g_dirty |= DIRTY_STATUS | DIRTY_TABLE_HL;
-    } else {
-        sfx_play(SFX_INVALID);
-        g_set_msg(res_text(r), COL_LTRED, 80);
-    }
-}
-
-static void do_discard(void)
-{
-    uint8_t ids[MAX_HAND];
-    uint8_t n = collect_selected(ids);
-    uint8_t r;
-    if (n == 0 && g_zone == ZONE_HAND && game.pCount > 0) {
-        clamp_hand_focus();
-        ids[0] = game.pHand[g_handFocus].id;
-        n = 1;
-    }
-    if (n != 1) {
-        sfx_play(SFX_INVALID);
-        g_set_msg("SELECT ONE CARD TO DISCARD", COL_LTRED, 60);
-        return;
-    }
-    r = game_attempt_discard(&game, ids[0]);
-    if (r != RES_OK) {
-        sfx_play(SFX_INVALID);
-        g_set_msg(res_text(r), COL_LTRED, 80);
-        return;
-    }
-    sel_clear();
-    sfx_play(SFX_DISCARD);
-    if (game.lastWinner == WIN_HUMAN) {
-        handle_game_over(WIN_HUMAN);
-        return;
-    }
-    text_reset(&sbuf);
-    text_app(&sbuf, "YOU DISCARDED ");
-    text_app_card(&sbuf, &game.discard[game.discardLen - 1]);
-    text_app(&sbuf, " - CPU'S TURN");
-    g_set_msg(sbuf.data, COL_LTGREEN, 60);
-    g_zone = ZONE_NONE;
-    g_cpuState = 0;
-    g_cpuTimer = 14;
-    g_cpuFlashTimer = 0;
-    mark_hand_full();
-    g_dirty |= DIRTY_BANNER | DIRTY_ACTION | DIRTY_STATUS | DIRTY_TABLE_HL;
-    g_dirty2 |= D2_DISC;
-}
-
-static void do_add_to_meld(uint8_t mi)
-{
-    uint8_t ids[MAX_HAND];
-    uint8_t n = collect_selected(ids);
-    uint8_t r;
-    if (n == 0) {
-        sfx_play(SFX_INVALID);
-        g_set_msg("SELECT CARDS, THEN FIRE ON A MELD", COL_LTRED, 60);
-        return;
-    }
-    if (n == 1) {
-        uint8_t si = game_find_in_hand(game.pHand, game.pCount, ids[0]);
-        r = game_attempt_joker_swap(&game, mi, ids[0]);
-        if (r == RES_OK) {
-            sel_clear();
-            sfx_play(SFX_MOVE);
-            g_set_msg(res_text(RES_ERR_MUST_MELD_JOKER), COL_YELLOW, 70);
-            clamp_hand_focus();
-            mark_hand_tail(si);
-            mark_melds_full();
-            action_recolor();
-            g_dirty |= DIRTY_STATUS | DIRTY_TABLE_HL;
-            return;
-        }
-    }
-    r = game_add_to_meld(&game, mi, ids, n);
-    if (r == RES_OK) {
-        sel_clear();
-        if (game.lastWinner == WIN_HUMAN) {
-            handle_game_over(WIN_HUMAN);
-            return;
-        }
-        sfx_play(SFX_MOVE);
-        g_set_msg("CARD ADDED", COL_LTGREEN, 45);
-        clamp_hand_focus();
-        mark_hand_full();
-        mark_melds_full();
-        action_recolor();
-        g_dirty |= DIRTY_STATUS | DIRTY_TABLE_HL;
-    } else {
-        sfx_play(SFX_INVALID);
-        g_set_msg(res_text(r), COL_LTRED, 80);
-    }
-}
-
-static void do_undo(void)
-{
-    int8_t r = game_undo(&game);
-
-    if (r == 0) {
-        sfx_play(SFX_INVALID);
-        g_set_msg(res_text(RES_ERR_CANNOT_UNDO), COL_LTRED, 50);
-        return;
-    }
-    if (r < 0) {
-        g_set_msg(res_text((uint8_t)(-r)), COL_LTRED, 60);
-        return;
-    }
-    sel_clear();
-    sfx_play(SFX_SELECT);
-    if (r == GAME_UNDO_MELDS) {
-        g_set_msg("MELDS TAKEN BACK", COL_LTGREEN, 50);
-        clamp_hand_focus();
-        if (g_zone == ZONE_TABLE) {
-            if (game.meldCount == 0) {
-                g_zone = ZONE_ACTIONS;
-                g_actionFocus = 0;
-            } else if (g_tableFocus >= game.meldCount) {
-                g_tableFocus = (uint8_t)(game.meldCount - 1);
-            }
-        }
-        mark_melds_full();
-    } else {
-        g_set_msg((r == GAME_UNDO_DRAW) ? "DRAW UNDONE" : "JOLLY CARD RETURNED",
-                  COL_LTGREEN, 50);
-        g_zone = ZONE_ACTIONS;
-        g_actionFocus = 0;
-        g_dirty2 |= (r == GAME_UNDO_DRAW) ? D2_DISC : D2_JOLLY;
-        g_dirty |= DIRTY_BANNER;
-    }
-    mark_hand_full();
-    g_dirty |= DIRTY_ACTION | DIRTY_STATUS | DIRTY_TABLE_HL;
-}
-
-static void do_sort(void)
-{
-    int8_t f = (g_zone == ZONE_HAND) ? g_handFocus : 0;
-    uint8_t fid = NO_CARD;
-    uint8_t i;
-    if (game.isJollyTurn) return;
-    if (f >= 0 && f < (int8_t)game.pCount) fid = game.pHand[f].id;
-    if (sort_hand(game.pHand, game.pCount)) mark_hand_full();
-    for (i = 0; i < game.pCount; i++) {
-        if (game.pHand[i].id == fid) { g_handFocus = (int8_t)i; break; }
-    }
-    sfx_play(SFX_SELECT);
-    g_set_msg("HAND SORTED", COL_LTGREEN, 40);
-}
-
-static void do_jolly(void)
-{
-    uint8_t r = game_attempt_jolly(&game);
-    if (r == RES_OK) {
-        sel_clear();
-        sfx_play(SFX_JOLLY);
-        g_set_msg("JOLLY HAND! MELD ALL BUT ONE", COL_YELLOW, 100);
-        g_zone = ZONE_HAND;
-        clamp_hand_focus();
-        mark_hand_full();
-        g_dirty |= DIRTY_BANNER | DIRTY_ACTION | DIRTY_STATUS | DIRTY_TABLE_HL;
-        g_dirty2 |= D2_JOLLY;
-    } else {
-        sfx_play(SFX_INVALID);
-        g_set_msg(res_text(r), COL_LTRED, 80);
-    }
-}
-
-static void exec_action(uint8_t id)
-{
-    switch (id) {
-    case ACT_DRAW: do_draw(false); break;
-    case ACT_TAKE:
-        if (game.round < 3) { sfx_play(SFX_INVALID); g_set_msg(take_round_msg, COL_LTRED, 70); }
-        else if (game.discardLen == 0) { sfx_play(SFX_INVALID); g_set_msg(res_text(RES_ERR_NO_DISCARD), COL_LTRED, 60); }
-        else do_draw(true);
-        break;
-    case ACT_JOLLY:
-        if (game.round < 3) { sfx_play(SFX_INVALID); g_set_msg(res_text(RES_ERR_JOLLY_ROUND), COL_LTRED, 70); }
-        else if (game.pCount != 12) { sfx_play(SFX_INVALID); g_set_msg(res_text(RES_ERR_JOLLY_12CARDS), COL_LTRED, 70); }
-        else do_jolly();
-        break;
-    case ACT_MELD: do_meld(); break;
-    case ACT_DISCARD: do_discard(); break;
-    case ACT_UNDO: do_undo(); break;
-    case ACT_SORT: do_sort(); break;
-    case ACT_MENU: ui_enter_menu(); break;
-    }
-}
-
-static void toggle_hand_card(void)
-{
-    if (g_handFocus < 0 || g_handFocus >= (int8_t)game.pCount) return;
-    {
-        uint8_t id = game.pHand[g_handFocus].id;
-        bool on = !sel_get(id);
-        sel_put(id, on);
-        sfx_play(on ? SFX_SELECT : SFX_MOVE);
-        mark_hand_toggle(g_handFocus, on);
-        if (game.phase == PHASE_ACTION) action_recolor();
-        g_dirty |= DIRTY_STATUS;
-    }
-}
-
-static void enter_table_zone(void)
-{
-    uint8_t mi = NO_CARD;
-    if (game.meldCount == 0) {
-        sfx_play(SFX_INVALID);
-        return;
-    }
-    if (game.phase == PHASE_ACTION) {
-        uint8_t ids[MAX_HAND];
-        if (collect_selected(ids) == 1) mi = game_find_add_meld(&game, ids[0]);
-    }
-    g_zone = ZONE_TABLE;
-    g_tableFocus = (mi != NO_CARD) ? mi : 0;
-    sfx_play(SFX_SELECT);
-    action_recolor();
-    g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
-}
-
-static void table_activate(void)
-{
-    do_add_to_meld(g_tableFocus);
-}
-
-/* ---------------- CPU turn driver ---------------- */
-
-static void enter_human_draw_phase(void)
-{
-    g_cpuState = 0;
-    g_cpuTimer = 0;
-    g_zone = ZONE_ACTIONS;
-    g_actionFocus = 0;
-    g_handFocus = 0;
-    g_tableFocus = 0;
-    g_cpuFlashTimer = 0;
-    sel_clear();
-    g_msg[0] = 0;
-    g_msgTimer = 0;
-    g_dirty |= DIRTY_ACTION | DIRTY_STATUS;
-}
-
-static void cpu_tick(void)
-{
-    uint8_t oldMelds, w;
-    if (game.lastWinner != WIN_NONE) return;
-    /* g_cpuState 3 is the wrap-up step after game_cpu_discard() already
-     * handed the turn back to the human, so only gate step 0 on turn */
-    if (g_cpuState == 0 && game.turn != TURN_CPU) return;
-    if (g_cpuTimer > 0) { g_cpuTimer--; return; }
-
-    switch (g_cpuState) {
-    case 0: {
-        uint8_t src = game_cpu_draw(&game);
-        if (src == AI_DRAW_DISCARD) {
-            sfx_play(SFX_MOVE);
-            g_set_msg("CPU TAKES FROM THE PILE", COL_CYAN, 40);
-        } else if (src == AI_DRAW_JOLLY) {
-            sfx_play(SFX_JOLLY);
-            g_set_msg("CPU TAKES JOLLY CARD", COL_CYAN, 40);
-        } else if (src == AI_DRAW_STOCK) {
-            sfx_play(SFX_DRAW);
-            g_set_msg("CPU DRAWS A CARD", COL_CYAN, 30);
-        } else {
-            g_set_msg("CPU CANNOT DRAW", COL_CYAN, 40);
-        }
-        g_cpuState = 1;
-        g_cpuTimer = 14;
-        g_dirty |= DIRTY_CPUINFO | DIRTY_STATUS;
-        if (src == AI_DRAW_DISCARD) g_dirty2 |= D2_DISC;
-        else if (src == AI_DRAW_JOLLY) g_dirty2 |= D2_JOLLY;
-        break;
-    }
-    case 1: {
-        uint8_t oldCards = 0, newCards = 0, m;
-        bool added;
-        for (m = 0; m < game.meldCount; m++) oldCards = (uint8_t)(oldCards + game.meldLen[m]);
-        oldMelds = game.meldCount;
-        game_cpu_think(&game);
-        for (m = 0; m < game.meldCount; m++) newCards = (uint8_t)(newCards + game.meldLen[m]);
-        added = (newCards > oldCards);
-        g_cpuFlashBase = oldMelds;
-        g_cpuFlashTimer = (game.meldCount > oldMelds) ? 50 : 0;
-        if (game.meldCount > oldMelds) {
-            text_reset(&sbuf);
-            text_app(&sbuf, "CPU MELDS ");
-            text_appu(&sbuf, (uint8_t)(game.meldCount - oldMelds));
-            text_app(&sbuf, (game.meldCount - oldMelds == 1) ? " COMBINATION!" : " COMBINATIONS!");
-            g_set_msg(sbuf.data, COL_CYAN, 55);
-            sfx_play(SFX_MELD);
-            g_cpuTimer = 42;
-        } else if (added) {
-            g_set_msg("CPU ADDS TO MELD!", COL_CYAN, 55);
-            sfx_play(SFX_MELD);
-            g_cpuTimer = 42;
-        } else if (game.cpuSwapped) {
-            g_set_msg("CPU SWAPS A JOKER!", COL_CYAN, 55);
-            sfx_play(SFX_MOVE);
-            g_cpuTimer = 42;
-        } else {
-            g_set_msg(cpu_thinking_msg, COL_CYAN, 20);
-            g_cpuTimer = 10;
-        }
-        g_cpuState = 2;
-        if (game.meldCount > oldMelds || added) {
-            mark_melds_full();
-            g_dirty |= DIRTY_CPUINFO;
-        } else if (game.cpuSwapped) {
-            mark_melds_full();
-        }
-        g_dirty |= DIRTY_STATUS;
-        break;
-    }
-    case 2: {
-        w = game_cpu_discard(&game);
-        if (w == WIN_CPU) {
-            sfx_play(SFX_DISCARD);
-            g_cpuState = 0;
-            handle_game_over(WIN_CPU);
-            return;
-        }
-        {
-            sfx_play(SFX_DISCARD);
-            /* find the discarded card for the message */
-            text_reset(&sbuf);
-            text_app(&sbuf, "CPU DISCARDS ");
-            if (game.discardLen > 0) text_app_card(&sbuf, &game.discard[game.discardLen - 1]);
-            else text_app(&sbuf, "?");
-            g_set_msg(sbuf.data, COL_CYAN, 30);
-        }
-        g_cpuState = 3;
-        g_cpuTimer = 10;
-        g_dirty |= DIRTY_CPUINFO | DIRTY_BANNER | DIRTY_STATUS | DIRTY_TOP0;
-        g_dirty2 |= D2_DISC;
-        break;
-    }
-    default:
-        enter_human_draw_phase();
-        break;
-    }
-}
-
-/* ---------------- game input ---------------- */
-
-static void game_handle_input(void)
-{
-    /* overlay hotkeys work any time */
-    if (input_event(IN_HELP)) { ui_enter_help(SCR_GAME, 0); return; }
-    if (input_event(IN_MENU)) { ui_enter_menu(); return; }
-
-    if (game.turn != TURN_HUMAN || game.lastWinner != WIN_NONE) return;
-
-    /* direct hotkeys */
-    if (input_event(IN_CANCEL)) {
-        if (g_zone == ZONE_HAND) {
-            if (count_selected() > 0) {
-                mark_hand_selected();
-                sel_clear();
-                sfx_play(SFX_MOVE);
-                action_recolor();
-                g_dirty |= DIRTY_STATUS;
-            }
-        } else {
-            uint8_t was = g_zone;
-            g_zone = ZONE_HAND;
-            sfx_play(SFX_SELECT);
-            mark_hand_card(g_handFocus);
-            if (was != ZONE_TABLE) action_recolor();
-            g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
-        }
-        return;
-    }
-    if (input_event(IN_SORT)) { do_sort(); return; }
-    if (game.phase == PHASE_DRAW) {
-        if (input_event(IN_DRAW)) { do_draw(false); return; }
-        if (input_event(IN_TAKE)) {
-            if (game.round < 3) { sfx_play(SFX_INVALID); g_set_msg(take_round_msg, COL_LTRED, 70); }
-            else if (game.discardLen == 0) { sfx_play(SFX_INVALID); g_set_msg(res_text(RES_ERR_NO_DISCARD), COL_LTRED, 60); }
-            else do_draw(true);
-            return;
-        }
-        if (input_event(IN_JOLLY)) { do_jolly(); return; }
-    } else {
-        if (input_event(IN_MELD)) { do_meld(); return; }
-        if (input_event(IN_DISCARD)) { do_discard(); return; }
-        if (input_event(IN_JOLLY)) { do_jolly(); return; }
-        if (input_event(IN_UNDO)) { do_undo(); return; }
-    }
-
-    if (g_zone == ZONE_TABLE && game.meldCount == 0) {
-        g_zone = ZONE_ACTIONS;
-        g_actionFocus = 0;
-        sfx_play(SFX_SELECT);
-        action_recolor();
-        g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
-    }
-
-    switch (g_zone) {
-    case ZONE_HAND:
-        clamp_hand_focus();
-        if (input_event(IN_LEFT)) {
-            if (game.pCount > 1) {
-                int8_t old = g_handFocus;
-                if (g_handFocus > 0) g_handFocus--; else g_handFocus = (int8_t)(game.pCount - 1);
-                sfx_play(SFX_SELECT);
-                mark_hand_focus(old, g_handFocus);
-            }
-        } else if (input_event(IN_RIGHT)) {
-            if (game.pCount > 1) {
-                int8_t old = g_handFocus;
-                if (g_handFocus + 1 < (int8_t)game.pCount) g_handFocus++; else g_handFocus = 0;
-                sfx_play(SFX_SELECT);
-                mark_hand_focus(old, g_handFocus);
-            }
-        } else if (input_event(IN_FIRE)) {
-            toggle_hand_card();
-        } else if (input_event(IN_UP)) {
-            mark_hand_card(g_handFocus);
-            g_zone = ZONE_ACTIONS;
-            g_actionFocus = 0;
-            sfx_play(SFX_SELECT);
-            action_recolor();
-        }
-        break;
-    case ZONE_TABLE:
-        if (input_event(IN_LEFT)) {
-            if (game.meldCount > 1) {
-                if (g_tableFocus > 0) g_tableFocus--; else g_tableFocus = (uint8_t)(game.meldCount - 1);
-                sfx_play(SFX_SELECT);
-                g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
-            }
-        } else if (input_event(IN_RIGHT)) {
-            if (game.meldCount > 1) {
-                if ((uint8_t)(g_tableFocus + 1) < game.meldCount) g_tableFocus++;
-                else g_tableFocus = 0;
-                sfx_play(SFX_SELECT);
-                g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
-            }
-        } else if (input_event(IN_FIRE)) {
-            table_activate();
-        } else if (input_event(IN_DOWN)) {
-            g_zone = ZONE_ACTIONS;
-            g_actionFocus = 0;
-            sfx_play(SFX_SELECT);
-            action_recolor();
-            g_dirty |= DIRTY_TABLE_HL | DIRTY_STATUS;
-        }
-        break;
-    case ZONE_ACTIONS:
-        build_actions();
-        if (input_event(IN_LEFT)) {
-            if (g_actionFocus > 0) g_actionFocus--; else g_actionFocus = (uint8_t)(g_actCount - 1);
-            sfx_play(SFX_SELECT);
-            action_recolor();
-        } else if (input_event(IN_RIGHT)) {
-            g_actionFocus = (uint8_t)((g_actionFocus + 1) % g_actCount);
-            sfx_play(SFX_SELECT);
-            action_recolor();
-        } else if (input_event(IN_FIRE)) {
-            if (g_actionFocus < g_actCount) exec_action(g_actList[g_actionFocus]);
-        } else if (input_event(IN_UP)) {
-            enter_table_zone();
-        } else if (input_event(IN_DOWN)) {
-            g_zone = ZONE_HAND;
-            clamp_hand_focus();
-            sfx_play(SFX_SELECT);
-            mark_hand_card(g_handFocus);
-            action_recolor();
-        }
-        break;
-    default:
-        break;
-    }
-}
+/* ---------------- frame ---------------- */
 
 static void game_frame(void)
 {
-    /* timers */
-    if (g_msgTimer > 0) {
-        g_msgTimer--;
-        if (g_msgTimer == 0) g_dirty |= DIRTY_STATUS;
-    }
-    if (g_cpuFlashTimer > 0) {
-        g_cpuFlashTimer--;
-        if (g_cpuFlashTimer == 0) { g_flashIndex = g_cpuFlashBase; g_cpuFlashBase = 0xFF; g_dirty2 |= D2_FLASH; }
-    }
-
+    sess_tick(&sess, &game);
     if (screen != SCR_GAME) return;
 
-    game_handle_input();
-    if (screen != SCR_GAME) return;     /* an overlay was opened */
+    sess_input(&sess, &game, input_pending());
+    apply_outputs();
+    if (screen != SCR_GAME) return;     /* an overlay or round-over screen opened */
 
-    cpu_tick();
+    sess_cpu_tick(&sess, &game);
+    apply_outputs();
 }
 
 void ui_game_frame(void)
@@ -765,7 +133,8 @@ void ui_hook_game_over(uint8_t won, int8_t score)
 {
     game.lastWinner = won ? WIN_HUMAN : WIN_CPU;
     game.lastScore = score;
-    handle_game_over(game.lastWinner);
+    sess_game_over(&sess, &game, game.lastWinner);
+    apply_outputs();
 }
 #endif
 
@@ -800,7 +169,9 @@ void ui_hook_meld_demo(uint8_t opened)
     game.meldCount = 2;
     game.meldLen[0] = 3;
     game.meldLen[1] = 3;
-    game.melds[1][1].rep = 4;          /* joker stands in for 6 of hearts (code 4) */
+    /* the joker stands in for 6 of hearts: let the rules resolve and order
+     * the run instead of writing the representation by hand */
+    rules_organize(game.melds[1], 3);
 
     if (opened == 2) {
         game.meldCount = 3;
@@ -890,7 +261,7 @@ void ui_hook_cpu_budget_test(void)
 #if defined(VICE_HOOKS) && (!defined(SCRIPT_STEP) || SCRIPT_STEP == 26)
 uint8_t ui_hook_keyedge_ok(void)
 {
-    return count_selected() != 0;
+    return sess_count_selected(&sess, &game) != 0;
 }
 #endif
 

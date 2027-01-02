@@ -1,0 +1,3 @@
+# CPU discard advances the round and must raise CHG_TOP
+fixture round2
+CPUTICK 1

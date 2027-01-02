@@ -1,0 +1,9 @@
+# human turn: toggle selection, cancel, sort, discard to start, CPU replies
+fixture new 1 1
+IN_FIRE
+IN_RIGHT
+IN_FIRE
+IN_CANCEL
+IN_SORT
+IN_DISCARD
+CPUTICK 120

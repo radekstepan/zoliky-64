@@ -158,6 +158,11 @@ bool input_event(uint8_t action)
     return (input_events & (uint16_t)(1u << action)) != 0;
 }
 
+uint16_t input_pending(void)
+{
+    return input_events;
+}
+
 void input_flush(void)
 {
     __asm { sei }

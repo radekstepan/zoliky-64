@@ -1,0 +1,4 @@
+# SORT alternates red/black H,C,D with jokers first and ranks ascending
+# (former VICE 45_sort_alt)
+fixture sort
+IN_SORT

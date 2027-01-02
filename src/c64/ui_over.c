@@ -12,9 +12,6 @@
 #pragma section( bss_ai, 0, , , bss )
 #pragma bss( bss_ai )
 static uint8_t over_sel;
-uint8_t over_won;
-int8_t  over_score;
-uint16_t over_rounds;
 uint8_t over_rank;
 #pragma bss( bss )
 

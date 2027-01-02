@@ -1,0 +1,9 @@
+# hand -> action bar -> table melds only, Left/Right wrap the two melds,
+# Down returns to the action bar (former VICE 50_meld_nav)
+fixture nav
+IN_UP
+IN_UP
+IN_RIGHT
+IN_RIGHT
+IN_LEFT
+IN_DOWN

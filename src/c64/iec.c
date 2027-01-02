@@ -142,6 +142,8 @@ static bool iec_writeb(uint8_t b);
 /* 64-byte alignment keeps the bit-loop BNE within one 6502 page so its
  * taken-branch timing never gains the page-cross penalty (1541 serial timing).
  * The DATA update below is branchless so 0 and 1 bits take identical cycles. */
+#pragma section( iec_code, 0 )
+#pragma code( iec_code )
 #pragma align(iec_writeb, 64)
 static bool iec_writeb(uint8_t b)
 {
@@ -193,6 +195,8 @@ static bool wait_line_t(uint8_t mask, uint8_t want, uint16_t limit)
     iec_status = IEC_TIMEOUT;
     return false;
 }
+
+#pragma code( code )
 
 static bool iec_write(uint8_t b)
 {

@@ -23,7 +23,8 @@
  * production (ro_gap_ai/bss_ai share $A51B-$BA00, ro_gap_hi/bss_high share
  * $C01D-$C622) and tools/check_map.py validates each scripted map/asm pair
  * after compilation */
-#pragma region( main, 0x0880, 0xA50C, , , {code, data, bss, stack} )
+#pragma section( iec_code, 0 )
+#pragma region( main, 0x0880, 0xA50C, , , {iec_code, code, data, bss, stack} )
 #pragma section( bss_high, 0, , , bss )
 #pragma section( bss_ai, 0, , , bss )
 #pragma section( ai_code, 0 )

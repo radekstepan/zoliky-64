@@ -167,7 +167,7 @@ def main():
 
     # ---- structural layout ----
     required_sections = [
-        "startup", "code", "data", "bss", "stack", "sstack",
+        "startup", "code", "iec_code", "data", "bss", "stack", "sstack",
         "ro_gap_low", "ro_gap_mid", "ro_gap_ai", "ro_gap_hi",
         "bss_ai", "ai_code", "bss_high",
         "mus_r1", "mus_r2", "mus_boot", "heap", "zeropage",
@@ -208,7 +208,7 @@ def main():
     def code_obj(name):
         return [
             o for o in objects
-            if o[2] == name and o[3] == "NATIVE_CODE" and o[4] in ("code", "ai_code")
+            if o[2] == name and o[3] == "NATIVE_CODE" and o[4] in ("code", "ai_code", "iec_code")
         ]
 
     wt = code_obj("wait_line_t")
@@ -275,11 +275,13 @@ def main():
     # sub-slots, which intentionally overlay static stack frames).
     spans = []
     for name in (
-        "startup", "code", "data", "bss", "stack", "sstack",
+        "startup", "code", "iec_code", "data", "bss", "stack", "sstack",
         "ro_gap_low", "ro_gap_mid", "ro_gap_ai", "ro_gap_hi",
         "bss_ai", "ai_code", "bss_high",
         "mus_r1", "mus_r2", "mus_boot",
     ):
+        if name not in sections:
+            continue
         start, end, _typ = sections[name]
         if end > start:
             spans.append((start, end, name))
@@ -320,7 +322,7 @@ def main():
     # ---- dynamic soft stack worst path, parsed from generated assembly ----
     code_objs = []
     for start, end, name, typ, sec in objects:
-        if typ == "NATIVE_CODE" and sec in ("code", "ai_code") and name != "*":
+        if typ == "NATIVE_CODE" and sec in ("code", "ai_code", "iec_code") and name != "*":
             code_objs.append((start, end, name))
     code_objs.sort()
     asm_names = set(funcs)

@@ -265,8 +265,9 @@ if scenario_selected 20_joystick_port2 25000000; then
     mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
     SCRIPT_DEFS="" tests/vice/build_script.sh "$prg" 21 0 >/dev/null 2>&1
     if [ ! -f "$prg" ]; then fail "build $name"; else
+        maddr=$(awk '$0 ~ /: main, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
         {
-            printf 'trace exec 0880\n'
+            printf 'trace exec %s\n' "$maddr"
             printf 'command 1 "jpdb 1 $1e"\n'
             j=0
             for val in 1d 1b 17 0f 00; do
@@ -485,7 +486,8 @@ if scenario_selected 29_key_edge_redraw 12000000; then
     mon="$VICE/$name.mon" monlog="$VICE/$name.monlog"
     SCRIPT_DEFS="-DVICE_HOOKS" tests/vice/build_script.sh "$prg" 26 0 >/dev/null 2>&1
     if [ ! -f "$prg" ]; then fail "build $name"; else
-        printf 'trace exec 0880\ncommand 1 "jpdb 1 $1f"\n' > "$mon"
+        maddr=$(awk '$0 ~ /: main, NATIVE_CODE:code/ {print $1; exit}' "$VICE/$name.map")
+        printf 'trace exec %s\ncommand 1 "jpdb 1 $1f"\n' "$maddr" > "$mon"
         printf 'trace store cff0\ncommand 2 "jpdb 1 $0f"\n' >> "$mon"
         rm -f "$monlog"
         run_shot "$raw" "$out" 12000000 -sounddev dummy -drive8type 0 \
@@ -844,8 +846,9 @@ if scenario_selected 43_confetti_fall 20000000; then
         size=$(wc -c < "$out" | tr -d ' ')
         en=$(grep -c 'STA \$D015.*A:FE' "$monlog" 2>/dev/null || true)
         msb=$(grep -c 'STA \$D010.*A:C0' "$monlog" 2>/dev/null || true)
-        xl=$(grep -c 'STA \$D002,X.*A:30.*X:00' "$monlog" 2>/dev/null || true)
-        xr=$(grep -c 'STA \$D002,X.*A:3E.*X:0C' "$monlog" 2>/dev/null || true)
+        # the confetti init loop may compile to either indexed store form
+        xl=$(grep -cE 'STA \$D002,[XY].*A:30.*X:00' "$monlog" 2>/dev/null || true)
+        xr=$(grep -cE 'STA \$D002,[XY].*A:3E.*(X:0C|Y:0C)' "$monlog" 2>/dev/null || true)
         ys=$(sed -n 's/.*STA \$D003,X.*A:\([0-9A-F][0-9A-F]\).*/\1/p' "$monlog" 2>/dev/null)
         prev=""; steps=0; bad=0
         for y in $ys; do

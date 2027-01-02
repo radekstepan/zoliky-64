@@ -30,7 +30,8 @@ PRG     := $(BUILD)/zoliky64.prg
 D64     := $(BUILD)/zoliky64.d64
 SHOTS   := $(BUILD)/shots
 
-GAME_SRCS := src/game/cards.c src/game/text.c src/game/rules.c src/game/engine.c src/game/ai.c
+GAME_SRCS := src/game/cards.c src/game/text.c src/game/rules.c src/game/engine.c src/game/ai.c \
+             src/game/session.c src/game/view.c
 C64_SRCS  := src/c64/random.c src/c64/gfx.c src/c64/cards_render.c src/c64/input.c \
              src/c64/sound.c src/c64/music_blob.c src/c64/iec.c src/c64/storage.c \
              src/c64/ui.c src/c64/ui_art.c src/c64/ui_title.c src/c64/ui_game.c \
@@ -40,7 +41,7 @@ C64_SRCS  := src/c64/random.c src/c64/gfx.c src/c64/cards_render.c src/c64/input
 PROD_SRCS := src/main.c $(GAME_SRCS) $(C64_SRCS)
 HEADERS   := $(wildcard src/game/*.h src/c64/*.h)
 
-.PHONY: all d64 test core-test vice-test shots run assets clean check-map check-parity ai-battle
+.PHONY: all d64 test core-test vice-test shots run assets clean check-map check-parity ai-battle play
 
 all: $(PRG)
 
@@ -102,15 +103,36 @@ $(BUILD)/core_tests: tests/host/test_core.c tests/host/meld_invariants.h $(GAME_
 $(BUILD)/ai_battle: tests/host/ai_battle.c $(GAME_SRCS) $(HEADERS) | $(BUILD)
 	$(CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
 
+# Host text harness: drives the platform-neutral session and prints a 40-column
+# text view for golden replay (--script) or interactive play (--play).
+$(BUILD)/session_harness: tests/host/session_harness.c $(GAME_SRCS) $(HEADERS) | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
+
+# Session invariant, change-bit oracle and random key fuzz tests under ASan/UBSan
+$(BUILD)/session_tests: tests/host/test_session.c tests/host/meld_invariants.h $(GAME_SRCS) $(HEADERS) | $(BUILD)
+	$(CC) $(ASAN_CFLAGS) -o $@ $(filter %.c,$^)
+
+play: $(BUILD)/session_harness
+	./$(BUILD)/session_harness --play
+
 BATTLE_GAMES ?= 2000
 
 ai-battle: $(BUILD)/ai_battle
 	./$(BUILD)/ai_battle --games $(BATTLE_GAMES) --cpu hard --human hard
 
-test: check-map check-parity $(BUILD)/host_tests $(BUILD)/core_tests $(BUILD)/diff_ai $(BUILD)/diff_rules $(BUILD)/ui_text_tests $(BUILD)/ai_battle
+test: check-map check-parity $(BUILD)/host_tests $(BUILD)/core_tests $(BUILD)/diff_ai $(BUILD)/diff_rules $(BUILD)/ui_text_tests $(BUILD)/ai_battle $(BUILD)/session_harness $(BUILD)/session_tests
 	./$(BUILD)/host_tests
 	./$(BUILD)/core_tests
 	./$(BUILD)/ui_text_tests
+	./$(BUILD)/session_tests
+	./$(BUILD)/session_harness --script tests/host/data/session_turn.in --check tests/host/data/session_turn.txt
+	./$(BUILD)/session_harness --script tests/host/data/session_meld.in --check tests/host/data/session_meld.txt
+	./$(BUILD)/session_harness --script tests/host/data/session_toprow.in --check tests/host/data/session_toprow.txt
+	./$(BUILD)/session_harness --script tests/host/data/session_round.in --check tests/host/data/session_round.txt
+	./$(BUILD)/session_harness --script tests/host/data/session_joker.in --check tests/host/data/session_joker.txt
+	./$(BUILD)/session_harness --script tests/host/data/session_sort.in --check tests/host/data/session_sort.txt
+	./$(BUILD)/session_harness --script tests/host/data/session_focusjump.in --check tests/host/data/session_focusjump.txt
+	./$(BUILD)/session_harness --script tests/host/data/session_nav.in --check tests/host/data/session_nav.txt
 	./$(BUILD)/diff_ai tests/host/data/ai_cases.txt
 	./$(BUILD)/diff_rules tests/host/data/rules_cases.txt
 	./$(BUILD)/ai_battle --games 200 --cpu hard --human hard

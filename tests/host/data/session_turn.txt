@@ -1,0 +1,112 @@
+--- step 1: fixture new 1 1
+ 0| ZOLIKY/64      CPU    (NORMAL)  ROUND 1
+ 1| CARDS 12###########    NO MELDS YET
+ 2|   YOUR TURN: MELD, EXTEND OR DISCARD
+ 3|STOCK PILE MELDS                 0 MELDS
+ 4|JOLLY 4C       PILE --    STOCK BACK
+ 5|           NO MELDS IN ROUNDS 1-2
+15|ACTIONS:
+16|(MELD) (DISCARD) (UNDO) [SORT] [MENU]
+17|   DISCARD ONE CARD TO START THE GAME
+19|HAND:
+20|4H^  QH   AH   AH   5S   8S   3D   6D
+21|7D   TD   6C   8C   QC
+STATE zone=1 handFocus=0 tableFocus=0 actionFocus=0 msg="DISCARD ONE CARD TO START THE GAME" msgColor=7 msgTimer=90 sfx=2 req=32 chg=01 chg2=00 handOp=0 handA=0 handB=0
+--- step 2: IN_FIRE
+ 0| ZOLIKY/64      CPU    (NORMAL)  ROUND 1
+ 1| CARDS 12###########    NO MELDS YET
+ 2|   YOUR TURN: MELD, EXTEND OR DISCARD
+ 3|STOCK PILE MELDS                 0 MELDS
+ 4|JOLLY 4C       PILE --    STOCK BACK
+ 5|           NO MELDS IN ROUNDS 1-2
+15|ACTIONS:
+16|[MELD] [DISCARD] (UNDO) [SORT] [MENU]
+17|   DISCARD ONE CARD TO START THE GAME
+19|HAND:
+20|[4H]^QH   AH   AH   5S   8S   3D   6D
+21|7D   TD   6C   8C   QC
+STATE zone=1 handFocus=0 tableFocus=0 actionFocus=0 msg="DISCARD ONE CARD TO START THE GAME" msgColor=7 msgTimer=90 sfx=0 req=40 chg=01 chg2=00 handOp=4 handA=0 handB=1
+--- step 3: IN_RIGHT
+ 0| ZOLIKY/64      CPU    (NORMAL)  ROUND 1
+ 1| CARDS 12###########    NO MELDS YET
+ 2|   YOUR TURN: MELD, EXTEND OR DISCARD
+ 3|STOCK PILE MELDS                 0 MELDS
+ 4|JOLLY 4C       PILE --    STOCK BACK
+ 5|           NO MELDS IN ROUNDS 1-2
+15|ACTIONS:
+16|[MELD] [DISCARD] (UNDO) [SORT] [MENU]
+17|   DISCARD ONE CARD TO START THE GAME
+19|HAND:
+20|[4H] QH^  AH   AH   5S   8S   3D   6D
+21|7D   TD   6C   8C   QC
+STATE zone=1 handFocus=1 tableFocus=0 actionFocus=0 msg="DISCARD ONE CARD TO START THE GAME" msgColor=7 msgTimer=90 sfx=0 req=40 chg=01 chg2=00 handOp=3 handA=0 handB=1
+--- step 4: IN_FIRE
+ 0| ZOLIKY/64      CPU    (NORMAL)  ROUND 1
+ 1| CARDS 12###########    NO MELDS YET
+ 2|   YOUR TURN: MELD, EXTEND OR DISCARD
+ 3|STOCK PILE MELDS                 0 MELDS
+ 4|JOLLY 4C       PILE --    STOCK BACK
+ 5|           NO MELDS IN ROUNDS 1-2
+15|ACTIONS:
+16|[MELD] (DISCARD) (UNDO) [SORT] [MENU]
+17|   DISCARD ONE CARD TO START THE GAME
+19|HAND:
+20|[4H] [QH]^AH   AH   5S   8S   3D   6D
+21|7D   TD   6C   8C   QC
+STATE zone=1 handFocus=1 tableFocus=0 actionFocus=0 msg="DISCARD ONE CARD TO START THE GAME" msgColor=7 msgTimer=90 sfx=0 req=40 chg=01 chg2=00 handOp=4 handA=1 handB=1
+--- step 5: IN_CANCEL
+ 0| ZOLIKY/64      CPU    (NORMAL)  ROUND 1
+ 1| CARDS 12###########    NO MELDS YET
+ 2|   YOUR TURN: MELD, EXTEND OR DISCARD
+ 3|STOCK PILE MELDS                 0 MELDS
+ 4|JOLLY 4C       PILE --    STOCK BACK
+ 5|           NO MELDS IN ROUNDS 1-2
+15|ACTIONS:
+16|(MELD) (DISCARD) (UNDO) [SORT] [MENU]
+17|   DISCARD ONE CARD TO START THE GAME
+19|HAND:
+20|4H   QH^  AH   AH   5S   8S   3D   6D
+21|7D   TD   6C   8C   QC
+STATE zone=1 handFocus=1 tableFocus=0 actionFocus=0 msg="DISCARD ONE CARD TO START THE GAME" msgColor=7 msgTimer=90 sfx=1 req=40 chg=01 chg2=00 handOp=5 handA=1 handB=1
+--- step 6: IN_SORT
+ 0| ZOLIKY/64      CPU    (NORMAL)  ROUND 1
+ 1| CARDS 12###########    NO MELDS YET
+ 2|   YOUR TURN: MELD, EXTEND OR DISCARD
+ 3|STOCK PILE MELDS                 0 MELDS
+ 4|JOLLY 4C       PILE --    STOCK BACK
+ 5|           NO MELDS IN ROUNDS 1-2
+15|ACTIONS:
+16|(MELD) (DISCARD) (UNDO) [SORT] [MENU]
+17|              HAND SORTED
+19|HAND:
+20|4H   QH^  AH   AH   5S   8S   3D   6D
+21|7D   TD   6C   8C   QC
+STATE zone=1 handFocus=1 tableFocus=0 actionFocus=0 msg="HAND SORTED" msgColor=13 msgTimer=40 sfx=0 req=40 chg=01 chg2=00 handOp=5 handA=1 handB=1
+--- step 7: IN_DISCARD
+ 0| ZOLIKY/64      CPU    (NORMAL)  ROUND 1
+ 1| CARDS 12###########    NO MELDS YET
+ 2|           CPU IS THINKING...
+ 3|STOCK PILE MELDS                 0 MELDS
+ 4|JOLLY 4C       PILE QH    STOCK BACK
+ 5|           NO MELDS IN ROUNDS 1-2
+15|ACTIONS:
+16|[MENU]
+17|     YOU DISCARDED Q - CPU'S TURN
+19|HAND:
+20|4H   AH   AH   5S   8S   3D   6D   7D
+21|TD   6C   8C   QC
+STATE zone=0 handFocus=1 tableFocus=0 actionFocus=0 msg="YOU DISCARDED Q - CPU'S TURN" msgColor=13 msgTimer=60 sfx=4 req=40 chg=1B chg2=02 handOp=1 handA=1 handB=1
+--- step 8: CPUTICK 120
+ 0| ZOLIKY/64      CPU    (NORMAL)  ROUND 2
+ 1| CARDS 12###########    NO MELDS YET
+ 2|         YOUR TURN: DRAW A CARD
+ 3|STOCK PILE MELDS                 0 MELDS
+ 4|JOLLY 4C       PILE AS    STOCK BACK
+ 5|           NO MELDS IN ROUNDS 1-2
+15|ACTIONS:
+16|>DRAW< (TAKE PILE) [MENU]
+17|   ROUNDS 1-2: DRAW AND DISCARD ONLY
+19|HAND:
+20|4H   AH   AH   5S   8S   3D   6D   7D
+21|TD   6C   8C   QC
+STATE zone=3 handFocus=0 tableFocus=0 actionFocus=0 msg="" msgColor=3 msgTimer=0 sfx=4 req=40 chg=BB chg2=02 handOp=1 handA=1 handB=1

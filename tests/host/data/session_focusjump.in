@@ -1,0 +1,7 @@
+# Up from the action bar focuses the first meld that accepts the selected 7H
+# and Fire adds it there (former VICE 48_focus_add_jump)
+fixture focusjump
+IN_FIRE
+IN_UP
+IN_UP
+IN_FIRE

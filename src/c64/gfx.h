@@ -12,11 +12,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-
-enum {
-    COL_BLACK = 0, COL_WHITE, COL_RED, COL_CYAN, COL_PURPLE, COL_GREEN, COL_BLUE, COL_YELLOW,
-    COL_ORANGE, COL_BROWN, COL_LTRED, COL_DKGREY, COL_GREY, COL_LTGREEN, COL_LTBLUE, COL_LTGREY
-};
+#include "../game/colors.h"
 
 void gfx_init(void);
 void gfx_wait_frame(void);

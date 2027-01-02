@@ -4,6 +4,35 @@ All notable changes to Žolíky/64 are recorded here. Every commit carries a
 changeset in [`.changeset/`](.changeset/README.md) and adds its entry to this
 file.
 
+## 0.1.56 — 2027-01-02
+
+### Minor changes
+
+- Make the game session a platform-neutral, host-testable module. New
+  `src/game/session.c/.h` (`SessionState`) owns the interactive state (focus
+  zones, selection bitmap, status message/timer, action bar, CPU pacing/flash,
+  result summary) and command handlers (`sess_key`, `sess_input`, `sess_tick`,
+  `sess_cpu_tick`, `sess_new_game`, `sess_resume_game`, `sess_game_over`),
+  reporting side effects as data (`sess.sfx`, `sess.req`, `sess.chg`/`chg2`,
+  hand repaint hints). `IN_*` moved to `src/game/input_codes.h`, palette
+  indices to `src/game/colors.h`; the session includes only `src/game/*`
+  headers and compiles unchanged into the C64 PRG and the host tools. New
+  `src/game/view.c/.h` produces every game-screen string and card face for
+  both the renderer and the host harness (ghost rule applied only at
+  `PLACE_MELD`). `src/c64/ui_game.c` is now a thin adapter around the session
+  and `src/c64/ui_game_render.c` reads content through `view_*`.
+- Fix the ghost-joker leak into hand cards / CPU hand, organize the top-row
+  meld `4C 5C AC` as `4C 5C 6C` via `rules_organize()`, and repaint the
+  round/score header on round advance (pinned by the new change-bit oracle).
+- New host tools in `make test`: `tests/host/session_harness.c` (`--script`
+  golden replay of 8 fixtures, `--check`, `--play` terminal mode / `make
+  play`) and `tests/host/test_session.c` (12 ASan/UBSan tests, 7,460,513
+  checks including a 5,000-frame seeded key fuzz). `make test` runs in 0.69 s.
+- Move IEC timing functions into a fixed `iec_code` section at `$0880–$092D`
+  enforced by `tools/check_map.py`; scripted VICE monitors derive `main` from
+  the map. Layout: main `$092D–$A171`, 240 B free before the 683 B stack
+  (730 B baseline), stack 236 B dynamic usable, PRG 51,201 B.
+
 ## 0.1.55 — 2027-01-01
 
 ### Patch changes
